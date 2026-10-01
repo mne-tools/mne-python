@@ -179,6 +179,18 @@ that state that they allow passing ``n_jobs='cuda'``, such as
 and they should run faster than the CPU-based multithreading such as
 ``n_jobs=8``.
 
+Off-screen rendering for 3D figures
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+To render 3D figures without any window, for example to save
+:meth:`mne.viz.Brain.screenshot` images from a script, select the
+``offscreen`` 3D backend, which needs neither Qt nor the notebook packages:
+
+.. code-block:: ipython
+
+   In [1]: import mne
+   In [2]: mne.viz.set_3d_backend("offscreen")
+
 Off-screen rendering with MESA
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
