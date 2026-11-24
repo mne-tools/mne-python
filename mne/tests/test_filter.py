@@ -1160,6 +1160,24 @@ def test_filter_minimum_phase_bug():
     assert not (dB_min_half < -30).all()
 
 
+@pytest.mark.parametrize("filter_length", (3000, "3s"))
+def test_filter_minimum_phase_firwin2_highpass(filter_length):
+    """Test minimum-phase firwin2 high-pass with an even filter length."""
+    h = create_filter(
+        None,
+        1000.0,
+        10.0,
+        None,
+        filter_length=filter_length,
+        phase="minimum",
+        fir_design="firwin2",
+    )
+    assert h.size % 2 == 1
+    w, H = freqz(h, worN=2000, fs=1000.0)
+    assert_allclose(np.abs(H[-1]), 1.0, atol=1e-2)
+    assert np.abs(H[0]) < 1e-2
+
+
 @pytest.mark.parametrize("dc", (0, 100))
 @pytest.mark.parametrize("sfreq", (1000.0, 999.0))
 def test_smart_pad(dc, sfreq):

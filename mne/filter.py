@@ -523,7 +523,7 @@ def _check_zero_phase_length(N, phase, gain_nyq=0):
     if N % 2 == 0:
         if phase == "zero":
             raise RuntimeError(f'filter_length must be odd if phase="zero", got {N}')
-        elif phase == "zero-double" and gain_nyq == 1:
+        elif phase in ("zero-double", "minimum") and gain_nyq == 1:
             N += 1
     return N
 
