@@ -2900,6 +2900,22 @@ def _mask_to_time_spans(time_mask, times, sfreq):
     return [(times[s] - half, times[e] + half) for s, e in zip(starts, stops)]
 
 
+def _select_separated_peaks(peaks, min_gap, max_peaks):
+    """Pick up to ``max_peaks`` peak indices at least ``min_gap`` samples apart.
+
+    ``peaks`` is a list of ``(strength, index)`` pairs. Peaks are considered from
+    strongest to weakest, so weaker peaks near a stronger one, or beyond the cap,
+    are dropped.
+    """
+    kept = []
+    for _, idx in sorted(peaks, reverse=True):
+        if len(kept) == max_peaks:
+            break
+        if all(abs(idx - other) >= min_gap for other in kept):
+            kept.append(idx)
+    return sorted(kept)  # chronological order for plotting
+
+
 class ClusterResult:
     """Object containing the results of the cluster permutation test.
 
@@ -3035,6 +3051,8 @@ class ClusterResult:
         picks=None,
         exclude="bads",
         cluster_alpha=0.05,
+        min_peak_separation=None,
+        max_topomaps=3,
         show=True,
         ts_args=None,
         topomap_args=None,
@@ -3079,6 +3097,17 @@ class ClusterResult:
                 The highlighted region shows the extent of significant clusters.
                 A cluster-level test does not establish that the effect is located
                 at any individual channel or time point within a cluster.
+        min_peak_separation : float | None
+            Only used if ``times="peaks"``. Minimum time in seconds between topomaps.
+            If two significant clusters peak closer together than this, only the one
+            with the larger absolute statistic gets a topomap (both stay highlighted).
+            If ``None``, 5% of the time range is used.
+        max_topomaps : int
+            Only used if ``times="peaks"``. Maximum number of topomaps. If more
+            significant clusters peak at distinct times, the ones with the largest
+            absolute statistic are shown. All significant clusters remain highlighted
+            in the time course and topomaps. Defaults to 3, matching
+            :meth:`mne.Evoked.plot_joint`.
         show : bool
             Show figure if ``True``. Defaults to ``True``.
         ts_args : dict | None
@@ -3167,13 +3196,22 @@ class ClusterResult:
                 linewidth=0,
                 markersize=6,
             )
-            # topomaps at the |t| peak of each significant cluster
             if isinstance(times, str) and times == "peaks":
-                peak_idx = {
-                    int(np.argmax(np.abs(np.where(m, stat_kept, 0)).max(axis=0)))
-                    for m in cluster_masks
-                }
-                times = times_sec[sorted(peak_idx)]
+                _validate_type(max_topomaps, "int", "max_topomaps")
+                if max_topomaps < 1:
+                    raise ValueError(
+                        f"max_topomaps must be at least 1, got {max_topomaps}."
+                    )
+                if min_peak_separation is None:
+                    min_peak_separation = 0.05 * (times_sec[-1] - times_sec[0])
+                _validate_type(min_peak_separation, "numeric", "min_peak_separation")
+                min_gap = max(1, int(round(min_peak_separation * info["sfreq"])))
+                peaks = []
+                for m in cluster_masks:
+                    strength = np.abs(np.where(m, stat_kept, 0)).max(axis=0)
+                    idx = int(np.argmax(strength))
+                    peaks.append((strength[idx], idx))
+                times = times_sec[_select_separated_peaks(peaks, min_gap, max_topomaps)]
 
         ts_args = {**ts_defaults, **(ts_args or {})}
         topomap_args = {**topo_defaults, **(topomap_args or {})}
