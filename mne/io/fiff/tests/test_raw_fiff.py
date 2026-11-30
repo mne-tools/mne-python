@@ -36,7 +36,14 @@ from mne._fiff.tag import _read_tag_header, read_tag
 from mne.annotations import Annotations
 from mne.datasets import testing
 from mne.filter import filter_data
-from mne.io import RawArray, base, concatenate_raws, match_channel_orders, read_raw_fif
+from mne.io import (
+    RawArray,
+    base,
+    concatenate_raws,
+    match_channel_orders,
+    read_raw,
+    read_raw_fif,
+)
 from mne.io.tests.test_raw import _test_concat, _test_raw_reader
 from mne.transforms import Transform
 from mne.utils import (
@@ -733,6 +740,13 @@ def test_bids_split_files(tmp_path):
     raw.save(bids_path, **save_kwargs)
     for want_path in want_paths:
         assert want_path.is_file(), want_path
+    # Ensure round-trip reading works when passed a BIDSPath with split=None
+    # (Issue #11900)
+    raw_read = read_raw_fif(bids_path)
+    assert raw_read.n_times == raw.n_times
+    assert len(raw_read.filenames) == 4
+    raw_read_gen = read_raw(bids_path)
+    assert raw_read_gen.n_times == raw.n_times
 
 
 def _err(*args, **kwargs):
