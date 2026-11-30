@@ -333,13 +333,6 @@ class RawSNIRF(BaseRaw):
                     "location information"
                 )
 
-            # Uniform scale factor assumed here!
-            snirf_data_unit = np.array(
-                dat.get("nirs/data1/measurementList1/dataUnit", b"")
-            )
-            snirf_data_unit = snirf_data_unit.item().decode("utf-8")
-            scale = _get_dataunit_scaling(snirf_data_unit)
-
             chnames = []
             ch_types = []
             ch_cals = []
@@ -353,7 +346,7 @@ class RawSNIRF(BaseRaw):
                     _correct_shape(np.array(dat.get(f"{ch_root}/detectorIndex")))[0]
                 )
                 ch_name = f"{sources[src_idx]}_{detectors[det_idx]}"
-                ch_cal = scale
+                ch_cal = None  # set from this channel's dataUnit below
 
                 if snirf_data_type in (
                     SNIRF_CW_AMPLITUDE,
@@ -424,11 +417,24 @@ class RawSNIRF(BaseRaw):
                         dt_id = "misc"
                     ch_name = f"{ch_name} {suffix}"
                     ch_type = dt_id
+                if ch_cal is None:
+                    # dataUnit is per channel in SNIRF, and a processed file
+                    # can mix units (e.g. HbO in uM next to StO2 in %)
+                    snirf_data_unit = np.array(dat.get(f"{ch_root}/dataUnit", b""))
+                    snirf_data_unit = snirf_data_unit.item().decode("utf-8")
+                    if ch_type == "misc":
+                        # No MNE base unit: convert when the unit has an MNE
+                        # equivalent (e.g. HbT in uM), else keep stored values
+                        try:
+                            ch_cal = _get_dataunit_scaling(snirf_data_unit)
+                        except RuntimeError:
+                            ch_cal = 1.0
+                    else:
+                        ch_cal = _get_dataunit_scaling(snirf_data_unit)
                 chnames.append(ch_name)
                 ch_types.append(ch_type)
                 ch_cals.append(ch_cal)
                 del ch_root, ch_name, ch_type, ch_cal
-            del scale
             if misc_labels:
                 warn(
                     "MNE has no channel type for processed SNIRF data labeled "

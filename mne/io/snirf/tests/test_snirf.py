@@ -764,6 +764,33 @@ def test_snirf_processed_labels(tmp_path, labels, ch_names, ch_types):
         read_raw_snirf(fname)
 
 
+def test_snirf_processed_mixed_dataunits(tmp_path):
+    """Test that dataUnit scaling is per channel for processed SNIRF data."""
+    fname = tmp_path / "mixed_units.snirf"
+    labels = ["StO2", "HbO", "HbR", "HbT"]  # StO2 first on purpose
+    units = ["%", "uM", "uM", "uM"]
+    data = np.arange(10.0 * len(labels)).reshape(10, -1) + 10.0
+    with h5py.File(fname, "w") as f:
+        for key, val in dict(SubjectID=b"0", TimeUnit=b"s", LengthUnit=b"m").items():
+            f[f"nirs/metaDataTags/{key}"] = val
+        f["nirs/probe/sourcePos3D"] = np.zeros((1, 3))
+        f["nirs/probe/detectorPos3D"] = np.full((1, 3), 0.03)
+        f["nirs/data1/dataTimeSeries"] = data
+        f["nirs/data1/time"] = np.arange(10) / 10.0
+        for ii, (label, unit) in enumerate(zip(labels, units), 1):
+            ml = f.create_group(f"nirs/data1/measurementList{ii}")
+            ml["sourceIndex"] = 1
+            ml["detectorIndex"] = 1
+            ml["dataType"] = 99999
+            ml["dataTypeLabel"] = label.encode()
+            ml["dataUnit"] = unit.encode()
+    with pytest.warns(RuntimeWarning, match="will be read as misc"):
+        raw = read_raw_snirf(fname, preload=True)
+    assert raw.get_channel_types() == ["misc", "hbo", "hbr", "misc"]
+    want = data.T * np.array([1.0, 1e-6, 1e-6, 1e-6])[:, np.newaxis]
+    assert_allclose(raw.get_data(), want)
+
+
 @requires_testing_data
 def test_snirf_multiple_wavelengths():
     """Test importing synthetic SNIRF files with >=3 wavelengths."""
