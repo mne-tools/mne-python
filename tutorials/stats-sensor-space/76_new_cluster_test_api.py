@@ -191,74 +191,26 @@ print(f"Cluster p-values: {cluster_result.cluster_p_values}")
 # stronger response to targets, matching the difference plotted earlier.
 #
 # Clusters with a p-value below ``cluster_alpha`` (0.05 by default) are
-# highlighted. In the butterfly plot, the time windows covered by
-# significant clusters are shaded. One topomap is placed at the peak of each
-# significant cluster, and the sensors that belong to that cluster at that
-# time point are marked. Pass ``cluster_alpha=None`` to plot the test
-# statistic without highlighting; the topomaps are then placed at the
-# largest peaks of the global field power instead.
+# highlighted. In the butterfly plot, the time windows covered by these
+# clusters are shaded, and on the topomaps the sensors that belong to them are
+# marked. The topomaps are placed at the peaks of the strongest highlighted
+# clusters (at most five). Pass ``cluster_alpha=None`` to plot the test
+# statistic without highlighting; the topomaps are then placed at the largest
+# peaks of the global field power instead.
+#
+# No cluster is significant here (see above), so we pass ``cluster_alpha=1.0``
+# to highlight *all* clusters. This only shows where the clusters are; it does
+# not mean they are significant.
 #
 # .. warning::
-#    The cluster test tells us that the two conditions differ, but not
-#    *where* or *when*. The highlighted region shows the extent of the
-#    significant clusters. It does not mean that every highlighted channel
-#    and time point shows a significant effect, nor that the effect starts
-#    or ends exactly at the cluster's edges
-#    :footcite:`Sassenhagen2019`.
-
-fig = cluster_result.plot_joint(
-    info=df["evoked"][0].info,
-    times_sec=df["evoked"][0].times,
-    show=False,
-    cluster_alpha=1.0,
-)
-# Not sure if this should go in this tutorial
-# TODO: implement a max clusters shown or something like that
-# %%
-# Drop isolated locations with ``min_adjacent_channels``
-# ------------------------------------------------------
-#
-# Applying a threshold at every channel and time point leaves many small clusters by
-# chance alone. With ``min_adjacent_channels=k`` a location is kept only if at least
-# ``k`` adjacent channels also exceed the threshold at the same time point (adjacent
-# channels are those found by ``adjacency="auto"``). Dropping a location can leave its
-# neighbors short of adjacent channels in turn, so this is repeated until no more
-# are dropped. The same rule is applied to the observed data and to every
-# permutation. It requires ``adjacency="auto"`` with MNE objects, which provide the
-# sensor adjacency.
-#
-# Here we require two adjacent channels and compare the clusters with and without it.
-# Only the t-values inside a cluster are shown.
-
-results = {
-    0: cluster_result,
-    2: mne.stats.cluster_test(
-        df=df,
-        formula=formula,
-        within_id="subject_index",
-        reference="non-target",
-        min_adjacent_channels=2,
-        out_type="mask",
-    ),
-}
+#    (unchanged)
 
 info = df["evoked"][0].info
 times = df["evoked"][0].times
 
-for min_adjacent, result in results.items():
-    fig = result.plot_joint(
-        info=info,
-        times_sec=times,
-        cluster_alpha=1.00,  # see caveat below
-        show=False,
-    )
-    fig.suptitle(
-        f"min_adjacent_channels={min_adjacent}: {len(result.clusters)} clusters"
-    )
-
-# %%
-# The large cluster around the P3b effect remains, and so do most of its locations.
-# The clusters that vanish are the small ones, made of a few locations with no
-# adjacent channel above the threshold. The number of clusters is printed in each
-# title. Requiring more adjacent channels removes more, and with a high enough value
-# no cluster is left.
+fig = cluster_result.plot_joint(
+    info=info,
+    times_sec=times,
+    cluster_alpha=1.0,
+    show=False,
+)
