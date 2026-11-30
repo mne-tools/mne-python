@@ -27,7 +27,7 @@ jobs:
       - uses: actions/setup-python@v7.1.0
       - run: |
           python -m pip install --upgrade "pip>=25.1"
-          pip install --group tools sphinx codespell -e .
+          pip install --group tools -e .
       - run: python tools/dev/update_credit_json.py
       - run: git add -f doc/sphinxext/prs/*.json
       # Resolve contributor names, appending .mailmap entries for any new
