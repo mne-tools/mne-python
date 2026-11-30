@@ -5399,8 +5399,8 @@ def test_mark_bad_channels_per_epoch():
         ep.mark_bad_channels_per_epoch(mask)
     ep.load_data()
 
-    # test None
-    assert ep.mark_bad_channels_per_epoch(None) is ep
+    # nothing marked
+    assert ep.mark_bad_channels_per_epoch(mask) is ep
     assert_array_equal(ep.nave_per_channel, n_epochs)
 
     # test wrong shape
@@ -5426,10 +5426,11 @@ def test_mark_bad_channels_per_epoch():
         ep.copy().drop_channels(ep.ch_names[0]).nave_per_channel, expected[1:]
     )
 
-    # averaging only fails for channel picks containing NaNs
+    # averaging only warns for channel picks containing NaNs
     assert ep.average(picks=ep.ch_names[2]).nave == n_epochs
-    with pytest.raises(ValueError, match="Cannot average epochs containing NaNs"):
-        ep.average(picks=ep.ch_names[:2])
+    with pytest.warns(RuntimeWarning, match="gives NaN for the picked channels"):
+        evoked = ep.average(picks=ep.ch_names[:3])
+    assert np.isnan(evoked.data[:2]).all() and not np.isnan(evoked.data[2]).any()
 
 
 def test_epochs_warn_out_of_bounds_events():

@@ -898,7 +898,7 @@ class BaseEpochs(
         self._check_consistency()
         self.set_annotations(annotations, on_missing="ignore")
 
-    def mark_bad_channels_per_epoch(self, reject_mask=None):
+    def mark_bad_channels_per_epoch(self, reject_mask):
         """Mark bad channels on an epoch-by-epoch basis.
 
         The data of the flagged epoch/channel combinations are set to ``NaN``. The
@@ -907,9 +907,9 @@ class BaseEpochs(
 
         Parameters
         ----------
-        reject_mask : array-like of bool, shape (n_epochs, n_channels) | None
+        reject_mask : array-like of bool, shape (n_epochs, n_channels)
             Boolean mask where ``True`` marks the data of that epoch and channel as
-            bad (sets it to ``NaN``). If ``None``, nothing is marked.
+            bad (sets it to ``NaN``).
 
         Returns
         -------
@@ -925,13 +925,10 @@ class BaseEpochs(
         per channel is available as :attr:`mne.Epochs.nave_per_channel`.
 
         Epochs containing ``NaN`` cannot be averaged in the usual way:
-        :meth:`mne.Epochs.average` raises an error if any of the picked channels
-        has marked epochs. Use :meth:`mne.Epochs.get_data` and :func:`numpy.nanmean`
-        for per-channel averages.
+        :meth:`mne.Epochs.average` warns and gives ``NaN`` for any picked channel
+        with marked epochs. Use :meth:`mne.Epochs.get_data` and
+        :func:`numpy.nanmean` for per-channel averages.
         """
-        if reject_mask is None:
-            return self
-
         _check_preload(self, "mark_bad_channels_per_epoch")
         data = self._data
         assert data is not None
@@ -1549,12 +1546,11 @@ class BaseEpochs(
             nan_chs = np.isnan(data[pick_idx]).any(axis=-1)
             if nan_chs.any():
                 bad_names = [self.ch_names[p] for p in pick_idx[nan_chs]]
-                raise ValueError(
-                    "Cannot average epochs containing NaNs (possibly introduced by "
-                    "mark_bad_channels_per_epoch) in the picked channels "
-                    f"{bad_names}: they would average to NaN. Extract the data with "
-                    "get_data() and use np.nanmean over the epoch axis if you need "
-                    "per-channel averages."
+                warn(
+                    "Averaging epochs containing NaNs (possibly introduced by "
+                    "mark_bad_channels_per_epoch) gives NaN for the picked channels "
+                    f"{bad_names}. Extract the data with get_data() and use "
+                    "np.nanmean over the epoch axis if you need per-channel averages."
                 )
             assert len(self.events) == len(self._data)
             if data.shape != self._data.shape[1:]:
