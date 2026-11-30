@@ -2822,7 +2822,7 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
         if self._data is None:
             return None
         return {  # the per-hemisphere data as plain dicts, as before
-            key: vars(val) if isinstance(val, _HemiData) else val
+            key: dict(vars(val)) if isinstance(val, _HemiData) else val
             for key, val in self._data.items()
         }
 

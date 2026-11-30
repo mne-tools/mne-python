@@ -1182,6 +1182,8 @@ def test_process_clim_plot(renderer_interactive, brain_gc):
     # Test for simple use cases
     brain = stc.plot(**kwargs)
     assert brain.data["center"] is None
+    brain.data["lh"]["array"] = None  # brain.data is for reference only
+    assert brain._data["lh"].array is not None
     brain.close()
     with pytest.raises(TypeError, match="block must be an instance of bool"):
         stc.plot(block="yes", **kwargs)
