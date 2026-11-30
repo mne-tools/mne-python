@@ -357,6 +357,13 @@ def _1d_overlap_filter(x, n_h, n_edge, phase, cuda_dict, pad, n_fft):
     # pad to reduce ringing
     x_ext = _smart_pad(x, (n_edge, n_edge), pad)
     n_x = len(x_ext)
+
+    # Keep invalid samples from contaminating entire FFT blocks.
+    invalid = ~np.isfinite(x_ext)
+    has_invalid = invalid.any()
+    if has_invalid:
+        x_ext = x_ext.copy()
+        x_ext[invalid] = 0.0
     x_filtered = np.zeros_like(x_ext)
 
     n_seg = n_fft - n_h + 1
@@ -381,6 +388,18 @@ def _1d_overlap_filter(x, n_h, n_edge, phase, cuda_dict, pad, n_fft):
 
     # Remove mirrored edges that we added and cast (n_edge can be zero)
     x_filtered = x_filtered[: n_x - 2 * n_edge].astype(x.dtype)
+
+    # Restore missing values only within the FIR support window.
+    if has_invalid:
+        cumulative = np.empty(n_x + 1, dtype=np.int64)
+        cumulative[0] = 0
+        np.cumsum(invalid, dtype=np.int64, out=cumulative[1:])
+        indices = np.arange(len(x_filtered)) + shift
+        left = np.clip(indices - n_h + 1, 0, n_x)
+        right = np.clip(indices + 1, 0, n_x)
+        affected = cumulative[right] > cumulative[left]
+        x_filtered[affected] = np.nan
+
     return x_filtered
 
 
