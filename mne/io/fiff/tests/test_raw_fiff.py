@@ -36,7 +36,14 @@ from mne._fiff.tag import _read_tag_header, read_tag
 from mne.annotations import Annotations
 from mne.datasets import testing
 from mne.filter import filter_data
-from mne.io import RawArray, base, concatenate_raws, match_channel_orders, read_raw_fif
+from mne.io import (
+    RawArray,
+    base,
+    concatenate_raws,
+    match_channel_orders,
+    read_raw,
+    read_raw_fif,
+)
 from mne.io.tests.test_raw import _test_concat, _test_raw_reader
 from mne.transforms import Transform
 from mne.utils import (
@@ -738,8 +745,6 @@ def test_bids_split_files(tmp_path):
     raw_read = read_raw_fif(bids_path)
     assert raw_read.n_times == raw.n_times
     assert len(raw_read.filenames) == 4
-    from mne.io import read_raw
-
     raw_read_gen = read_raw(bids_path)
     assert raw_read_gen.n_times == raw.n_times
 

@@ -358,22 +358,14 @@ def _make_split_fnames(fname, n_splits, split_naming):
 
 
 def _check_bids_path_split(fname):
-    """Check if a BIDSPath without split exists, or if split-01 exists instead."""
-    if hasattr(fname, "fpath") and getattr(fname, "split", None) is None:
-        try:
-            from mne_bids import BIDSPath
-        except Exception:
-            pass
-        else:
-            if isinstance(fname, BIDSPath):
-                if not Path(fname.fpath).exists():
-                    split_01 = fname.copy().update(split="01")
-                    if Path(split_01.fpath).exists():
-                        logger.info(
-                            "BIDS file %s missing but adjacent split file %s found, "
-                            "loading that one.",
-                            fname.fpath,
-                            split_01.fpath,
-                        )
-                        return split_01
+    """Use split-01 for a BIDSPath without a split whose unsplit file is missing."""
+    if getattr(fname, "split", 0) is None and hasattr(fname, "fpath"):
+        if not fname.fpath.exists():
+            split_01 = fname.copy().update(split="01")
+            if split_01.fpath.exists():
+                logger.info(
+                    f"BIDS file {fname.fpath} missing but adjacent split file "
+                    f"{split_01.fpath} found, loading that one."
+                )
+                return split_01
     return fname
