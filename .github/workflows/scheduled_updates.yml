@@ -66,7 +66,7 @@ jobs:
           activate-environment: true
           python-version: "3.14"  # keep in sync with `tool.ty.environment` in pyproject.toml
       - name: Install dependencies
-        run: uv pip install -e . packaging requests tomlkit prek
+        run: uv pip install -e . --group tools requests prek
       - name: Update tracked dependencies
         if: matrix.id == 'spec_zero'
         uses: mne-tools/mne-tools/actions/spec-zero-update-versions@main
