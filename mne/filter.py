@@ -2262,8 +2262,9 @@ def resample(
 
     When ``method="fft"`` and ``x`` contains ``NaN`` values, ``NaN`` segments
     are temporarily filled via linear interpolation (holding the nearest valid
-    edge value at boundaries) prior to FFT resampling, and ``NaN`` values are
-    then restored at the corresponding resampled positions.
+    edge value at boundaries) prior to FFT resampling. Afterward, each resampled
+    value is set to ``NaN`` if any ``NaN`` input sample lies between its
+    neighboring samples, so ``NaN`` gaps are kept (and can widen slightly).
     """
     _validate_type(method, str, "method")
     _validate_type(pad, str, "pad")
@@ -2348,6 +2349,10 @@ def _resample_fft(x_flat, *, ratio, final_len, pad, window, npad, n_jobs):
     from scipy import fft, signal
 
     x_len = x_flat.shape[-1]
+    # Fill NaN gaps by linear interpolation so they do not spread through the FFT,
+    # and restore them afterward (gh-14421). Gap filling adapted from MNELAB
+    # (https://github.com/cbrnr/mnelab/pull/719) by Clemens Brunner, released under
+    # the BSD-3-Clause license.
     nan_mask = np.isnan(x_flat)
     has_nan = bool(nan_mask.any())
     if has_nan:
@@ -2411,10 +2416,17 @@ def _resample_fft(x_flat, *, ratio, final_len, pad, window, npad, n_jobs):
         y = np.array(y)
 
     if has_nan:
-        nearest = np.minimum(
-            np.rint(np.arange(final_len) / ratio).astype(int), x_len - 1
-        )
-        y[nan_mask[:, nearest]] = np.nan
+        # An output sample is NaN if any input sample strictly between its neighbors
+        # (the adjacent output samples, or input samples when upsampling) is NaN, so
+        # short gaps are not lost when downsampling
+        width = max(1.0, 1.0 / ratio)
+        center = np.arange(final_len) / ratio
+        start = np.clip(np.floor(center - width).astype(int) + 1, 0, x_len)
+        stop = np.clip(np.ceil(center + width).astype(int), 0, x_len)
+        rows = np.flatnonzero(nan_mask.any(axis=1))
+        n_nan = np.cumsum(nan_mask[rows], axis=1)
+        n_nan = np.concatenate([np.zeros((len(rows), 1), int), n_nan], axis=1)
+        y[rows] = np.where(n_nan[:, stop] > n_nan[:, start], np.nan, y[rows])
 
     return y
 
