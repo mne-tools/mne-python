@@ -505,6 +505,7 @@
 .. _Victoria Peterson: https://github.com/vpeterson
 .. _Vincent Gao: https://github.com/binggao1230
 .. _Virginie van Wassenhove: https://brainthemind.com/virginie-van-wassenhove
+.. _Vivin Anitha Thambidurai: https://github.com/VivinAT04
 .. _Wei Xu: https://github.com/psyxw
 .. _Will Turner: https://bootstrapbill.github.io
 .. _Wouter Kroot: https://github.com/WouterKroot
