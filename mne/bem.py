@@ -112,6 +112,29 @@ class ConductorModel(dict):
         """
         return deepcopy(self)
 
+    @verbose_static("overwrite")
+    def save(self, fname, *, overwrite=False, verbose=None):
+        """Save the BEM model with solution.
+
+        Parameters
+        ----------
+        fname : path-like
+            The filename to use. Can end with ``.h5`` to write using HDF5.
+        overwrite : bool
+            If True (default False), overwrite the destination file if it
+            exists.
+        verbose : bool | str | int | None
+            Control verbosity of the logging output. If ``None``, use the default
+            verbosity level. See the :ref:`logging documentation <tut-logging>` and
+            :func:`mne.verbose` for details. Should only be passed as a keyword
+            argument.
+
+        Notes
+        -----
+        .. versionadded:: 1.14
+        """
+        write_bem_solution(fname, self, overwrite=overwrite)
+
     @property
     def radius(self):
         """Sphere radius if an EEG sphere model."""

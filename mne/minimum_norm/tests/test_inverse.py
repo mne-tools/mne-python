@@ -1136,6 +1136,8 @@ def test_io_inverse_operator(tmp_path):
     _compare(inv_prep, inv_read_prep)
     inv_prep_prep = prepare_inverse_operator(inv_prep, *args)
     _compare(inv_prep, inv_prep_prep)
+    inverse_operator.save(inv_fname, overwrite=True)
+    _compare(inverse_operator, read_inverse_operator(inv_fname))
 
 
 # eLORETA is slow and we can trust that it will work because we just route

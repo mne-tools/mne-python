@@ -253,6 +253,7 @@
 .. _Kevin Schiesser: https://github.com/kevinjos
 .. _Konstantinos Tsilimparis: https://contsili.github.io/
 .. _Kostiantyn Maksymenko: https://github.com/makkostya
+.. _Krish Rathore: https://github.com/KrBeTect2025
 .. _Kristijan Armeni: https://github.com/kristijanarmeni
 .. _Kyle Mathewson: https://github.com/kylemath
 .. _Laetitia Grabot: https://github.com/LaetitiaG
