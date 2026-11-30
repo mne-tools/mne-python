@@ -720,6 +720,21 @@ def test_setup_subcortical_source_space(tmp_path):
         r = s["rr"][s["tris"]]
         assert np.einsum("ij,ij->i", r[:, 0], np.cross(r[:, 1], r[:, 2])).sum() > 0
 
+    # forward and inverse I/O keep the subcortical ids (gh-14460)
+    info = mne.io.read_info(
+        data_path / "MEG" / "sample" / "sample_audvis_trunc_raw.fif"
+    )
+    info = mne.pick_info(info, pick_types(info, meg="mag"))
+    fwd = mne.make_forward_solution(info, None, src_label, make_sphere_model())
+    mne.write_forward_solution(tmp_path / "temp-fwd.fif", fwd)
+    fwd = mne.read_forward_solution(tmp_path / "temp-fwd.fif")
+    inv = mne.minimum_norm.make_inverse_operator(info, fwd, mne.make_ad_hoc_cov(info))
+    mne.minimum_norm.write_inverse_operator(tmp_path / "temp-inv.fif", inv)
+    inv = mne.minimum_norm.read_inverse_operator(tmp_path / "temp-inv.fif")
+    for src_read in (fwd["src"], inv["src"]):
+        assert src_read.kind == "subcortical_surf"
+        assert [s["id"] for s in src_read] == [s["id"] for s in src_label]
+
     # mesh input: an externally-supplied surface (path or rr/tris dict)
     rr, tris = read_surface(fname_surf)[:2]
     src_surface = setup_subcortical_source_space(
