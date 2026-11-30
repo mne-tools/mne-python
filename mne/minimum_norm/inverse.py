@@ -52,11 +52,11 @@ from ..html_templates import _get_html_template
 from ..io import BaseRaw
 from ..source_estimate import _get_src_type, _make_stc
 from ..source_space._source_space import (
+    _fill_hemi_ids,
     _get_src_nn,
     _get_vertno,
     _read_source_spaces_from_tree,
     _write_source_spaces_to_fid,
-    find_source_space_hemi,
     label_src_vertno_sel,
 )
 from ..surface import _normal_orth
@@ -345,9 +345,7 @@ def read_inverse_operator(fname, *, verbose=None):
         #   Read the source spaces
         #
         inv["src"] = _read_source_spaces_from_tree(fid, tree, patch_stats=False)
-
-        for s in inv["src"]:
-            s["id"] = find_source_space_hemi(s)
+        _fill_hemi_ids(inv["src"])
 
         #
         #   Get the MRI <-> head coordinate transformation
