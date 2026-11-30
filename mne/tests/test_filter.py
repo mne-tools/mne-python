@@ -433,6 +433,18 @@ def test_resample(method):
     # make sure we cast to array if necessary
     assert_array_equal(resample([0.0, 0.0], 2, 1), [0.0, 0.0, 0.0, 0.0])
 
+    # NaN gaps stay local with FFT resampling, and are never lost (gh-14421)
+    if method == "fft":
+        x = np.sin(2 * np.pi * 5 * np.arange(2000) / 200.0)[np.newaxis].repeat(4, 0)
+        x[0, :20] = x[1, 500] = x[2, -30:] = x[3] = np.nan
+        y = resample(x, 1, 2, method=method)
+        assert np.isnan(x).sum() == 2051  # input not modified
+        want = np.zeros(y.shape, bool)
+        want[0, :11] = want[1, 250] = want[2, -15:] = want[3] = True
+        assert_array_equal(np.isnan(y), want)
+        sine = np.sin(2 * np.pi * 5 * np.arange(1000) / 100.0)
+        assert_allclose(y[1, 300:700], sine[300:700], atol=1e-3)
+
 
 def test_resample_scipy():
     """Test resampling against SciPy."""
