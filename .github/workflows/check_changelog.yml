@@ -57,8 +57,7 @@ jobs:
       issues: write  # to report a failure on main
       pull-requests: read  # without it, listing labeled issues leaves out PRs
     env:
-      GITHUB_TOKEN: ${{ github.token }}
-      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}  # for the script, and gh uses it too
     steps:
       - uses: actions/checkout@v7.0.1
         with:

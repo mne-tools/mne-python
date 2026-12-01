@@ -178,7 +178,8 @@ rst = f"""\
 Here are the highlights, see the `full changelog <{stable}>`__ for everything
 else.
 
-{body}Thank you
+{body}
+Thank you
 ---------
 
 Thanks to the {len(authors)} contributors to this release, including the
@@ -190,6 +191,10 @@ Thanks to the {len(authors)} contributors to this release, including the
 # :newcontrib: a bold names.inc link (rst can only nest those through a
 # substitution) and show API roles' text as Sphinx does
 rst = re.sub(r":newcontrib:`([^`]+)`", r"|\1|_", rst)
+# The three alternatives, of which one group matches, are:
+#   :role:`title <target>` -> ``title``
+#   :role:`~mne.io.Raw`    -> ``Raw`` (the part after the last dot)
+#   :role:`mne.io.Raw`     -> ``mne.io.Raw``
 rst = re.sub(
     r":\w+:`(?:([^`<]+?) <[^`]+>|~(?:[^`]*\.)?([^`.]+)|([^`]+))`", r"``\1\2\3``", rst
 )
