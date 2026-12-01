@@ -47,6 +47,7 @@ from ..surface import (
     _CheckInsideSphere,
     _compute_nearest,
     _create_surf_spacing,
+    _decimate_surface_spacing,
     _get_ico_surface,
     _get_surf_neighbors,
     _keep_largest_component,
@@ -1611,7 +1612,10 @@ def setup_source_space(
         The spacing to use. Can be ``'ico#'`` for a recursively subdivided
         icosahedron, ``'oct#'`` for a recursively subdivided octahedron,
         ``'all'`` for all points, or an integer to use approximate
-        distance-based spacing (in mm).
+        distance-based spacing. The distance is counted in mesh edges, which
+        are about 1 mm long on FreeSurfer surfaces, so it is roughly in mm
+        (though neighboring sources end up closer than that, e.g. about 3 mm
+        apart for ``spacing=5``).
 
         .. versionchanged:: 0.18
            Support for integers for distance-based spacing.
@@ -2109,11 +2113,13 @@ def _complete_vol_src(sp, subject=None):
     return sp
 
 
-def _surf_from_mesh(rr, tris, subject):
+def _surf_from_mesh(rr, tris, subject, spacing):
     """Build a source-space-ready surf dict from vertices/triangles (in m)."""
     surf = dict(rr=np.asarray(rr, float), tris=np.asarray(tris, np.int64))
     complete_surface_info(surf, do_neighbor_vert=False, copy=False)
     surf["inuse"] = np.ones(surf["np"], int)
+    if spacing is not None:  # distance-based, as in setup_source_space
+        _decimate_surface_spacing(surf, spacing)
     sizes = _normalize_vectors(surf["nn"])
     surf["inuse"][sizes <= 0] = False
     surf["nuse"] = int(surf["inuse"].sum())
@@ -2147,6 +2153,7 @@ def setup_subcortical_source_space(
     smooth=0,
     fill_hole_size=None,
     add_dist=False,
+    spacing="all",
     *,
     verbose=None,
 ):
@@ -2216,6 +2223,15 @@ def setup_subcortical_source_space(
         If True, compute inter-source distances along the mesh (see
         :func:`mne.add_source_space_distances`). Default False, as this can
         be slow and is not needed for a forward solution.
+    spacing : str | int
+        ``'all'`` (default) to use all mesh vertices as sources, or an integer
+        to use approximate distance-based spacing, as in
+        :func:`mne.setup_source_space`. The whole mesh is kept either way.
+        The distance is counted in mesh edges, so it is roughly in mm only for
+        meshes with edges about 1 mm long, like cortical surfaces and ``label``
+        meshes from a 1 mm anatomical segmentation. For a coarser segmentation
+        or a ``surface`` with a different resolution, it scales with the edge
+        length.
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -2249,6 +2265,13 @@ def setup_subcortical_source_space(
             "Exactly one of `label` or `surface` must be provided, got "
             f"label={label!r}, surface={surface!r}"
         )
+    stype, spacing = _check_spacing(spacing)[:2]
+    if stype in ("ico", "oct"):  # these need a sphere registration
+        raise ValueError(
+            f'spacing must be "all" or an int for a subcortical source space, got '
+            f"{stype}{spacing}"
+        )
+    spacing = spacing if stype == "spacing" else None
 
     srcs = list()
     if label is not None:
@@ -2273,7 +2296,7 @@ def setup_subcortical_source_space(
             if keep_largest_component:
                 rr, tris = _keep_largest_component(rr, tris)
             rr, tris = _apply_trans_mesh(vox_mri_t, rr, tris)
-            s = _surf_from_mesh(rr, tris, subject)
+            s = _surf_from_mesh(rr, tris, subject, spacing)
             s["seg_name"] = seg_name
             s["id"] = FIFF.FIFFV_MNE_SURF_SUBCORTICAL_OFFSET + seg_id
             srcs.append(s)
@@ -2291,7 +2314,7 @@ def setup_subcortical_source_space(
         tris = np.array(tris, np.int64)
         if keep_largest_component:
             rr, tris = _keep_largest_component(rr, tris)
-        s = _surf_from_mesh(rr, tris, subject)
+        s = _surf_from_mesh(rr, tris, subject, spacing)
         s["id"] = FIFF.FIFFV_MNE_SURF_SUBCORTICAL_OFFSET
         srcs.append(s)
 

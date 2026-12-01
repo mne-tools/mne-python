@@ -723,6 +723,14 @@ def test_setup_subcortical_source_space(tmp_path):
         r = s["rr"][s["tris"]]
         assert np.einsum("ij,ij->i", r[:, 0], np.cross(r[:, 1], r[:, 2])).sum() > 0
 
+    # spacing as for the cortex: the whole mesh is kept, with fewer sources
+    kwargs = dict(label=labels[0], aseg="aseg", subjects_dir=subjects_dir)
+    src_spaced = setup_subcortical_source_space("sample", spacing=3, **kwargs)
+    assert src_spaced[0]["np"] == src_label[0]["np"]
+    assert 0 < src_spaced[0]["nuse"] < src_label[0]["nuse"]
+    with pytest.raises(ValueError, match='"all" or an int'):
+        setup_subcortical_source_space("sample", spacing="oct6", **kwargs)
+
     # label time courses: one per structure; for a coherent (dipole-like) signal
     # on a closed surface, a plain mean cancels but the sign flip does not
     data = np.concatenate([s["nn"][s["vertno"], 2:] for s in src_label])
