@@ -1,0 +1,16 @@
+{
+  "merge_commit_sha": "823da93af9b954b69eab170a7d119bd59bc2badf",
+  "authors": [
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com",
+      "l": "larsoner"
+    }
+  ],
+  "changes": {
+    "mne/channels/channels.py": {
+      "a": 37,
+      "d": 30
+    }
+  }
+}

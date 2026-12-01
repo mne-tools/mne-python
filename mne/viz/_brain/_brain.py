@@ -2186,7 +2186,7 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
             self._warned_misaligned = True
         previous = self._unfold
         flat_change = 2 in (unfold, previous)
-        renderers = self._renderer._all_renderers
+        renderers = getattr(self._renderer, "_all_renderers", ())  # VTK only
         meshes = [self.layered_meshes[h] for h in self._hemis]
         restore = previous > 1 and hasattr(self, "_view_3d")
         if restore:

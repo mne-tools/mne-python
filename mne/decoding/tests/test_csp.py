@@ -365,7 +365,7 @@ def test_regularized_csp(ch_type, rank, reg):
     clf = make_pipeline(
         sc,
         csp,
-        LinearModel(LogisticRegression(solver="liblinear", random_state=0)),
+        LinearModel(LogisticRegression(random_state=0)),
     )
     score = cross_val_score(clf, epochs_data_orig, y, cv=cv, scoring="roc_auc").mean()
     assert 0.75 <= score <= 1.0
