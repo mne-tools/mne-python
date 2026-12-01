@@ -549,7 +549,7 @@ class LinearModel(MetaEstimatorMixin, BaseEstimator):
         self.model_ = (
             clone(self.model)
             if self.model is not None
-            else LogisticRegression(solver="liblinear", random_state=0)
+            else LogisticRegression(random_state=0)
         )
         self.model_.fit(X, y, **fit_params)
 

@@ -1,0 +1,16 @@
+{
+  "merge_commit_sha": "506d740fbcb9708d4c752055a6164686d7c3959e",
+  "authors": [
+    {
+      "n": "Daniel McCloy",
+      "e": "1810515+drammock@users.noreply.github.com",
+      "l": "drammock"
+    }
+  ],
+  "changes": {
+    "doc/_static/style.css": {
+      "a": 8,
+      "d": 7
+    }
+  }
+}

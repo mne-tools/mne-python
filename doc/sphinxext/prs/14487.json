@@ -1,0 +1,32 @@
+{
+  "merge_commit_sha": "379cfabd03dbdfa9ee393d3932bbbd6ee9d579ec",
+  "authors": [
+    {
+      "n": "Xuzhou Qin",
+      "e": "17144939+qxzzxq@users.noreply.github.com",
+      "l": "qxzzxq"
+    },
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com"
+    },
+    {
+      "n": "autofix-ci[bot]",
+      "e": "114827586+autofix-ci[bot]@users.noreply.github.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14487.other.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/names.inc": {
+      "a": 1,
+      "d": 0
+    },
+    "tutorials/preprocessing/25_background_filtering.py": {
+      "a": 1,
+      "d": 1
+    }
+  }
+}
