@@ -598,6 +598,8 @@ def test_tfr_decim_and_shift_time(epochs, method, freqs, decim):
     assert tfr.shape[-1] == want
     # Check that decim changes sfreq
     assert tfr.sfreq == epochs.info["sfreq"] / (decim.step or 1)
+    # Check that decim doesn't prevent instantiation from state dict (gh #14618)
+    tfr.__setstate__(tfr.__getstate__())
     # check after-the-fact decimation. The mixin .decimate method doesn't allow slices
     if isinstance(decim, int):
         tfr2 = epochs.compute_tfr(method, freqs=freqs, decim=1)
@@ -765,12 +767,10 @@ def test_average_tfr_init(full_evoked):
 
 
 @pytest.mark.parametrize("inst", ("raw_tfr", "epochs_tfr", "average_tfr"))
-@pytest.mark.parametrize("decim", (1, 3))
-def test_tfr_init_errors(inst, decim, request, average_tfr):
+def test_tfr_init_errors(inst, request, average_tfr):
     """Test __init__ for {Raw,Epochs,Average}TFR."""
     # Load data
     inst = _get_inst(inst, request, average_tfr=average_tfr)
-    inst.decimate(decim)
     state = inst.__getstate__()
     # Prepare for TFRArray object instantiation
     inst_name = inst.__class__.__name__
