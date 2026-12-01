@@ -7,7 +7,7 @@ Only the [most current stable release](https://github.com/mne-tools/mne-python/r
 is officially supported.
 The unreleased, unstable "dev version" is also supported, though users
 should beware that the API of the dev version is subject to change
-without a proper 6-month deprecation cycle.
+without a proper one-release deprecation cycle.
 
 ## Reporting a Vulnerability
 
