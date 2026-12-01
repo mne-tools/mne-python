@@ -7,7 +7,7 @@ import os
 import os.path as op
 import time
 import weakref
-from dataclasses import dataclass
+from dataclasses import dataclass, field, fields
 from io import BytesIO
 
 import numpy as np
@@ -89,6 +89,35 @@ class _HemiData:
     grid_volume_neg: object = None
     subcortical_mesh: object = None
     subcortical_vertno: np.ndarray | None = None
+
+
+@dataclass
+class _OverlayData:
+    """The data of one overlay (added with Brain.add_data)."""
+
+    stc: object = None
+    src: object = None
+    time: np.ndarray | None = None
+    time_idx: float | None = None
+    initial_time: float | None = None
+    time_label: object = None
+    time_actor: object = None
+    smoothing_steps: int | None = None
+    colormap: object = None
+    center: float | None = None
+    transparent: bool | None = None
+    alpha: float | None = None
+    fmin: float | None = None
+    fmid: float | None = None
+    fmax: float | None = None
+    clim: object = None
+    ctable: np.ndarray | None = None
+    fscale: float | None = None
+    colorbar_fmt: str | None = None
+    colorbar_title: str | None = None
+    vector_alpha: float | None = None
+    scale_factor: float | None = None
+    hemis: dict = field(default_factory=dict)  # "lh", "rh", "vol" -> _HemiData
 
 
 def _resolve_offset(offset, surf, hemi):
@@ -586,7 +615,7 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
     def apply_auto_scaling(self):
         """Detect automatically fitting scaling parameters."""
         if self._data is not None:
-            self._update_current_time_idx(self._data["time_idx"])
+            self._update_current_time_idx(self._data.time_idx)
         self._update_auto_scaling()
 
     def restore_user_scaling(self):
@@ -622,7 +651,9 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
             return
         lims = {key: getattr(event, key) for key in ("fmin", "fmid", "fmax", "alpha")}
         # Check if limits have changed at all.
-        if all(val is None or val == self._data[key] for key, val in lims.items()):
+        if all(
+            val is None or val == getattr(self._data, key) for key, val in lims.items()
+        ):
             return
         self._update_colormap_range(**lims)  # renders
         publish(self, _ColormapRangeUpdated())
@@ -949,9 +980,9 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
             del self._all_data[old_key]
 
         self._active_data_key = key
-        self._all_data.setdefault(key, {})
-        self._all_data[key]["vector_alpha"] = vector_alpha
-        self._all_data[key]["scale_factor"] = scale_factor
+        self._all_data.setdefault(key, _OverlayData())
+        self._all_data[key].vector_alpha = vector_alpha
+        self._all_data[key].scale_factor = scale_factor
 
         # Create time array and add label if > 1D
         if array.ndim <= 1:
@@ -967,7 +998,7 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
                         f"time has shape {time.shape}, but need shape "
                         f"{(array.shape[-1],)} (array.shape[-1])"
                     )
-            self._all_data[key]["time"] = time
+            self._all_data[key].time = time
 
             if self._n_times is None:
                 self._times = time
@@ -1014,18 +1045,17 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
                 f"{type(smoothing_steps)} was given."
             )
 
-        self._all_data[key]["stc"] = stc
-        self._all_data[key]["src"] = src
-        self._all_data[key]["smoothing_steps"] = smoothing_steps
-        self._all_data[key]["clim"] = clim
-        self._all_data[key]["time"] = time
-        self._all_data[key]["initial_time"] = initial_time
-        self._all_data[key]["time_label"] = time_label
-        self._all_data[key]["initial_time_idx"] = time_idx
-        self._all_data[key]["time_idx"] = time_idx
-        self._all_data[key]["transparent"] = transparent
+        self._all_data[key].stc = stc
+        self._all_data[key].src = src
+        self._all_data[key].smoothing_steps = smoothing_steps
+        self._all_data[key].clim = clim
+        self._all_data[key].time = time
+        self._all_data[key].initial_time = initial_time
+        self._all_data[key].time_label = time_label
+        self._all_data[key].time_idx = time_idx
+        self._all_data[key].transparent = transparent
         # data specific for a hemi
-        self._all_data[key][hemi] = _HemiData(array=array, vertices=vertices)
+        self._all_data[key].hemis[hemi] = _HemiData(array=array, vertices=vertices)
         if (
             stc is None
             and hemi in ("lh", "rh")
@@ -1039,7 +1069,7 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
 
             stc_verts, stc_data = list(), list()
             for stc_hemi in ("lh", "rh"):
-                hemi_data = self._all_data[key].get(stc_hemi)
+                hemi_data = self._all_data[key].hemis.get(stc_hemi)
                 if hemi_data is None:
                     stc_verts.append(np.array([], int))
                     continue
@@ -1053,17 +1083,17 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
             else:
                 tmin, tstep = 0.0, 1.0
             klass = VectorSourceEstimate if stc_data[0].ndim == 3 else SourceEstimate
-            self._all_data[key]["stc"] = klass(
+            self._all_data[key].stc = klass(
                 np.concatenate(stc_data), stc_verts, tmin, tstep, subject=self._subject
             )
-        self._all_data[key]["alpha"] = alpha
-        self._all_data[key]["colormap"] = colormap
-        self._all_data[key]["center"] = center
-        self._all_data[key]["fmin"] = fmin
-        self._all_data[key]["fmid"] = fmid
-        self._all_data[key]["fmax"] = fmax
-        self._all_data[key]["colorbar_fmt"] = (colorbar_kwargs or {}).get("fmt")
-        self._all_data[key]["colorbar_title"] = (colorbar_kwargs or {}).get(
+        self._all_data[key].alpha = alpha
+        self._all_data[key].colormap = colormap
+        self._all_data[key].center = center
+        self._all_data[key].fmin = fmin
+        self._all_data[key].fmid = fmid
+        self._all_data[key].fmax = fmax
+        self._all_data[key].colorbar_fmt = (colorbar_kwargs or {}).get("fmt")
+        self._all_data[key].colorbar_title = (colorbar_kwargs or {}).get(
             "title", key if key != "data" else None
         )
         self.set_time_interpolation(self.time_interpolation)
@@ -1083,7 +1113,7 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
         # 2) update time and smoothing properties
         # set_data_smoothing calls "_update_current_time_idx" for us, which will set
         # _current_time
-        self.set_data_smoothing(self._all_data[key]["smoothing_steps"])
+        self.set_data_smoothing(self._all_data[key].smoothing_steps)
 
         # the time viewer reacts by selecting this overlay, which needs its
         # smooth_mat (and, for volumes, its grid) to already exist
@@ -1105,7 +1135,7 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
                     text=time_label(self._current_time),
                     justification="right",
                 )
-                self._all_data[key]["time_actor"] = time_actor
+                self._all_data[key].time_actor = time_actor
                 self._time_label_added = True
             if colorbar and self._scalar_bar is None and do:
                 kwargs = dict(
@@ -1222,10 +1252,10 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
         )
         alpha = volume_options["alpha"]
         if alpha is None:
-            alpha = 0.4 if self._data[hemi].array.ndim == 3 else 1.0
+            alpha = 0.4 if self._data.hemis[hemi].array.ndim == 3 else 1.0
         alpha = np.clip(float(alpha), 0.0, 1.0)
         if src.kind == "subcortical_surf":
-            self._data[hemi].alpha = alpha
+            self._data.hemis[hemi].alpha = alpha
             return self._add_subcortical_surf_data(hemi, src, trans), None
         resolution = volume_options["resolution"]
         surface_alpha = volume_options["surface_alpha"]
@@ -1236,9 +1266,9 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
             silhouette_alpha = surface_alpha / 4.0
         silhouette_linewidth = volume_options["silhouette_linewidth"]
         del volume_options
-        volume_pos = self._data[hemi].grid_volume_pos
-        volume_neg = self._data[hemi].grid_volume_neg
-        center = self._data["center"]
+        volume_pos = self._data.hemis[hemi].grid_volume_pos
+        volume_neg = self._data.hemis[hemi].grid_volume_neg
+        center = self._data.center
         if volume_pos is None:
             xyz = np.meshgrid(*[np.arange(s) for s in src[0]["shape"]], indexing="ij")
             dimensions = np.array(src[0]["shape"], int)
@@ -1251,8 +1281,8 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
             coords = np.array([c.ravel(order="F") for c in xyz]).T
             coords = apply_trans(src_mri_t, coords)
             self.geo[hemi] = Bunch(coords=coords)
-            vertices = self._data[hemi].vertices
-            assert self._data[hemi].array.shape[0] == len(vertices)
+            vertices = self._data.hemis[hemi].vertices
+            assert self._data.hemis[hemi].array.shape[0] == len(vertices)
             # MNE constructs the source space on a uniform grid in MRI space,
             # but mne coreg can change it to be non-uniform, so we need to
             # use all three elements here
@@ -1277,14 +1307,14 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
                 center,
                 interpolation,
             )
-            self._data[hemi].alpha = alpha  # incorrectly set earlier
-            self._data[hemi].grid = grid
-            self._data[hemi].grid_mesh = grid_mesh
-            self._data[hemi].grid_coords = coords
-            self._data[hemi].grid_src_mri_t = src_mri_t
-            self._data[hemi].grid_shape = dimensions
-            self._data[hemi].grid_volume_pos = volume_pos
-            self._data[hemi].grid_volume_neg = volume_neg
+            self._data.hemis[hemi].alpha = alpha  # incorrectly set earlier
+            self._data.hemis[hemi].grid = grid
+            self._data.hemis[hemi].grid_mesh = grid_mesh
+            self._data.hemis[hemi].grid_coords = coords
+            self._data.hemis[hemi].grid_src_mri_t = src_mri_t
+            self._data.hemis[hemi].grid_shape = dimensions
+            self._data.hemis[hemi].grid_volume_pos = volume_pos
+            self._data.hemis[hemi].grid_volume_neg = volume_neg
         actor_pos, _ = self._renderer.plotter.add_actor(
             volume_pos, name=None, culling=False, reset_camera=False, render=False
         )
@@ -1293,7 +1323,7 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
             actor_neg, _ = self._renderer.plotter.add_actor(
                 volume_neg, name=None, culling=False, reset_camera=False, render=False
             )
-        grid_mesh = self._data[hemi].grid_mesh
+        grid_mesh = self._data.hemis[hemi].grid_mesh
         if grid_mesh is not None:
             actor_mesh, prop = self._renderer.plotter.add_actor(
                 grid_mesh,
@@ -1320,7 +1350,7 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
         return actor_pos, actor_neg
 
     def _add_subcortical_surf_data(self, hemi, src, trans):
-        hemi_data = self._data[hemi]
+        hemi_data = self._data.hemis[hemi]
         mesh = hemi_data.subcortical_mesh
         if mesh is not None:  # already created in another view
             self._renderer.plotter.add_actor(mesh._actor, render=False)
@@ -1366,9 +1396,10 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
     @property
     def _subcortical_meshes(self):
         return [
-            key_data["vol"].subcortical_mesh
+            key_data.hemis["vol"].subcortical_mesh
             for key_data in self._all_data.values()
-            if "vol" in key_data and key_data["vol"].subcortical_mesh is not None
+            if "vol" in key_data.hemis
+            and key_data.hemis["vol"].subcortical_mesh is not None
         ]
 
     def add_label(
@@ -2227,7 +2258,7 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
                 geo.faces if len(geo.faces) != len(mesh._triangles) else None,
             )
             for data in self._all_data.values():
-                hemi_data = data.get(h)
+                hemi_data = data.hemis.get(h)
                 if hemi_data is None:
                     continue
                 glyph_dataset = hemi_data.glyph_dataset
@@ -2403,15 +2434,16 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
         """
         args = f"{fmin}, {fmid}, {fmax}, {alpha}"
         logger.debug(f"Updating LUT with {args}")
-        center = self._data["center"]
-        colormap = self._data["colormap"]
-        transparent = self._data["transparent"]
-        lims = {k: self._data[k] for k in ("fmin", "fmid", "fmax")}
+        center = self._data.center
+        colormap = self._data.colormap
+        transparent = self._data.transparent
+        lims = {k: getattr(self._data, k) for k in ("fmin", "fmid", "fmax")}
         _update_monotonic(lims, fmin=fmin, fmid=fmid, fmax=fmax)
         assert all(val is not None for val in lims.values())
 
-        self._data.update(lims)
-        self._data["ctable"] = np.round(
+        for key, val in lims.items():
+            setattr(self._data, key, val)
+        self._data.ctable = np.round(
             calculate_lut(
                 colormap, alpha=1.0, center=center, transparent=transparent, **lims
             )
@@ -2419,20 +2451,20 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
         ).astype(np.uint8)
         # update our values
         rng = self._cmap_range
-        ctable = self._data["ctable"]
-        fmt = self._data["colorbar_fmt"] or _auto_scalar_bar_fmt(rng)
+        ctable = self._data.ctable
+        fmt = self._data.colorbar_fmt or _auto_scalar_bar_fmt(rng)
         if self._scalar_bar is not None:
             self._renderer.set_scalarbar_title(
-                self._scalar_bar, self._data["colorbar_title"]
+                self._scalar_bar, self._data.colorbar_title
             )
         for hemi in ["lh", "rh", "vol"]:
-            hemi_data = self._data.get(hemi)
+            hemi_data = self._data.hemis.get(hemi)
             if hemi_data is not None:
                 mesh = self.layered_meshes.get(hemi, hemi_data.subcortical_mesh)
                 if mesh is not None:
                     mesh.update_overlay(
                         name=self._active_data_key,
-                        colormap=self._data["ctable"],
+                        colormap=self._data.ctable,
                         # like volumes, subcortical meshes use volume_options alpha
                         opacity=alpha if hemi != "vol" else hemi_data.alpha,
                         rng=rng,
@@ -2479,7 +2511,7 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
 
         morph_n_steps = "nearest" if n_steps == -1 else n_steps
         for key_data in self._all_data.values():
-            hemi_data = key_data.get("vol")
+            hemi_data = key_data.hemis.get("vol")
             if hemi_data is not None and hemi_data.subcortical_mesh is not None:
                 mesh = hemi_data.subcortical_mesh
                 vertno = hemi_data.subcortical_vertno
@@ -2495,7 +2527,7 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
                     )
         for hemi in ["lh", "rh"]:
             for data_key, key_data in self._all_data.items():
-                hemi_data = key_data.get(hemi)
+                hemi_data = key_data.hemis.get(hemi)
                 if hemi_data is None:
                     continue
                 if len(hemi_data.array) >= self.geo[hemi].x.shape[0]:
@@ -2517,8 +2549,8 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
                         warn=False,
                     )
                 hemi_data.smooth_mat = smooth_mat
-        self._update_current_time_idx(self._data["time_idx"])
-        self._data["smoothing_steps"] = n_steps
+        self._update_current_time_idx(self._data.time_idx)
+        self._data.smoothing_steps = n_steps
 
     @property
     def _n_times(self):
@@ -2551,7 +2583,7 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
             idx = np.arange(self._n_times)
             for data_key, key_data in self._all_data.items():
                 for hemi in ["lh", "rh", "vol"]:
-                    hemi_data = key_data.get(hemi)
+                    hemi_data = key_data.hemis.get(hemi)
                     if hemi_data is not None:
                         array = hemi_data.array
                         if array.ndim > 1:
@@ -2575,12 +2607,12 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
         """
         self._current_act_data = dict()
         active = self._data
-        time_actor = active.get("time_actor", None)
-        time_label = active.get("time_label", None)
+        time_actor = active.time_actor
+        time_label = active.time_label
         for hemi in ["lh", "rh", "vol"]:
             staged_keys = dict()  # mesh -> keys (subcortical meshes are per key)
             for data_key, key_data in self._all_data.items():
-                hemi_data = key_data.get(hemi)
+                hemi_data = key_data.hemis.get(hemi)
                 if hemi_data is None:
                     continue
                 array = hemi_data.array
@@ -2613,12 +2645,10 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
                         vertices = hemi_data.vertices
                         values = self._current_act_data[hemi]
                         rng = self._cmap_range
-                        fill = 0 if active["center"] is not None else rng[0]
+                        fill = 0 if active.center is not None else rng[0]
                         grid.point_data["values"].fill(fill)
                         grid.point_data["values"][vertices] = values
-                        self._renderer._update_volume_rgba(
-                            grid, self._data["ctable"], rng
-                        )
+                        self._renderer._update_volume_rgba(grid, self._data.ctable, rng)
                         # This can be useful for debugging fsaverage-5 source space by
                         # making the value at (0, -5, 5) high
                         # if 21334 in vertices:
@@ -2630,11 +2660,11 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
                     mesh.smooth_mat = hemi_data.smooth_mat
                     key_rng = [
                         (
-                            -key_data["fmax"]
-                            if key_data["center"] is not None
-                            else key_data["fmin"]
+                            -key_data.fmax
+                            if key_data.center is not None
+                            else key_data.fmin
                         ),
-                        key_data["fmax"],
+                        key_data.fmax,
                     ]
                     if data_key in mesh._overlays:
                         # Stage without recomposing; a single update below handles
@@ -2644,7 +2674,7 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
                     else:
                         mesh.add_overlay(
                             scalars=act_data,
-                            colormap=key_data["ctable"],
+                            colormap=key_data.ctable,
                             rng=key_rng,
                             opacity=None,
                             name=data_key,
@@ -2665,7 +2695,7 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
                 else:
                     mesh.update()
 
-        active["time_idx"] = time_idx
+        active.time_idx = time_idx
         self._renderer._update()
 
     def set_time_point(self, time_idx):
@@ -2706,14 +2736,14 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
             )
 
     def _update_glyphs(self, hemi, vectors):
-        hemi_data = self._data.get(hemi)
+        hemi_data = self._data.hemis.get(hemi)
         assert hemi_data is not None
         # subcortical meshes are combined, so use their offset vertex numbers
         vertices = hemi_data.subcortical_vertno
         if vertices is None:
             vertices = hemi_data.vertices
-        vector_alpha = self._data["vector_alpha"]
-        scale_factor = self._data["scale_factor"]
+        vector_alpha = self._data.vector_alpha
+        scale_factor = self._data.scale_factor
         vertices = slice(None) if vertices is None else vertices
         x, y, z = np.array(self.geo[hemi].coords)[vertices].T
 
@@ -2757,23 +2787,23 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
             count += 1
             self._renderer._set_colormap_range(
                 actor=glyph_actor,
-                ctable=self._data["ctable"],
+                ctable=self._data.ctable,
                 scalar_bar=None,
                 rng=self._cmap_range,
             )
 
     @property
     def _cmap_range(self):
-        dt_max = self._data["fmax"]
-        if self._data["center"] is None:
-            dt_min = self._data["fmin"]
+        dt_max = self._data.fmax
+        if self._data.center is None:
+            dt_min = self._data.fmin
         else:
             dt_min = -1 * dt_max
         rng = [dt_min, dt_max]
         return rng
 
     def _update_auto_scaling(self, restore=False):
-        user_clim = self._data["clim"]
+        user_clim = self._data.clim
         if user_clim is not None and "lims" in user_clim:
             allow_pos_lims = False
         else:
@@ -2782,15 +2812,15 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
             clim = user_clim
         elif restore:
             self.update_lut(
-                fmin=self._data["fmin"],
-                fmid=self._data["fmid"],
-                fmax=self._data["fmax"],
+                fmin=self._data.fmin,
+                fmid=self._data.fmid,
+                fmax=self._data.fmax,
             )
             return
         else:
             clim = "auto"
-        colormap = self._data["colormap"]
-        transparent = self._data["transparent"]
+        colormap = self._data.colormap
+        transparent = self._data.transparent
         mapdata = _process_clim(
             clim,
             colormap,
@@ -2805,14 +2835,14 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
         del mapdata
         fmin, fmid, fmax = scale_pts
         center = 0.0 if diverging else None
-        self._data["center"] = center
-        self._data["colormap"] = colormap
-        self._data["transparent"] = transparent
+        self._data.center = center
+        self._data.colormap = colormap
+        self._data.transparent = transparent
         self.update_lut(fmin=fmin, fmid=fmid, fmax=fmax)
 
     def _to_time_index(self, value):
         """Return the interpolated time index of the given time value."""
-        time = self._data["time"]
+        time = self._data.time
         value = np.interp(value, time, np.arange(len(time)))
         return value
 
@@ -2825,10 +2855,14 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
         """
         if self._data is None:
             return None
-        return {  # the per-hemisphere data as plain dicts, as before
-            key: dict(vars(val)) if isinstance(val, _HemiData) else val
-            for key, val in self._data.items()
+        data = {  # plain dicts, as before
+            f.name: getattr(self._data, f.name)
+            for f in fields(self._data)
+            if f.name != "hemis"
         }
+        for hemi, hemi_data in self._data.hemis.items():
+            data[hemi] = dict(vars(hemi_data))
+        return data
 
     @property
     def _data(self):

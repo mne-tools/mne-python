@@ -223,7 +223,7 @@ class _TimeViewerMixin:
         publish(self, PlaybackSpeed(speed=speed))
 
     def _configure_time_label(self):
-        self.time_actor = self._data.get("time_actor")
+        self.time_actor = self._data.time_actor
         if self.time_actor is not None:
             self.time_actor.SetPosition(0.5, 0.03)
             self.time_actor.GetTextProperty().SetJustificationToCentered()
@@ -237,7 +237,7 @@ class _TimeViewerMixin:
             self._scalar_bar.SetPosition(0.02, 0.2)
 
     def _configure_dock_playback_widget(self, name):
-        len_time = len(self._data["time"]) - 1
+        len_time = len(self._data.time) - 1
 
         # Time widget
         if len_time < 1:
@@ -254,7 +254,7 @@ class _TimeViewerMixin:
             self._renderer._enable_time_interaction(
                 self,
                 current_time_func,
-                self._data["time"],
+                self._data.time,
                 self.default_playback_speed_value,
                 self.default_playback_speed_range,
             )
@@ -262,7 +262,7 @@ class _TimeViewerMixin:
         # Time label
         current_time = self._current_time
         assert current_time is not None  # should never be the case, float
-        time_label = self._data["time_label"]
+        time_label = self._data.time_label
         if callable(time_label):
             current_time = time_label(current_time)
         else:
@@ -389,7 +389,7 @@ class _TimeViewerMixin:
         self._active_data_key = next(iter(self._all_data))
         fmax, fscale, fscale_power = _get_range(self)
         rng = [0, fmax * fscale]
-        self._data["fscale"] = fscale
+        self._data.fscale = fscale
 
         layout = self._renderer._dock_add_group_box(name, collapse=False)
 
@@ -427,14 +427,14 @@ class _TimeViewerMixin:
         @_auto_weakref
         def update_single_lut_value(value, key):
             # Called by the sliders and spin boxes.
-            self.update_lut(**{key: value / self._data["fscale"]})
+            self.update_lut(**{key: value / self._data.fscale})
 
         keys = ("fmin", "fmid", "fmax")
         for key in keys:
             hlayout = self._renderer._dock_add_layout(vertical=False)
             self.widgets[key] = self._renderer._dock_add_slider(
                 name=None,
-                value=self._data[key] * self._data["fscale"],
+                value=getattr(self._data, key) * self._data.fscale,
                 rng=rng,
                 callback=partial(update_single_lut_value, key=key),
                 double=True,
@@ -442,7 +442,7 @@ class _TimeViewerMixin:
             )
             self.widgets[f"entry_{key}"] = self._renderer._dock_add_spin_box(
                 name=None,
-                value=self._data[key] * self._data["fscale"],
+                value=getattr(self._data, key) * self._data.fscale,
                 callback=partial(update_single_lut_value, key=key),
                 rng=rng,
                 layout=hlayout,
@@ -488,7 +488,7 @@ class _TimeViewerMixin:
 
         self.widgets["smoothing"] = self._renderer._dock_add_spin_box(
             name="Smoothing",
-            value=self._data["smoothing_steps"],
+            value=self._data.smoothing_steps,
             rng=[-1, 15],
             callback=self.set_data_smoothing,
             double=False,
@@ -502,20 +502,20 @@ class _TimeViewerMixin:
         if self._data is None or "fmin" not in self.widgets:
             return
         fmax, fscale, fscale_power = _get_range(self)
-        self._data["fscale"] = fscale
+        self._data.fscale = fscale
         rng = [0, fmax * fscale]
         with disable_ui_events(self):
             for key in ("fmin", "fmid", "fmax"):
                 self.widgets[key].set_range(rng)
                 self.widgets[f"entry_{key}"].set_range(rng)
             if "smoothing" in self.widgets:
-                self.widgets["smoothing"].set_value(self._data["smoothing_steps"])
+                self.widgets["smoothing"].set_value(self._data.smoothing_steps)
         self._sync_colormap_widgets()
         # Force the brain and colorbar to reflect the newly active overlay.
         self._update_colormap_range(
-            fmin=self._data["fmin"],
-            fmid=self._data["fmid"],
-            fmax=self._data["fmax"],
+            fmin=self._data.fmin,
+            fmid=self._data.fmid,
+            fmax=self._data.fmax,
         )
         self._renderer._update()
 
@@ -523,10 +523,7 @@ class _TimeViewerMixin:
         if not self.show_traces:
             return
         # do not show trace mode for volumes
-        if (
-            self._data.get("src", None) is not None
-            and self._data["src"].kind == "volume"
-        ):
+        if self._data.src is not None and self._data.src.kind == "volume":
             self._configure_vertex_time_course()
             return
 
@@ -575,12 +572,12 @@ class _TimeViewerMixin:
         cands = _read_annot_cands(dir_name, raise_error=False)
         cands = cands + ["None"]
         self.annot = cands[0]
-        stc = self._data["stc"]
+        stc = self._data.stc
         # None (no extraction) is allowed by _get_allowed_label_modes but is
         # not a valid choice here; with src=None it would otherwise end up
         # last and become the default, breaking label extraction
         modes = [m for m in _get_allowed_label_modes(stc) if m is not None]
-        if self._data["src"] is None:
+        if self._data.src is None:
             modes = [
                 m for m in modes if m not in self.default_label_extract_modes["src"]
             ]
@@ -631,7 +628,7 @@ class _TimeViewerMixin:
             show_traces=self.show_traces,
             separate_canvas=self.separate_canvas,
         )
-        xlim = [np.min(self._data["time"]), np.max(self._data["time"])]
+        xlim = [np.min(self._data.time), np.max(self._data.time)]
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", category=UserWarning)
             self.mpl_canvas.axes.set(xlim=xlim)
@@ -657,7 +654,7 @@ class _TimeViewerMixin:
         for overlay_key, overlay_data in self._all_data.items():
             y_parts = []
             for hemi_key in ["lh", "rh", "vol"]:
-                hemi_data = overlay_data.get(hemi_key)
+                hemi_data = overlay_data.hemis.get(hemi_key)
                 if hemi_data is None:
                     continue
                 arr = hemi_data.array
@@ -673,7 +670,7 @@ class _TimeViewerMixin:
             del y
             label = f"RMS ({overlay_key})" if multi else "RMS"
             (line,) = self.mpl_canvas.axes.plot(
-                overlay_data["time"],
+                overlay_data.time,
                 rms,
                 lw=3.5,
                 label=label,
@@ -702,7 +699,7 @@ class _TimeViewerMixin:
             act_data = self.act_data_smooth.get(hemi, [None])[0]
             if act_data is None:
                 continue
-            hemi_data = self._data[hemi]
+            hemi_data = self._data.hemis[hemi]
             vertices = hemi_data.vertices
 
             # simulate a picked renderer
@@ -711,9 +708,9 @@ class _TimeViewerMixin:
             self._picked_renderer = self._renderer._all_renderers[idx]
 
             # initialize the default point
-            if self._data["initial_time"] is not None:
+            if self._data.initial_time is not None:
                 # pick at that time
-                use_data = act_data[:, [np.round(self._data["time_idx"]).astype(int)]]
+                use_data = act_data[:, [np.round(self._data.time_idx).astype(int)]]
             else:
                 use_data = act_data
             ind = np.unravel_index(
@@ -761,7 +758,7 @@ class _TimeViewerMixin:
         from scipy.sparse import csr_array
 
         for hemi in ["vol", "lh", "rh"]:
-            hemi_data = self._data.get(hemi)
+            hemi_data = self._data.hemis.get(hemi)
             if hemi_data is not None:
                 act_data = hemi_data.array
                 if act_data.ndim == 3:
@@ -1033,7 +1030,7 @@ class _TimeViewerMixin:
         """Show the active overlay's colormap limits in the dock widgets."""
         with disable_ui_events(self):
             for key in ("fmin", "fmid", "fmax"):
-                val = self._data[key] * self._data["fscale"]
+                val = getattr(self._data, key) * self._data.fscale
                 self.widgets[key].set_value(val)
                 self.widgets[f"entry_{key}"].set_value(val)
 
@@ -1088,7 +1085,7 @@ class _TimeViewerMixin:
             hemi = "vol"
         if self.act_data_smooth[hemi][0] is None:  # no data to add for hemi
             return
-        if hemi == "vol" and self._data[hemi].grid is None:
+        if hemi == "vol" and self._data.hemis[hemi].grid is None:
             return  # picking on subcortical surfaces is not supported yet
         pos = np.array(vtk_picker.GetPickPosition())
         if hemi == "vol":
@@ -1097,9 +1094,9 @@ class _TimeViewerMixin:
             # camera-to-click array, which fortunately we can get "just"
             # by inspecting the points that are sufficiently close to the
             # ray.
-            grid = self._data[hemi].grid
-            vertices = self._data[hemi].vertices
-            coords = self._data[hemi].grid_coords[vertices]
+            grid = self._data.hemis[hemi].grid
+            vertices = self._data.hemis[hemi].vertices
+            coords = self._data.hemis[hemi].grid_coords[vertices]
             scalars = grid.point_data["values"][vertices]
             spacing = np.array(grid.GetSpacing())
             max_dist = np.max(spacing) / 2.0
@@ -1121,7 +1118,7 @@ class _TimeViewerMixin:
             source_id = idx[np.argmax(np.abs(scalars[idx]))]
             vertex_id = vertices[source_id]
             # Naive way: convert pos directly to idx; i.e., apply mri_src_t
-            # shape = self._data[hemi].grid_shape
+            # shape = self._data.hemis[hemi].grid_shape
             # taking into account the cell vs point difference (spacing/2)
             # shift = np.array(grid.GetOrigin()) + spacing / 2.
             # ijk = np.round((pos - shift) / spacing).astype(int)
@@ -1150,7 +1147,7 @@ class _TimeViewerMixin:
         if self._data is None:
             return
         if event.hemi == "vol":
-            mesh = getattr(self._data.get("vol"), "grid", None)
+            mesh = getattr(self._data.hemis.get("vol"), "grid", None)
             if mesh is None:
                 return
         else:
@@ -1175,8 +1172,8 @@ class _TimeViewerMixin:
             return
 
         if hemi == label.hemi:
-            stc = self._data["stc"]
-            src = self._data["src"]
+            stc = self._data.stc
+            src = self._data.src
             tc = stc.extract_label_time_course(
                 label, src=src, mode=self.label_extract_mode
             )
@@ -1185,7 +1182,7 @@ class _TimeViewerMixin:
                 tc = np.linalg.norm(tc, axis=0)
             color = next(self.color_cycle)
             line = self.mpl_canvas.plot(
-                self._data["time"], tc, label=label.name, color=color, update=False
+                self._data.time, tc, label=label.name, color=color, update=False
             )
             # count the source vertices the extraction uses, not surface ones
             stc_vertices = stc.vertices[0 if hemi == "lh" else 1]
@@ -1240,7 +1237,7 @@ class _TimeViewerMixin:
             center -= np.array(mesh.spacing, float) / 2.0
             # In case we ever need to debug problems with this, the following code
             # can be uncommented (it should match!)
-            # want = apply_trans(self._data[hemi].grid_src_mri_t, ijk)
+            # want = apply_trans(self._data.hemis[hemi].grid_src_mri_t, ijk)
             # assert np.allclose(center, want, atol=1e-6), f"{center=} vs {want=}"
             #
             # And to make the value at vert 21334 for fsaverage-5 visible:
@@ -1414,15 +1411,17 @@ class _TimeViewerMixin:
         """
         if self.mpl_canvas is None:
             return
-        time = self._data["time"].copy()  # avoid circular ref
+        time = self._data.time.copy()  # avoid circular ref
         mni = None
         if hemi == "vol":
             hemi_str = "V"
             xfm = read_talxfm(self._subject, self._subjects_dir)
             if self._units == "mm":
                 xfm["trans"][:3, 3] *= 1000.0
-            ijk = np.unravel_index(vertex_id, self._data[hemi].grid_shape, order="F")
-            src_mri_t = self._data[hemi].grid_src_mri_t
+            ijk = np.unravel_index(
+                vertex_id, self._data.hemis[hemi].grid_shape, order="F"
+            )
+            src_mri_t = self._data.hemis[hemi].grid_src_mri_t
             mni = apply_trans(xfm["trans"] @ src_mri_t, ijk)
         else:
             hemi_str = "L" if hemi == "lh" else "R"
@@ -1560,9 +1559,9 @@ class _TimeViewerMixin:
 
     def _update_fscale(self, fscale):
         """Scale the colorbar points."""
-        fmin = self._data["fmin"] * fscale
-        fmid = self._data["fmid"] * fscale
-        fmax = self._data["fmax"] * fscale
+        fmin = self._data.fmin * fscale
+        fmid = self._data.fmid * fscale
+        fmax = self._data.fmax * fscale
         self.update_lut(fmin=fmin, fmid=fmid, fmax=fmax)
 
     def get_picked_points(self):
@@ -1589,7 +1588,7 @@ def _get_range(brain):
     multiplied by the scaling factor and when getting a value, this value
     should be divided by the scaling factor.
     """
-    fmax = abs(brain._data["fmax"])
+    fmax = abs(brain._data.fmax)
     if 1e-02 <= fmax <= 1e02:
         fscale_power = 0
     else:

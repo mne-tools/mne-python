@@ -1178,7 +1178,7 @@ def test_process_clim_plot(renderer_interactive, brain_gc):
     brain = stc.plot(**kwargs)
     assert brain.data["center"] is None
     brain.data["lh"]["array"] = None  # brain.data is for reference only
-    assert brain._data["lh"].array is not None
+    assert brain._data.hemis["lh"].array is not None
     brain.close()
     with pytest.raises(TypeError, match="block must be an instance of bool"):
         stc.plot(block="yes", **kwargs)
@@ -1576,9 +1576,9 @@ def test_mixed_sources_plot_surface(renderer_interactive):
         colorbar=False,
         brain_alpha=0.1,
     )
-    mesh = brain._data["vol"].subcortical_mesh
+    mesh = brain._data.hemis["vol"].subcortical_mesh
     assert_allclose(mesh._polydata.points, src[2]["rr"] * 1000, atol=1e-2)
-    glyphs = brain._data["vol"].glyph_dataset
+    glyphs = brain._data.hemis["vol"].glyph_dataset
     assert_allclose(glyphs.points, src[2]["rr"][src[2]["vertno"]] * 1000, atol=1e-2)
     # gray base layer with the cortex alpha, data layer with the volume alpha
     assert mesh._overlays["curv"]._opacity == 0.1
