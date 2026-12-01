@@ -55,6 +55,7 @@ jobs:
     permissions:
       contents: read
       issues: write  # to report a failure on main
+      pull-requests: read  # without it, listing labeled issues leaves out PRs
     env:
       GITHUB_TOKEN: ${{ github.token }}
       GH_TOKEN: ${{ github.token }}

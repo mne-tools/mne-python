@@ -223,5 +223,6 @@ text = text.replace("   ../changes/dev.rst\n", f"   ../changes/{out_fname.name}\
 whats_new.write_text(text, "utf-8")
 print(
     f"Wrote {out_fname.relative_to(repo_root)} with {len(authors)} authors "
-    f"({len(newcontribs)} new) since {previous}, and the draft announcement.md"
+    f"({len(newcontribs)} new) since {previous}, and the draft announcement.md "
+    f"from {len(entries) + len(titles)} entries ({len(labeled)} labeled PRs found)"
 )
