@@ -1,0 +1,28 @@
+{
+  "merge_commit_sha": "838c4fa5d5ddc059b6da7c9ec513ed56015686c0",
+  "authors": [
+    {
+      "n": "Eva B",
+      "e": "250416784+evadiva3@users.noreply.github.com",
+      "l": "evadiva3"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14553.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/names.inc": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/stats/regression.py": {
+      "a": 3,
+      "d": 3
+    },
+    "mne/stats/tests/test_regression.py": {
+      "a": 16,
+      "d": 1
+    }
+  }
+}
