@@ -53,12 +53,12 @@ from ..label import Label
 from ..source_estimate import _BaseSourceEstimate, _BaseVectorSourceEstimate
 from ..source_space._source_space import (
     SourceSpaces,
+    _fill_hemi_ids,
     _get_src_nn,
     _read_source_spaces_from_tree,
     _set_source_space_vertices,
     _src_kind_dict,
     _write_source_spaces_to_fid,
-    find_source_space_hemi,
 )
 from ..surface import _normal_orth
 from ..transforms import invert_transform, write_trans
@@ -608,8 +608,7 @@ def read_forward_solution(fname, include=(), exclude=(), *, ordered=True, verbos
         parent_mri = parent_mri[0]
 
         src = _read_source_spaces_from_tree(fid, tree, patch_stats=False)
-        for s in src:
-            s["id"] = find_source_space_hemi(s)
+        _fill_hemi_ids(src)
 
         fwd = None
 

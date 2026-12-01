@@ -1,0 +1,28 @@
+{
+  "merge_commit_sha": "0e67c5482ff9375fbfa6fa0abe59a1737687b664",
+  "authors": [
+    {
+      "n": "Ishaan Maheshwari",
+      "e": "145560898+ishaaaan17@users.noreply.github.com",
+      "l": "ishaaaan17"
+    },
+    {
+      "n": "Shresth Keshari",
+      "e": "shresthkeshari@gmail.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14491.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/source_estimate.py": {
+      "a": 42,
+      "d": 16
+    },
+    "mne/tests/test_source_estimate.py": {
+      "a": 17,
+      "d": 2
+    }
+  }
+}

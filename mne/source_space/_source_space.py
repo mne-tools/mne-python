@@ -1289,6 +1289,15 @@ def find_source_space_hemi(src):
     return hemi
 
 
+def _fill_hemi_ids(src):
+    """Set the hemisphere id of surface source spaces read without one."""
+    # e.g., forward and inverse files written without FIFF_MNE_SOURCE_SPACE_ID;
+    # other ids (subcortical surfaces, volumes) must be kept
+    for s in src:
+        if s["type"] == "surf" and s["id"] == FIFF.FIFFV_MNE_SURF_UNKNOWN:
+            s["id"] = find_source_space_hemi(s)
+
+
 def label_src_vertno_sel(label, src):
     """Find vertex numbers and indices from label.
 

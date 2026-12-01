@@ -1,0 +1,28 @@
+{
+  "merge_commit_sha": "3901964023014e9e22aae41dfd34ac25d42b2274",
+  "authors": [
+    {
+      "n": "Daria Agafonova",
+      "e": "33396527+viranovskaya@users.noreply.github.com",
+      "l": "viranovskaya"
+    },
+    {
+      "n": "autofix-ci[bot]",
+      "e": "114827586+autofix-ci[bot]@users.noreply.github.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14532.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/io/snirf/_snirf.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/io/snirf/tests/test_snirf.py": {
+      "a": 3,
+      "d": 1
+    }
+  }
+}
