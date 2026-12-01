@@ -352,6 +352,16 @@ def _overlap_add_filter(
     return x
 
 
+def _nan_window_mask(mask, start, stop):
+    """Identify windows containing missing samples."""
+    counts = np.cumsum(mask, axis=-1, dtype=np.int64)
+    counts = np.concatenate(
+        [np.zeros((*mask.shape[:-1], 1), dtype=counts.dtype), counts],
+        axis=-1,
+    )
+    return counts[..., stop] > counts[..., start]
+
+
 def _1d_overlap_filter(x, n_h, n_edge, phase, cuda_dict, pad, n_fft):
     """Do one-dimensional overlap-add FFT FIR filtering."""
     # pad to reduce ringing
@@ -391,14 +401,10 @@ def _1d_overlap_filter(x, n_h, n_edge, phase, cuda_dict, pad, n_fft):
 
     # Restore missing values only within the FIR support window.
     if has_invalid:
-        cumulative = np.empty(n_x + 1, dtype=np.int64)
-        cumulative[0] = 0
-        np.cumsum(invalid, dtype=np.int64, out=cumulative[1:])
         indices = np.arange(len(x_filtered)) + shift
         left = np.clip(indices - n_h + 1, 0, n_x)
         right = np.clip(indices + 1, 0, n_x)
-        affected = cumulative[right] > cumulative[left]
-        x_filtered[affected] = np.nan
+        x_filtered[_nan_window_mask(invalid, left, right)] = np.nan
 
     return x_filtered
 
@@ -2450,9 +2456,8 @@ def _resample_fft(x_flat, *, ratio, final_len, pad, window, npad, n_jobs):
         start = np.clip(np.floor(center - width).astype(int) + 1, 0, x_len)
         stop = np.clip(np.ceil(center + width).astype(int), 0, x_len)
         rows = np.flatnonzero(nan_mask.any(axis=1))
-        n_nan = np.cumsum(nan_mask[rows], axis=1)
-        n_nan = np.concatenate([np.zeros((len(rows), 1), int), n_nan], axis=1)
-        y[rows] = np.where(n_nan[:, stop] > n_nan[:, start], np.nan, y[rows])
+        affected = _nan_window_mask(nan_mask[rows], start, stop)
+        y[rows] = np.where(affected, np.nan, y[rows])
 
     return y
 
