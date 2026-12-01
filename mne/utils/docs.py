@@ -1346,6 +1346,12 @@ Valid values for ``mode`` are:
     within each label, applies a sign-flip to time series at vertices whose
     orientation is more than 90° different from the dominant direction, and
     then averages across vertices at each time point within each label.
+    The sign flip assumes signed source estimates, such as those from a fixed
+    orientation inverse or ``pick_ori="normal"``. For non-negative estimates,
+    such as dSPM, sLORETA, or eLORETA magnitudes from a free or loose
+    orientation inverse with ``pick_ori=None``, the flipped vertices partially
+    cancel the others, and the sign of the result can differ between subjects;
+    use ``'mean'`` for these instead.
 - ``'pca_flip'``
     Applies singular value decomposition to the time courses within each label,
     and uses the first right-singular vector as the representative label time
@@ -1357,7 +1363,9 @@ Valid values for ``mode`` are:
     similar STCs does not result in 180° direction/phase changes.
 - ``'auto'`` (default)
     Uses ``'mean_flip'`` when a standard source estimate is applied, and
-    ``'mean'`` when a vector source estimate is supplied.
+    ``'mean'`` when a vector source estimate is supplied. Standard source
+    estimates include non-negative ones, for which ``'mean'`` is usually
+    preferable (see ``'mean_flip'`` above).
 - ``None``
     No aggregation is performed, and an array of shape ``(n_vertices, n_times)``
     is returned.
