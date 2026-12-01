@@ -765,10 +765,12 @@ def test_average_tfr_init(full_evoked):
 
 
 @pytest.mark.parametrize("inst", ("raw_tfr", "epochs_tfr", "average_tfr"))
-def test_tfr_init_errors(inst, request, average_tfr):
+@pytest.mark.parametrize("decim", (1, 3))
+def test_tfr_init_errors(inst, decim, request, average_tfr):
     """Test __init__ for {Raw,Epochs,Average}TFR."""
     # Load data
     inst = _get_inst(inst, request, average_tfr=average_tfr)
+    inst.decimate(decim)
     state = inst.__getstate__()
     # Prepare for TFRArray object instantiation
     inst_name = inst.__class__.__name__
