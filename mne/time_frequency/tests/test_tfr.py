@@ -19,13 +19,7 @@ from numpy.testing import (
 )
 
 import mne
-from mne import (
-    Epochs,
-    EpochsArray,
-    create_info,
-    pick_types,
-    read_events,
-)
+from mne import Epochs, EpochsArray, create_info, pick_types, read_events
 from mne.epochs import equalize_epoch_counts
 from mne.io import read_raw_fif
 from mne.time_frequency import (
@@ -587,7 +581,7 @@ def test_tfr_multitaper():
         pytest.param("stockwell", freqs_linspace[[0, -1]], id="stockwell"),
     ),
 )
-@pytest.mark.parametrize("decim", (4, slice(0, 200), slice(1, 200, 3)))
+@pytest.mark.parametrize("decim", (10, slice(0, 200), slice(1, 200, 10)))
 def test_tfr_decim_and_shift_time(epochs, method, freqs, decim):
     """Test TFR decimation; slices must be long-ish to be longer than the wavelets."""
     tfr = epochs.compute_tfr(method, freqs=freqs, decim=decim)
