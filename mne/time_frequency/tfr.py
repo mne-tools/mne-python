@@ -1931,11 +1931,6 @@ class BaseTFR(ContainsMixin, UpdateChannelsMixin, SizeMixin, ExtendedTimeMixin):
                 "Frequencies must be non-negative (i.e., representing a one-sided "
                 "spectrum), got negative frequencies."
             )
-        elif np.any(self.freqs > self.info["sfreq"] / 2):
-            msg = (
-                f"Frequencies cannot exceed the Nyquist frequency "
-                f"({self.info['sfreq'] / 2} Hz)."
-            )
         else:
             return
         raise ValueError(msg)
