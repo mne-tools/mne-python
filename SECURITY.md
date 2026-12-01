@@ -3,16 +3,11 @@
 ## Supported Versions
 
 New minor versions of MNE-Python are typically released twice per year.
-Only the most current stable release is officially supported.
+Only the [most current stable release](https://github.com/mne-tools/mne-python/releases/latest)
+is officially supported.
 The unreleased, unstable "dev version" is also supported, though users
 should beware that the API of the dev version is subject to change
 without a proper 6-month deprecation cycle.
-
-| Version | Supported                |
-| ------- | ------------------------ |
-| 1.14.x  | :heavy_check_mark: (dev) |
-| 1.13.x  | :heavy_check_mark:       |
-| < 1.13  | :x:                      |
 
 ## Reporting a Vulnerability
 
