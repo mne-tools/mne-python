@@ -100,7 +100,6 @@ class _OverlayData:
     time: np.ndarray | None = None
     time_idx: float | None = None
     initial_time: float | None = None
-    initial_time_idx: float | None = None
     time_label: object = None
     time_actor: object = None
     smoothing_steps: int | None = None
@@ -1053,7 +1052,6 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
         self._all_data[key].time = time
         self._all_data[key].initial_time = initial_time
         self._all_data[key].time_label = time_label
-        self._all_data[key].initial_time_idx = time_idx
         self._all_data[key].time_idx = time_idx
         self._all_data[key].transparent = transparent
         # data specific for a hemi
