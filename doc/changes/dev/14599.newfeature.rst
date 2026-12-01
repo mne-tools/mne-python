@@ -1,1 +1,1 @@
-Added a helper function to warn about bad coregistration which points between head shape points and the MRI scalp which is above limit, by `Malhaar Phadtare`_.
+mne.Report.add_trans now reports warnings for bad coregistration if the alignment is bad, by `Malhaar Phadtare`_.

@@ -43,7 +43,7 @@ from ..preprocessing.ica import read_ica
 from ..proj import read_proj
 from ..source_estimate import SourceEstimate, read_source_estimate
 from ..source_space._source_space import _ensure_src
-from ..surface import dig_mri_distances
+from ..surface import _warn_bad_coregistration, dig_mri_distances
 from ..transforms import _find_trans
 from ..utils import (
     _check_ch_locs,
@@ -677,6 +677,8 @@ def _itv(function, fig, *, max_width=MAX_IMG_WIDTH, max_res=MAX_IMG_RES, **kwarg
         except BaseException as e:
             caption = "Distances could not be calculated from digitized points"
             warn(f"{caption}: {e}")
+        else:
+            _warn_bad_coregistration(dists)
     else:
         caption = None
     img = _fig_to_img(images, image_format="png", max_width=max_width, max_res=max_res)
