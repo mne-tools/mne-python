@@ -1,1 +1,1 @@
-mne.Report.add_trans now reports warnings for bad coregistration if the alignment is bad, by `Malhaar Phadtare`_.
+:meth:`mne.Report.add_trans` now warns when the median distance between the digitized head shape points and the MRI scalp is above 5 mm, by `Malhaar Phadtare`_.

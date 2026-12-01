@@ -1307,7 +1307,7 @@ def test_manual_report_3d(tmp_path, renderer_pyvistaqt):
         r.add_trans(title="my coreg", **bad_add_kwargs)
     add_kwargs.update(trans="fsaverage")  # this is wrong but tests fsaverage code path
     add_kwargs.update(plot_kwargs=dict(dig="fiducials"))  # test additional plot kwargs
-    with pytest.warns(RuntimeWarning, match="Median distance"):
+    with pytest.warns(RuntimeWarning, match="bad coregistration"):
         r.add_trans(title="my coreg", **add_kwargs)
     r.add_bem(subject="sample", subjects_dir=subjects_dir, title="my bem", decim=100)
     r.add_inverse_operator(

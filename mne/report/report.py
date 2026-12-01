@@ -43,7 +43,7 @@ from ..preprocessing.ica import read_ica
 from ..proj import read_proj
 from ..source_estimate import SourceEstimate, read_source_estimate
 from ..source_space._source_space import _ensure_src
-from ..surface import _warn_bad_coregistration, dig_mri_distances
+from ..surface import dig_mri_distances
 from ..transforms import _find_trans
 from ..utils import (
     _check_ch_locs,
@@ -678,7 +678,14 @@ def _itv(function, fig, *, max_width=MAX_IMG_WIDTH, max_res=MAX_IMG_RES, **kwarg
             caption = "Distances could not be calculated from digitized points"
             warn(f"{caption}: {e}")
         else:
-            _warn_bad_coregistration(dists)
+            median = np.median(dists)
+            if median > 5e-3:
+                warn(
+                    f"The median distance between the {len(dists)} digitized head "
+                    f"shape points and the MRI scalp is {1e3 * median:.1f} mm, above "
+                    "5 mm, which may indicate a bad coregistration. Consider fixing "
+                    "it with mne.gui.coregistration()."
+                )
     else:
         caption = None
     img = _fig_to_img(images, image_format="png", max_width=max_width, max_res=max_res)
