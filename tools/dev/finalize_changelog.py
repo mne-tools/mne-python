@@ -6,11 +6,14 @@ is what gives new contributors the ``:newcontrib:`` entries this relies on):
     python tools/dev/finalize_changelog.py 1.13.0
 
 This writes doc/changes/vX.Y.rst with the authors list appended and points the
-what's new toctree at it. Anything it flags is a .mailmap gap: fix it, then
+what's new toctree at it. For a patch release (X.Y.Z with Z > 0, run on the
+maint/X.Y branch) it instead adds the new section to the top of the existing
+doc/changes/vX.Y.rst. Anything it flags is a .mailmap gap: fix it, then
 ``git checkout doc/changes`` and run again. It also drafts announcement.md, for
 the forum and the GitHub release, from the entries of the PRs labeled
-``release-highlight``, which needs ``pygithub`` and ``pandoc``. See the release
-checklist in the wiki for the steps around it.
+``release-highlight``, which needs ``pygithub`` and ``pandoc``, and regenerates
+codemeta.json and CITATION.cff, which needs ``mne_tools``. See the release
+checklists in the wiki for the steps around it.
 """
 
 # Authors: The MNE-Python contributors.
@@ -18,6 +21,7 @@ checklist in the wiki for the steps around it.
 # Copyright the MNE-Python contributors.
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -75,15 +79,25 @@ parser.add_argument(
 args = parser.parse_args()
 assert re.fullmatch(r"\d+\.\d+\.\d+", args.version), args.version
 out_fname = changes_dir / f"v{'.'.join(args.version.split('.')[:2])}.rst"
+patch = not args.version.endswith(".0")  # on maint/X.Y, adding to vX.Y.rst
 if shutil.which("pandoc") is None:
     raise SystemExit(
         "pandoc must be on the PATH to draft the release announcement (nothing "
         "has been written yet)"
     )
+if importlib.util.find_spec("mne_tools") is None:
+    raise SystemExit(
+        "mne_tools must be importable to update codemeta.json and CITATION.cff, "
+        "pip install git+https://github.com/mne-tools/mne-tools (nothing has "
+        "been written yet)"
+    )
 
 # Everyone with a commit in the release, first-timers (who have a :newcontrib:
-# entry, thanks to the credit action) marked with a trailing +
-previous = _git("tag", "--list", "v*", "--sort=-v:refname").splitlines()[0]
+# entry, thanks to the credit action) marked with a trailing +. On a maint
+# branch, the latest tag overall can be a later minor release, so use the
+# latest one in its history
+previous = _git("tag", "--merged", "HEAD", "--list", "v*", "--sort=-v:refname")
+previous = previous.splitlines()[0]
 authors = dict(  # name -> commit address
     line.split("\t", maxsplit=1)[1].rstrip(">").split(" <", maxsplit=1)
     for line in _git(
@@ -144,9 +158,11 @@ with github.Github(auth=auth, retry=None) as gh:  # error at the limit, not wait
 in_release = set(_git("rev-list", f"{previous}..HEAD").splitlines())
 entries, titles = {}, []  # changelog entry -> PR number, and PRs without one
 for pr in labeled:
-    if pr.merge_commit_sha not in in_release and pr.number != args.pr:
-        continue
     paths = list((changes_dir / "dev").glob(f"{pr.number}.*.rst"))
+    # A backport has another commit, but on maint all entries are backports
+    in_this = paths if patch else pr.merge_commit_sha in in_release
+    if not in_this and pr.number != args.pr:
+        continue
     entries.update(dict.fromkeys(paths, pr.number))
     if not paths:
         print(f"Highlighted PR #{pr.number} has no changelog entry, using title")
@@ -203,31 +219,46 @@ announcement = subprocess.check_output(
 )
 (repo_root / "announcement.md").write_text(announcement, "utf-8")
 
+# towncrier prepends the release to dev.rst, which maint/X.Y does not have, so
+# a patch release goes on top of vX.Y.rst there (above its anchor and authors)
+dev_fname = changes_dir / "dev.rst"
+if patch:
+    _git("mv", str(out_fname), str(dev_fname))
 subprocess.run(
     ["towncrier", "build", "--yes", "--version", args.version],
     cwd=repo_root,
     check=True,
 )
 
-# towncrier prepends the release to dev.rst, so its scaffolding (everything the
-# template has above the names.inc include) is left behind below the entries
-dev_fname = changes_dir / "dev.rst"
-text = dev_fname.read_text("utf-8")
-scaffolding = (changes_dir / "dev.rst.template").read_text("utf-8")
-scaffolding = scaffolding.split(".. include::")[0]
-assert scaffolding in text, "dev.rst does not look like it came from the template"
-lines = [f"- {name}{'+' if name in newcontribs else ''}" for name in sorted(authors)]
-head, sep, tail = text.replace(scaffolding, "").rpartition(".. include::")
-text = f"{head}Authors\n-------\n\n" + "\n".join(lines) + f"\n\n{sep}{tail}"
-dev_fname.write_text(text, "utf-8")
+# On main, the template scaffolding (everything above the names.inc include) is
+# left behind below the entries
+if not patch:
+    text = dev_fname.read_text("utf-8")
+    scaffolding = (changes_dir / "dev.rst.template").read_text("utf-8")
+    scaffolding = scaffolding.split(".. include::")[0]
+    assert scaffolding in text, "dev.rst does not look like it came from the template"
+    lines = [
+        f"- {name}{'+' if name in newcontribs else ''}" for name in sorted(authors)
+    ]
+    head, sep, tail = text.replace(scaffolding, "").rpartition(".. include::")
+    text = f"{head}Authors\n-------\n\n" + "\n".join(lines) + f"\n\n{sep}{tail}"
+    dev_fname.write_text(text, "utf-8")
 
 _git("mv", str(dev_fname), str(out_fname))
 whats_new = repo_root / "doc" / "development" / "whats_new.rst"
-text = whats_new.read_text("utf-8")
+text = whats_new.read_text("utf-8")  # on maint, the toctree has no dev.rst
 text = text.replace("   ../changes/dev.rst\n", f"   ../changes/{out_fname.name}\n")
 whats_new.write_text(text, "utf-8")
+for generator in ("generate_codemeta", "generate_citation"):
+    subprocess.run(
+        [sys.executable, "-m", f"mne_tools.{generator}", ".", args.version],
+        cwd=repo_root,
+        check=True,
+    )
 print(
-    f"Wrote {out_fname.relative_to(repo_root)} with {len(authors)} authors "
-    f"({len(newcontribs)} new) since {previous}, and the draft announcement.md "
-    f"from {len(entries) + len(titles)} entries ({len(labeled)} labeled PRs found)"
+    f"Wrote {out_fname.relative_to(repo_root)} ({len(authors)} authors, "
+    f"{len(newcontribs)} new, since {previous}), codemeta.json, CITATION.cff, "
+    f"and the draft announcement.md from {len(entries) + len(titles)} entries "
+    f"({len(labeled)} labeled PRs found). If a new author has a compound "
+    "surname, add it to .extended_metadata.yaml and run again."
 )

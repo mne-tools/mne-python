@@ -638,6 +638,9 @@ jobs:
             # squash history onto the previous squash commit every ~20 deploys, so
             # the repo stays small without a manual step and the push stays thin
             python -m docstacks prune --keep 20 --min-squash 20 --push;
+            # go red if the version switcher and the deployed tree disagree (the
+            # 0.20 entry is the "≤ X.Y ..." link to the archived versions page)
+            python -m docstacks validate versions.json --site-dir . --ignore 0.20;
       - save_cache:
           key: website-cache-2
           paths:

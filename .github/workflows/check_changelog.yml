@@ -65,7 +65,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@v7.1.0
       - run: sudo apt-get update -q && sudo apt-get install -yq pandoc
-      - run: python -m pip install pygithub sphinx towncrier -e .
+      - run: python -m pip install pygithub sphinx towncrier -e . git+https://github.com/mne-tools/mne-tools
       - name: Draft the announcement for the next minor release
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}  # empty on main
