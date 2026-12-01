@@ -69,6 +69,9 @@ parser.add_argument("version", help="version being released, e.g. 1.13.0")
 parser.add_argument(
     "--force", action="store_true", help="build even if names need fixing"
 )
+parser.add_argument(
+    "--pr", type=int, help="also highlight this PR, to preview one not yet merged"
+)
 args = parser.parse_args()
 assert re.fullmatch(r"\d+\.\d+\.\d+", args.version), args.version
 out_fname = changes_dir / f"v{'.'.join(args.version.split('.')[:2])}.rst"
@@ -129,17 +132,19 @@ if problems and not args.force:
 # Draft the announcement now, towncrier deletes the entries. Highlights are the
 # entries of the labeled PRs in this release, dependency changes all go in
 token = os.environ.get("GITHUB_TOKEN")  # optional, raises the rate limit
-with github.Github(auth=github.Auth.Token(token) if token else None) as gh:
+auth = github.Auth.Token(token) if token else None
+with github.Github(auth=auth, retry=None) as gh:  # error at the limit, not wait
     repo = gh.get_repo("mne-tools/mne-python")
     labeled = [
         issue.as_pull_request()
         for issue in repo.get_issues(state="closed", labels=["release-highlight"])
         if issue.pull_request
     ]
+    labeled += [repo.get_pull(args.pr)] if args.pr else []
 in_release = set(_git("rev-list", f"{previous}..HEAD").splitlines())
 entries, titles = {}, []  # changelog entry -> PR number, and PRs without one
 for pr in labeled:
-    if pr.merge_commit_sha not in in_release:  # also drops unmerged ones
+    if pr.merge_commit_sha not in in_release and pr.number != args.pr:
         continue
     paths = list((changes_dir / "dev").glob(f"{pr.number}.*.rst"))
     entries.update(dict.fromkeys(paths, pr.number))
