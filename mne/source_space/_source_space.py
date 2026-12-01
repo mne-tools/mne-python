@@ -1612,7 +1612,10 @@ def setup_source_space(
         The spacing to use. Can be ``'ico#'`` for a recursively subdivided
         icosahedron, ``'oct#'`` for a recursively subdivided octahedron,
         ``'all'`` for all points, or an integer to use approximate
-        distance-based spacing (in mm).
+        distance-based spacing. The distance is counted in mesh edges, which
+        are about 1 mm long on FreeSurfer surfaces, so it is roughly in mm
+        (though neighboring sources end up closer than that, e.g. about 3 mm
+        apart for ``spacing=5``).
 
         .. versionchanged:: 0.18
            Support for integers for distance-based spacing.
@@ -2222,8 +2225,13 @@ def setup_subcortical_source_space(
         be slow and is not needed for a forward solution.
     spacing : str | int
         ``'all'`` (default) to use all mesh vertices as sources, or an integer
-        to use approximate distance-based spacing (in mm), as in
+        to use approximate distance-based spacing, as in
         :func:`mne.setup_source_space`. The whole mesh is kept either way.
+        The distance is counted in mesh edges, so it is roughly in mm only for
+        meshes with edges about 1 mm long, like cortical surfaces and ``label``
+        meshes from a 1 mm anatomical segmentation. For a coarser segmentation
+        or a ``surface`` with a different resolution, it scales with the edge
+        length.
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
