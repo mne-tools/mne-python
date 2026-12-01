@@ -7,8 +7,10 @@ is what gives new contributors the ``:newcontrib:`` entries this relies on):
 
 This writes doc/changes/vX.Y.rst with the authors list appended and points the
 what's new toctree at it. Anything it flags is a .mailmap gap: fix it, then
-``git checkout doc/changes`` and run again. See the release checklist in the
-wiki for the steps around it.
+``git checkout doc/changes`` and run again. It also drafts announcement.md, for
+the forum and the GitHub release, from the entries of the PRs labeled
+``release-highlight``, which needs ``pygithub`` and ``pandoc``. See the release
+checklist in the wiki for the steps around it.
 """
 
 # Authors: The MNE-Python contributors.
@@ -17,13 +19,27 @@ wiki for the steps around it.
 
 import argparse
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
+import github
+
 repo_root = Path(__file__).parents[2]
+pr_url = "https://github.com/mne-tools/mne-python/pull/"
 changes_dir = repo_root / "doc" / "changes"
+sections = {  # changelog entry type -> heading, in the order to announce them
+    "notable": "Notable changes",
+    "newfeature": "New features",
+    "apichange": "API changes",
+    "bugfix": "Bug fixes",
+    "other": "Other changes",
+    "dependency": "Dependency updates",
+}
 sys.path.insert(0, str(repo_root / "doc" / "sphinxext"))
 from credit_tools import BOTS  # noqa: E402, the credit page ignores the same ones
 
@@ -42,6 +58,12 @@ def _mailmap_suggestion(email, linked):
     return None
 
 
+def _bullet(text, number):
+    """Make an rst bullet from a changelog entry, linked to its PR."""
+    text = textwrap.indent(text.strip(), "  ").lstrip()
+    return f"- {text} (`#{number} <{pr_url}{number}>`__)\n\n"
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("version", help="version being released, e.g. 1.13.0")
 parser.add_argument(
@@ -50,6 +72,11 @@ parser.add_argument(
 args = parser.parse_args()
 assert re.fullmatch(r"\d+\.\d+\.\d+", args.version), args.version
 out_fname = changes_dir / f"v{'.'.join(args.version.split('.')[:2])}.rst"
+if shutil.which("pandoc") is None:
+    raise SystemExit(
+        "pandoc must be on the PATH to draft the release announcement (nothing "
+        "has been written yet)"
+    )
 
 # Everyone with a commit in the release, first-timers (who have a :newcontrib:
 # entry, thanks to the credit action) marked with a trailing +
@@ -99,6 +126,73 @@ if problems and not args.force:
         "fix them (nothing has been written yet) or pass --force"
     )
 
+# Draft the announcement now, towncrier deletes the entries. Highlights are the
+# entries of the labeled PRs in this release, dependency changes all go in
+token = os.environ.get("GITHUB_TOKEN")  # optional, raises the rate limit
+with github.Github(auth=github.Auth.Token(token) if token else None) as gh:
+    repo = gh.get_repo("mne-tools/mne-python")
+    labeled = [
+        issue.as_pull_request()
+        for issue in repo.get_issues(state="closed", labels=["release-highlight"])
+        if issue.pull_request
+    ]
+in_release = set(_git("rev-list", f"{previous}..HEAD").splitlines())
+entries, titles = {}, []  # changelog entry -> PR number, and PRs without one
+for pr in labeled:
+    if pr.merge_commit_sha not in in_release:  # also drops unmerged ones
+        continue
+    paths = list((changes_dir / "dev").glob(f"{pr.number}.*.rst"))
+    entries.update(dict.fromkeys(paths, pr.number))
+    if not paths:
+        print(f"Highlighted PR #{pr.number} has no changelog entry, using title")
+        title = re.sub(r"([`*_|\\])", r"\\\1", pr.title)  # a title is not rst
+        titles.append(_bullet(title, pr.number))
+for path in (changes_dir / "dev").glob("*.dependency.rst"):
+    entries[path] = path.name.split(".")[0]
+body = ""
+for kind, heading in sections.items():
+    bullets = [
+        _bullet(path.read_text("utf-8"), number)
+        for path, number in sorted(entries.items())
+        if path.name.split(".")[1] == kind
+    ]
+    bullets += titles if kind == "other" else []
+    if bullets:
+        body += f"{heading}\n{'-' * len(heading)}\n\n{''.join(bullets)}"
+title = f"MNE-Python {args.version}"
+stable = f"https://mne.tools/stable/changes/{out_fname.stem}.html"
+firsts = ", ".join(f"`{name}`_" for name in sorted(newcontribs))
+bold = "".join(f".. |{name}| replace:: **{name}**\n" for name in sorted(newcontribs))
+rst = f"""\
+{title}
+{"=" * len(title)}
+
+{title} is out! Available now on `PyPI <https://pypi.org/project/mne/>`__,
+`conda-forge <https://anaconda.org/conda-forge/mne>`__, and through our
+`standalone installers <https://mne.tools/stable/install/installers.html>`__.
+Here are the highlights, see the `full changelog <{stable}>`__ for everything
+else.
+
+{body}Thank you
+---------
+
+Thanks to the {len(authors)} contributors to this release, including the
+{len(newcontribs)} first-time contributors {firsts}!
+
+{(changes_dir / "names.inc").read_text("utf-8")}
+{bold}"""
+# pandoc renders unknown roles as inline code of their raw text, so make
+# :newcontrib: a bold names.inc link (rst can only nest those through a
+# substitution) and show API roles' text as Sphinx does
+rst = re.sub(r":newcontrib:`([^`]+)`", r"|\1|_", rst)
+rst = re.sub(
+    r":\w+:`(?:([^`<]+?) <[^`]+>|~(?:[^`]*\.)?([^`.]+)|([^`]+))`", r"``\1\2\3``", rst
+)
+announcement = subprocess.check_output(
+    ["pandoc", "-f", "rst", "-t", "gfm", "--wrap=none"], input=rst, text=True
+)
+(repo_root / "announcement.md").write_text(announcement, "utf-8")
+
 subprocess.run(
     ["towncrier", "build", "--yes", "--version", args.version],
     cwd=repo_root,
@@ -124,5 +218,5 @@ text = text.replace("   ../changes/dev.rst\n", f"   ../changes/{out_fname.name}\
 whats_new.write_text(text, "utf-8")
 print(
     f"Wrote {out_fname.relative_to(repo_root)} with {len(authors)} authors "
-    f"({len(newcontribs)} new) since {previous}"
+    f"({len(newcontribs)} new) since {previous}, and the draft announcement.md"
 )

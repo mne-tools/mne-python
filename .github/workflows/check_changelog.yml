@@ -27,5 +27,15 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BOT_USERNAME: changelog-bot
+      - name: Check that a release-highlight PR has its own changelog entry
+        if: contains(github.event.pull_request.labels.*.name, 'release-highlight')
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        # an entry autofix has not yet renamed to start with the PR number counts
+        run: |
+          compgen -G "doc/changes/dev/$PR_NUMBER.*.rst" || compgen -G "doc/changes/dev/[a-z]*.rst" || {
+            echo "::error::A release-highlight PR needs a doc/changes/dev/ entry, the announcement uses it"
+            exit 1
+          }
       - uses: actions/setup-python@v7.1.0
       - run: python tools/check_changelog_names.py  # faster than CircleCI
