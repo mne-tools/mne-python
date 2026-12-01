@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-New minor versions of MNE-Python are typically released twice per year.
+New minor versions of MNE-Python are typically released three times per year.
 Only the [most current stable release](https://github.com/mne-tools/mne-python/releases/latest)
 is officially supported.
 The unreleased, unstable "dev version" is also supported, though users
