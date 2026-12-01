@@ -1,0 +1,28 @@
+{
+  "merge_commit_sha": "e9550014dd76ab3f6d7553bb7cb8d18ab337b45d",
+  "authors": [
+    {
+      "n": "Nikhil Sinha",
+      "e": "188187677+Nikhil-sinhaa@users.noreply.github.com",
+      "l": "Nikhil-sinhaa"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14569.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/names.inc": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/viz/tests/test_utils.py": {
+      "a": 10,
+      "d": 2
+    },
+    "mne/viz/utils.py": {
+      "a": 1,
+      "d": 1
+    }
+  }
+}

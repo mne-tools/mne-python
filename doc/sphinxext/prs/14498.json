@@ -1,0 +1,40 @@
+{
+  "merge_commit_sha": "256f27dfb28ba3cca9029f60a98db1e9f2b966ff",
+  "authors": [
+    {
+      "n": "Mark Kuang",
+      "e": "1140387970@qq.com",
+      "l": "iis-MarkKuang"
+    },
+    {
+      "n": "Thomas S. Binns",
+      "e": "t.s.binns@outlook.com"
+    },
+    {
+      "n": "autofix-ci[bot]",
+      "e": "114827586+autofix-ci[bot]@users.noreply.github.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14498.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/time_frequency/psd.py": {
+      "a": 7,
+      "d": 2
+    },
+    "mne/time_frequency/tests/test_psd.py": {
+      "a": 29,
+      "d": 0
+    },
+    "mne/time_frequency/tests/test_spectrum.py": {
+      "a": 7,
+      "d": 19
+    },
+    "mne/utils/docs.py": {
+      "a": 0,
+      "d": 8
+    }
+  }
+}
