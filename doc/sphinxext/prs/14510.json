@@ -1,0 +1,24 @@
+{
+  "merge_commit_sha": "357a252580802a074328f3d7d8a2a878cbc5c9f0",
+  "authors": [
+    {
+      "n": "Peter J. Molfese",
+      "e": "3665743+pmolfese@users.noreply.github.com",
+      "l": "pmolfese"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14510.newfeature.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/source_estimate.py": {
+      "a": 37,
+      "d": 4
+    },
+    "mne/tests/test_source_estimate.py": {
+      "a": 63,
+      "d": 4
+    }
+  }
+}

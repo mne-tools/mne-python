@@ -44,7 +44,7 @@ def make_data():
 
 def test_search_light_basic():
     """Test SlidingEstimator."""
-    logreg = OneVsRestClassifier(LogisticRegression(solver="liblinear", random_state=0))
+    logreg = OneVsRestClassifier(LogisticRegression(random_state=0))
 
     X, y = make_data()
     n_epochs, _, n_time = X.shape
@@ -54,7 +54,7 @@ def test_search_light_basic():
         sl.fit(X, y)
     sl = SlidingEstimator(Ridge(random_state=0))
     assert not is_classifier(sl)
-    sl = SlidingEstimator(LogisticRegression(solver="liblinear", random_state=0))
+    sl = SlidingEstimator(LogisticRegression(random_state=0))
     assert is_classifier(sl.base_estimator)
     assert is_classifier(sl)
     # fit
@@ -304,7 +304,7 @@ def test_search_light_axis(estimator_class):
     X, y = make_data()
     X = X[:20, :3, :4]
     X_moved = np.moveaxis(X, 1, -1)
-    base_estimator = LogisticRegression(solver="liblinear", random_state=0)
+    base_estimator = LogisticRegression(random_state=0)
     reference = estimator_class(base_estimator).fit(X_moved, y[:20])
     estimator = estimator_class(base_estimator, axis=1).fit(X, y[:20])
 
@@ -340,8 +340,6 @@ def test_gl_score_branches(scoring, est_name, method):
     X = rng.standard_normal((n_trials, n_sensors, n_iter))
     y = rng.integers(0, 3 if scoring == "roc_auc_multiclass" else 2, n_trials)
     per_slice = scoring in ("neg_log_loss", "roc_auc_multiclass", "accuracy_kwargs")
-    # liblinear is binary-only, switch to lbfgs for the multi-class case.
-    solver = "lbfgs" if scoring == "roc_auc_multiclass" else "liblinear"
     if scoring == "roc_auc_multiclass":
         scoring = make_scorer(
             roc_auc_score, response_method="predict_proba", multi_class="ovr"
@@ -355,7 +353,7 @@ def test_gl_score_branches(scoring, est_name, method):
     est = (
         Ridge(random_state=0)
         if est_name == "ridge"
-        else LogisticRegression(solver=solver, random_state=0)
+        else LogisticRegression(random_state=0)
     )
     gl = GeneralizingEstimator(est, scoring=scoring).fit(X, y)
 

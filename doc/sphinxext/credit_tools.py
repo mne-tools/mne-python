@@ -396,7 +396,7 @@ def _append_names_inc_anchors(anchors):
     path.write_text("\n".join(lines) + "\n", "utf-8")
 
 
-def _append_commit_mailmap_entries(emails, logins, urls, name_ok):
+def _append_commit_mailmap_entries(emails, logins, urls):
     """Point commit addresses at the names we credit, so git agrees with us.
 
     The PR JSON knows a contributor by their GitHub profile, git by whatever
@@ -442,7 +442,9 @@ def _append_commit_mailmap_entries(emails, logins, urls, name_ok):
         for _, name, email in these:
             if (name, email) != (credited, canonical):
                 alias = f" <{email}>" if email != canonical else ""
-                marker = "" if _good_name(credited, name_ok=name_ok) else NAME_OK_MARKER
+                # every line is checked on its own, so the marker is needed even
+                # when another line already exempts the name
+                marker = "" if _good_name(credited) else NAME_OK_MARKER
                 entries.append(f"{credited} <{canonical}>{alias} {marker}".rstrip())
     if entries:
         _append_mailmap_entries(entries)
@@ -537,7 +539,7 @@ def generate_credit_rst(
             urls = _load_names_inc()
             missing_anchors = _check_names_inc(all_names, urls)
     if fix_mailmap:
-        _append_commit_mailmap_entries(emails, logins, urls, mailmap.name_ok)
+        _append_commit_mailmap_entries(emails, logins, urls)
     if missing_anchors:
         suggestions = []
         for name in missing_anchors:
