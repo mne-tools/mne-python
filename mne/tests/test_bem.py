@@ -144,8 +144,9 @@ def test_io_bem(tmp_path, ext):
     write_bem_solution(temp_sol, sol)
     sol_read = read_bem_solution(temp_sol)
     _compare_bem_solutions(sol, sol_read)
-    sol.save(temp_sol, overwrite=True)
-    _compare_bem_solutions(sol, read_bem_solution(temp_sol))
+    temp_sol_save = tmp_path / f"temp-sol-save.{ext}"
+    sol.save(temp_sol_save)
+    _compare_bem_solutions(sol, read_bem_solution(temp_sol_save))
     sol = read_bem_solution(fname_bem_sol_1)
     with pytest.raises(RuntimeError, match="BEM does not have.*triangulation"):
         _bem_find_surface(sol, 3)
