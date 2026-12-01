@@ -118,7 +118,7 @@ test_extra_ft = [
   "sphinx-gallery",
   { include-group = "test" },
 ]
-# Dependencies for scripts in the /tools directory
+# Dependencies for /tools scripts and CI workflows
 tools = [
   "ast-comments",
   "black",
@@ -126,9 +126,11 @@ tools = [
   "gitpython",
   "numpy",
   "packaging",
+  "prek",
   "pygithub",
   "pyyaml",
   "rcssmin >= 1.1",
+  "requests",
   "sphinx",
   "tomlkit",
   "tqdm",
