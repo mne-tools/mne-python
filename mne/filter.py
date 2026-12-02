@@ -352,11 +352,28 @@ def _overlap_add_filter(
     return x
 
 
+def _nan_window_mask(mask, start, stop):
+    """Identify windows containing missing samples."""
+    counts = np.cumsum(mask, axis=-1, dtype=np.int64)
+    counts = np.concatenate(
+        [np.zeros((*mask.shape[:-1], 1), dtype=counts.dtype), counts],
+        axis=-1,
+    )
+    return counts[..., stop] > counts[..., start]
+
+
 def _1d_overlap_filter(x, n_h, n_edge, phase, cuda_dict, pad, n_fft):
     """Do one-dimensional overlap-add FFT FIR filtering."""
     # pad to reduce ringing
     x_ext = _smart_pad(x, (n_edge, n_edge), pad)
     n_x = len(x_ext)
+
+    # Keep invalid samples from contaminating entire FFT blocks.
+    invalid = ~np.isfinite(x_ext)
+    has_invalid = invalid.any()
+    if has_invalid:
+        x_ext = x_ext.copy()
+        x_ext[invalid] = 0.0
     x_filtered = np.zeros_like(x_ext)
 
     n_seg = n_fft - n_h + 1
@@ -381,6 +398,14 @@ def _1d_overlap_filter(x, n_h, n_edge, phase, cuda_dict, pad, n_fft):
 
     # Remove mirrored edges that we added and cast (n_edge can be zero)
     x_filtered = x_filtered[: n_x - 2 * n_edge].astype(x.dtype)
+
+    # Restore missing values only within the FIR support window.
+    if has_invalid:
+        indices = np.arange(len(x_filtered)) + shift
+        left = np.clip(indices - n_h + 1, 0, n_x)
+        right = np.clip(indices + 1, 0, n_x)
+        x_filtered[_nan_window_mask(invalid, left, right)] = np.nan
+
     return x_filtered
 
 
@@ -523,7 +548,7 @@ def _check_zero_phase_length(N, phase, gain_nyq=0):
     if N % 2 == 0:
         if phase == "zero":
             raise RuntimeError(f'filter_length must be odd if phase="zero", got {N}')
-        elif phase == "zero-double" and gain_nyq == 1:
+        elif phase in ("zero-double", "minimum") and gain_nyq == 1:
             N += 1
     return N
 
@@ -2431,9 +2456,8 @@ def _resample_fft(x_flat, *, ratio, final_len, pad, window, npad, n_jobs):
         start = np.clip(np.floor(center - width).astype(int) + 1, 0, x_len)
         stop = np.clip(np.ceil(center + width).astype(int), 0, x_len)
         rows = np.flatnonzero(nan_mask.any(axis=1))
-        n_nan = np.cumsum(nan_mask[rows], axis=1)
-        n_nan = np.concatenate([np.zeros((len(rows), 1), int), n_nan], axis=1)
-        y[rows] = np.where(n_nan[:, stop] > n_nan[:, start], np.nan, y[rows])
+        affected = _nan_window_mask(nan_mask[rows], start, stop)
+        y[rows] = np.where(affected, np.nan, y[rows])
 
     return y
 

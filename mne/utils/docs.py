@@ -157,10 +157,17 @@ adjacency : scipy.sparse.sparray | None | False
 """
 _if_none = """ If ``None``, a regular lattice adjacency is assumed, connecting
     each {spatial}location to its neighbor(s) along the last dimension
-    of {the_data}.
+    of {the_data}.{note}
 """
 st = dict(
-    if_none=_if_none.format(spatial="spatial ", the_data="{eachgrp} ``{x}``"),
+    if_none=_if_none.format(
+        spatial="spatial ",
+        the_data="{eachgrp} ``{x}``",
+        note="""
+    This is rarely appropriate for sensor or source space data, because the order
+    of channels or vertices in the array does not reflect which ones are spatial
+    neighbors; build an adjacency with one of the functions above instead.""",
+    ),
     memory="""
     If spatial adjacency is uniform in time, it is recommended to use a square
     matrix with dimension ``{x}.shape[-1]`` (n_vertices) to save memory and
@@ -172,6 +179,7 @@ tf = dict(
     if_none=_if_none.format(
         spatial="",
         the_data="{eachgrp} ``{x}`` (or the last two dimensions if ``{x}`` is 2D)",
+        note="",
     ),
     memory="""
     The function `mne.stats.combine_adjacency` may be useful for 4D data.

@@ -101,11 +101,14 @@ def test_estimate_ringing():
 @pytest.mark.parametrize("n_signal", (1, 2, 3, 5, 10, 20, 40))
 @pytest.mark.parametrize("n_filter", (1, 2, 3, 5, 10, 11, 20, 21, 40, 41, 100, 101))
 @pytest.mark.parametrize("filter_type", ("identity", "random"))
-def test_1d_filter(n_signal, n_filter, filter_type):
+@pytest.mark.parametrize("with_nan", (False, True))
+def test_1d_filter(n_signal, n_filter, filter_type, with_nan):
     """Test our private overlap-add filtering function."""
     # make some random signals and filters
     rng = np.random.default_rng(0)
     x = rng.standard_normal(n_signal)
+    if with_nan:  # NaN only spreads over the filter support (gh-12375)
+        x[n_signal // 2] = np.nan
     if filter_type == "random":
         h = rng.standard_normal(n_filter)
     else:  # filter_type == 'identity'
@@ -144,7 +147,7 @@ def test_1d_filter(n_signal, n_filter, filter_type):
             x_expected = x_expected[n_pad : len(x_expected) - n_pad]
         assert len(x_expected) == len(x)
         # make sure we actually set things up reasonably
-        if filter_type == "identity":
+        if filter_type == "identity" and not with_nan:
             out = x_pad.copy()
             out = out[shift + n_pad :]
             out = out[: len(x)]
@@ -1164,6 +1167,10 @@ def test_filter_minimum_phase_bug():
     h_min = create_filter(phase="minimum", **kwargs)
     h_min_half = create_filter(phase="minimum-half", **kwargs)
     assert h_min.size == h.size
+    # even length with firwin2 and unit gain at Nyquist must be made odd (gh-14627)
+    kwargs["filter_length"] = n_taps - 1
+    h_even = create_filter(phase="minimum", fir_design="firwin2", **kwargs)
+    assert h_even.size == n_taps
     kwargs = dict(worN=10000, fs=sfreq)
     w, H = freqz(h, **kwargs)
     assert w[0] == 0

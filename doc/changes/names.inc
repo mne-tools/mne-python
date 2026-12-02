@@ -255,6 +255,7 @@
 .. _Kevin Schiesser: https://github.com/kevinjos
 .. _Konstantinos Tsilimparis: https://contsili.github.io/
 .. _Kostiantyn Maksymenko: https://github.com/makkostya
+.. _Krish Rathore: https://github.com/KrBeTect2025
 .. _Kristijan Armeni: https://github.com/kristijanarmeni
 .. _Kyle Mathewson: https://github.com/kylemath
 .. _Laetitia Grabot: https://github.com/LaetitiaG
@@ -447,6 +448,7 @@
 .. _Simon M. Hofmann: https://github.com/SHEscher
 .. _Simon-Shlomo Poil: https://github.com/simon-shlomo
 .. _Sina Esmaeili: https://github.com/snesmaeili
+.. _Sohail Shaikh: https://github.com/sohailshk
 .. _Soham Mitra: https://github.com/SohamXYZDev
 .. _Sondre Foslien: https://github.com/sondrfos
 .. _Sophie Herbst: https://github.com/SophieHerbst
@@ -506,6 +508,7 @@
 .. _Victoria Peterson: https://github.com/vpeterson
 .. _Vincent Gao: https://github.com/binggao1230
 .. _Virginie van Wassenhove: https://brainthemind.com/virginie-van-wassenhove
+.. _Vivin Anitha Thambidurai: https://github.com/VivinAT04
 .. _Wei Xu: https://github.com/psyxw
 .. _Will Turner: https://bootstrapbill.github.io
 .. _Wouter Kroot: https://github.com/WouterKroot
