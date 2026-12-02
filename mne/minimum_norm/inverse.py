@@ -96,6 +96,30 @@ class InverseOperator(dict):
         """
         return InverseOperator(deepcopy(self))
 
+    @verbose_static("overwrite")
+    def save(self, fname, *, overwrite=False, verbose=None):
+        """Save the inverse operator to a FIF file.
+
+        Parameters
+        ----------
+        fname : path-like
+            The name of the FIF file, which ends with ``-inv.fif`` or
+            ``-inv.fif.gz``.
+        overwrite : bool
+            If True (default False), overwrite the destination file if it
+            exists.
+        verbose : bool | str | int | None
+            Control verbosity of the logging output. If ``None``, use the default
+            verbosity level. See the :ref:`logging documentation <tut-logging>` and
+            :func:`mne.verbose` for details. Should only be passed as a keyword
+            argument.
+
+        Notes
+        -----
+        .. versionadded:: 1.14
+        """
+        write_inverse_operator(fname, self, overwrite=overwrite)
+
     @property
     def _is_surf_ori(self):
         surf_ori = False
