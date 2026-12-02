@@ -1,0 +1,1 @@
+Add optional robust channel-specific muscle artifact detection with baseline support to :func:`mne.preprocessing.annotate_muscle_zscore`, by `Vivin Anitha Thambidurai`_.
