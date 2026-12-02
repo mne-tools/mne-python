@@ -42,12 +42,16 @@ def annotate_muscle_zscore(
     filter_freq=(110, 140),
     n_jobs=None,
     verbose=None,
+    *,
+    method="global",
+    baseline=None,
 ):
     """Create annotations for segments that likely contain muscle artifacts.
 
     Detects data segments containing activity in the frequency range given by
     ``filter_freq`` whose envelope magnitude exceeds the specified z-score
-    threshold, when summed across channels and divided by ``sqrt(n_channels)``.
+    threshold. The default method sums z-scores across channels and divides
+    by ``sqrt(n_channels)``. The robust method evaluates channels individually.
     False-positive transient peaks are prevented by low-pass filtering the
     resulting z-score time series at 4 Hz. Only operates on a single channel
     type, if ``ch_type`` is ``None`` it will select the first type in the list
@@ -85,28 +89,63 @@ def annotate_muscle_zscore(
         :func:`mne.verbose` for details. Should only be passed as a keyword
         argument.
 
+    method : 'global' | 'robust'
+        Detection method. ``'global'`` (default) aggregates conventional
+        z-scores across channels. ``'robust'`` computes channel-specific
+        scores using the median and normal-scaled median absolute
+        deviation (MAD) of the signal envelope.
+
+        .. versionadded:: 1.14
+    baseline : tuple of length 2 | None
+        Reference interval (start, stop), in seconds relative to the
+        beginning of the recording. Only supported with ``method='robust'``.
+        If ``None``, use the entire recording. Either endpoint may be
+        ``None`` to indicate the corresponding recording boundary.
+        Choose a representative interval without muscle artifacts.
+        Each selected channel must have at least two valid reference
+        samples and a positive finite MAD when an interval is specified.
+
+        .. versionadded:: 1.14
+
     Returns
     -------
     annot : mne.Annotations
-        Periods with muscle artifacts annotated as BAD_muscle.
-    scores_muscle : array
-        Z-score values averaged across channels for each sample.
+        Periods with muscle artifacts annotated as ``BAD_muscle``.
+        Annotations are channel-specific when ``method='robust'``.
+    scores_muscle : ndarray
+        Aggregated scores of shape (n_times,) for ``method='global'``,
+        or channel-specific scores of shape (n_channels, n_times)
+        for ``method='robust'``. Rows follow the selected channel order
+        in ``raw.ch_names``, excluding channels marked as bad.
+        Rejected samples have NaN scores.
 
     Notes
     -----
-    Because the z-scores are summed across channels and divided by
+    With ``method='global'``, the z-scores are summed across channels and divided by
     ``sqrt(n_channels)``, an artifact present on only a few channels is diluted:
     one channel with a z-score of 10 among 270 channels contributes only
     ``10 / sqrt(270)``, about 0.6, to the score. To detect focal muscle activity,
     such as temporal muscle seen on a few temporal sensors, pass a copy restricted
     to those channels, e.g. ``annotate_muscle_zscore(raw.copy().pick(ch_names))``.
 
-    Each channel is z-scored against its own mean and standard deviation over the
-    whole recording (excluding segments annotated as bad). If a channel shows
+    With the global method, each channel is z-scored against its own mean
+    and standard deviation over the whole recording (excluding segments
+    annotated as bad). If a channel shows
     muscle activity during a large part of the recording, that activity inflates
     its mean and standard deviation, so the artifact no longer stands out and may
     not be annotated. In that case, consider marking the channel as bad rather than
     annotating time spans.
+
+    The robust method avoids aggregation across channels. Providing a
+    representative baseline can also help detect persistent muscle activity
+    that would otherwise influence recording-wide normalization. Thresholds
+    are data dependent and should be checked against the returned scores.
+    Without an explicit baseline, channels with zero or non-finite MAD
+    receive zero scores at valid samples.
+
+    Non-finite samples in the original recording can propagate during the
+    Hilbert transform and prevent scoring of the affected channel. Existing
+    bad annotations are handled separately from non-finite input samples.
 
     References
     ----------
@@ -114,6 +153,16 @@ def annotate_muscle_zscore(
     """
     from scipy.ndimage import label
     from scipy.stats import zscore
+
+    _check_option("method", method, ["global", "robust"])
+    if baseline is not None:
+        from ..baseline import _check_baseline
+
+        if method != "robust":
+            raise ValueError("baseline requires method='robust'")
+        baseline = _check_baseline(baseline, raw.times, raw.info["sfreq"])
+        if not np.isfinite(baseline).all():
+            raise ValueError("Baseline boundaries must be finite")
 
     raw_copy = raw.copy()
 
@@ -144,6 +193,12 @@ def annotate_muscle_zscore(
     )
     raw_copy.apply_hilbert(envelope=True, n_jobs=n_jobs)
 
+    if method == "robust":
+        data = _muscle_channel_data(raw_copy)
+        return _annotate_muscle_robust(
+            raw, raw_copy, data, threshold, min_length_good, baseline
+        )
+
     data = raw_copy.get_data(reject_by_annotation="NaN")
     nan_mask = ~np.isnan(data[0])
     sfreq = raw_copy.info["sfreq"]
@@ -173,6 +228,127 @@ def annotate_muscle_zscore(
     )
     _adjust_onset_meas_date(annot, raw)
     return annot, scores_muscle
+
+
+def _muscle_channel_data(raw):
+    """Get envelope data with channel-specific annotation masking."""
+    from ..annotations import _sync_onset
+
+    data = raw.get_data()
+    channel_indices = {name: idx for idx, name in enumerate(raw.ch_names)}
+
+    for annotation in raw.annotations:
+        if not annotation["description"].upper().startswith("BAD"):
+            continue
+
+        onset = _sync_onset(raw, annotation["onset"])
+        start, stop = raw.time_as_index(
+            [onset, onset + annotation["duration"]],
+            use_rounding=True,
+        )
+        start, stop = np.clip([start, stop], 0, raw.n_times)
+
+        names = annotation.get("ch_names", ())
+        if names:
+            picks = [channel_indices[name] for name in names if name in channel_indices]
+        else:
+            picks = slice(None)
+
+        data[picks, start:stop] = np.nan
+
+    return data
+
+
+def _annotate_muscle_robust(raw, raw_copy, data, threshold, min_length_good, baseline):
+    """Detect channel-specific muscle artifacts using robust scores."""
+    from scipy.stats import median_abs_deviation
+
+    sfreq = raw_copy.info["sfreq"]
+    valid = np.isfinite(data)
+    data[~valid] = np.nan
+    onsets, durations, ch_names = [], [], []
+
+    reference = data
+    if baseline is not None:
+        reference = data[
+            :, (raw_copy.times >= baseline[0]) & (raw_copy.times <= baseline[1])
+        ]
+
+    if baseline is not None and (np.isfinite(reference).sum(axis=1) < 2).any():
+        raise ValueError("Insufficient valid baseline samples")
+
+    keep = np.isfinite(reference).any(axis=1)
+    normalized = np.full_like(data, np.nan)
+
+    if keep.any():
+        subset = reference[keep]
+        center = np.nanmedian(subset, axis=1, keepdims=True)
+        scale = median_abs_deviation(
+            subset,
+            axis=1,
+            scale="normal",
+            keepdims=True,
+            nan_policy="omit",
+        )
+
+        usable = np.isfinite(scale) & (scale > 0)
+
+        if baseline is not None and not usable.all():
+            raise ValueError("Baseline must have positive finite MAD")
+
+        normalized[keep] = np.divide(
+            data[keep] - center,
+            scale,
+            out=np.zeros_like(data[keep]),
+            where=usable,
+        )
+
+    normalized[~valid] = np.nan
+
+    min_samps = (min_length_good or 0) * sfreq
+
+    if valid.all():
+        scores = filter_data(normalized, sfreq, None, 4)
+    else:
+        scores = np.full_like(normalized, np.nan)
+        for idx, channel_valid in enumerate(valid):
+            starts, stops = _mask_to_onsets_offsets(channel_valid)
+            for start, stop in zip(starts, stops):
+                scores[idx, start:stop] = filter_data(
+                    normalized[idx, start:stop],
+                    sfreq,
+                    None,
+                    4,
+                )
+
+    for idx, name in enumerate(raw_copy.ch_names):
+        mask = scores[idx] > threshold
+        starts, stops = _mask_to_onsets_offsets(~mask & valid[idx])
+
+        for start, stop in zip(starts, stops):
+            if (
+                stop - start < min_samps
+                and start > 0
+                and stop < len(mask)
+                and mask[start - 1]
+                and mask[stop]
+            ):
+                mask[start:stop] = True
+
+        starts, stops = _mask_to_onsets_offsets(mask)
+        onsets.extend(starts / sfreq)
+        durations.extend((stops - starts) / sfreq)
+        ch_names.extend([[name]] * len(starts))
+
+    annot = Annotations(
+        onsets,
+        durations,
+        "BAD_muscle",
+        ch_names=ch_names,
+        orig_time=raw.info["meas_date"],
+    )
+    _adjust_onset_meas_date(annot, raw)
+    return annot, scores
 
 
 def annotate_movement(
