@@ -149,14 +149,24 @@ def main():
             continue
         linked = [name for name in sorted(own) if _reference_key(name) in urls]
         linked = linked[0] if linked else "Name In names.inc"
+        mailmap = f"(sorted alphabetically, ignoring case):\n\n    {linked} <{email}>"
+        if name != opener[0]:
+            problems.append(
+                f"Merging this will credit {credited!r} <{email}> as a co-author, "
+                "as in their commits, but doc/changes/names.inc has no link target "
+                "for that name. Add one, or if they are in names.inc under another "
+                f"name, add a line to .mailmap {mailmap}"
+            )
+            continue
         problems.append(
-            f"Merging this will credit {credited!r} <{email}> (the name in the PR "
-            "opener's GitHub profile, or their username if it has none, and "
-            "co-authors as in their commits), but doc/changes/names.inc has no "
-            "link target for that name. Add one, or if the PR opener is in "
-            "names.inc under another name, either set that name in their GitHub "
-            "profile or add a line to .mailmap (sorted alphabetically, ignoring "
-            f"case):\n\n    {linked} <{email}>"
+            f"Merging this will credit {credited!r}, because GitHub authors the "
+            "merge commit with the name in the PR opener's GitHub profile, or "
+            "their username if it has none, and doc/changes/names.inc has no link "
+            "target for that name. If you are not in names.inc yet, add yourself. "
+            "Then set the name in your GitHub profile (Settings > Public profile "
+            "> Name) to the one names.inc links and re-run this check. If you "
+            "would rather not, add a line to .mailmap for the address GitHub will "
+            f"use, which is usually the one on your commits {mailmap}"
         )
 
     if problems:
