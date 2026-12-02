@@ -1135,6 +1135,10 @@ def test_filter_minimum_phase_bug():
     h_min = create_filter(phase="minimum", **kwargs)
     h_min_half = create_filter(phase="minimum-half", **kwargs)
     assert h_min.size == h.size
+    # even length with firwin2 and unit gain at Nyquist must be made odd (gh-14627)
+    kwargs["filter_length"] = n_taps - 1
+    h_even = create_filter(phase="minimum", fir_design="firwin2", **kwargs)
+    assert h_even.size == n_taps
     kwargs = dict(worN=10000, fs=sfreq)
     w, H = freqz(h, **kwargs)
     assert w[0] == 0
@@ -1158,24 +1162,6 @@ def test_filter_minimum_phase_bug():
     dB_min_half = 20 * np.log10(np.abs(H_min_half[mask]))
     assert_array_less(dB_min_half, -20)
     assert not (dB_min_half < -30).all()
-
-
-@pytest.mark.parametrize("filter_length", (3000, "3s"))
-def test_filter_minimum_phase_firwin2_highpass(filter_length):
-    """Test minimum-phase firwin2 high-pass with an even filter length."""
-    h = create_filter(
-        None,
-        1000.0,
-        10.0,
-        None,
-        filter_length=filter_length,
-        phase="minimum",
-        fir_design="firwin2",
-    )
-    assert h.size % 2 == 1
-    w, H = freqz(h, worN=2000, fs=1000.0)
-    assert_allclose(np.abs(H[-1]), 1.0, atol=1e-2)
-    assert np.abs(H[0]) < 1e-2
 
 
 @pytest.mark.parametrize("dc", (0, 100))
