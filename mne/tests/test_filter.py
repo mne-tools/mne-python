@@ -1164,6 +1164,10 @@ def test_filter_minimum_phase_bug():
     h_min = create_filter(phase="minimum", **kwargs)
     h_min_half = create_filter(phase="minimum-half", **kwargs)
     assert h_min.size == h.size
+    # even length with firwin2 and unit gain at Nyquist must be made odd (gh-14627)
+    kwargs["filter_length"] = n_taps - 1
+    h_even = create_filter(phase="minimum", fir_design="firwin2", **kwargs)
+    assert h_even.size == n_taps
     kwargs = dict(worN=10000, fs=sfreq)
     w, H = freqz(h, **kwargs)
     assert w[0] == 0
