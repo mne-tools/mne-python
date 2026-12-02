@@ -1755,6 +1755,9 @@ def spatio_temporal_cluster_1samp_test(
         unconnected). If ``None``, a regular lattice adjacency is assumed, connecting
         each spatial location to its neighbor(s) along the last dimension
         of  ``X``.
+        This is rarely appropriate for sensor or source space data, because the order
+        of channels or vertices in the array does not reflect which ones are spatial
+        neighbors; build an adjacency with one of the functions above instead.
 
         If ``adjacency`` is a matrix, it is assumed to be symmetric (only the
         upper triangular half is used) and must be square with dimension equal to
@@ -1981,6 +1984,9 @@ def spatio_temporal_cluster_test(
         unconnected). If ``None``, a regular lattice adjacency is assumed, connecting
         each spatial location to its neighbor(s) along the last dimension
         of each group  ``X[k]``.
+        This is rarely appropriate for sensor or source space data, because the order
+        of channels or vertices in the array does not reflect which ones are spatial
+        neighbors; build an adjacency with one of the functions above instead.
 
         If ``adjacency`` is a matrix, it is assumed to be symmetric (only the
         upper triangular half is used) and must be square with dimension equal to
