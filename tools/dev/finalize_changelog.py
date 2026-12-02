@@ -9,11 +9,11 @@ This writes doc/changes/vX.Y.rst with the authors list appended and points the
 what's new toctree at it. For a patch release (X.Y.Z with Z > 0, run on the
 maint/X.Y branch) it instead adds the new section to the top of the existing
 doc/changes/vX.Y.rst. Anything it flags is a .mailmap gap: fix it, then
-``git checkout doc/changes`` and run again. It also drafts announcement.md, for
-the forum and the GitHub release, from the entries of the PRs labeled
-``release-highlight``, which needs ``pygithub`` and ``pandoc``, and regenerates
-codemeta.json and CITATION.cff, which needs ``mne_tools``. See the release
-checklists in the wiki for the steps around it.
+``git checkout doc/changes`` and run again. It also drafts
+doc/changes/announcements/vX.Y.Z.md, for the forum and the GitHub release, from
+the entries of the PRs labeled ``release-highlight``, which needs ``pygithub``
+and ``pandoc``, and regenerates codemeta.json and CITATION.cff, which needs
+``mne_tools``. See the release checklists in the wiki for the steps around it.
 """
 
 # Authors: The MNE-Python contributors.
@@ -94,7 +94,7 @@ if importlib.util.find_spec("mne_tools") is None:
 
 # Everyone with a commit in the release, first-timers (who have a :newcontrib:
 # entry, thanks to the credit action) marked with a trailing +. On a maint
-# branch, the latest tag overall can be a later minor release, so use the
+# branch, the latest tag overall can be a later X.Y.0 release, so use the
 # latest one in its history
 previous = _git("tag", "--merged", "HEAD", "--list", "v*", "--sort=-v:refname")
 previous = previous.splitlines()[0]
@@ -217,7 +217,10 @@ rst = re.sub(
 announcement = subprocess.check_output(
     ["pandoc", "-f", "rst", "-t", "gfm", "--wrap=none"], input=rst, text=True
 )
-(repo_root / "announcement.md").write_text(announcement, "utf-8")
+# Committed with the release, the release workflow drafts the GitHub release from it
+announcement_fname = changes_dir / "announcements" / f"v{args.version}.md"
+announcement_fname.parent.mkdir(exist_ok=True)
+announcement_fname.write_text(announcement, "utf-8")
 
 # towncrier prepends the release to dev.rst, which maint/X.Y does not have, so
 # a patch release goes on top of vX.Y.rst there (above its anchor and authors)
@@ -258,7 +261,7 @@ for generator in ("generate_codemeta", "generate_citation"):
 print(
     f"Wrote {out_fname.relative_to(repo_root)} ({len(authors)} authors, "
     f"{len(newcontribs)} new, since {previous}), codemeta.json, CITATION.cff, "
-    f"and the draft announcement.md from {len(entries) + len(titles)} entries "
+    f"and the draft announcement from {len(entries) + len(titles)} entries "
     f"({len(labeled)} labeled PRs found). If a new author has a compound "
     "surname, add it to .extended_metadata.yaml and run again."
 )

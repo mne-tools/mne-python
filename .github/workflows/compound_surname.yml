@@ -1,0 +1,46 @@
+# | name | description | runs-when |
+# | Compound surname | Asks in a comment whether a name being added to names.inc has a family name of more than one word | On pull requests that change doc/changes/names.inc |
+
+name: Compound surname
+
+on:  # yamllint disable-line rule:truthy
+  # To comment on pull requests from forks. Nothing from the pull request is
+  # checked out or run, its diff is only read through the API.
+  pull_request_target:
+    types: [opened, synchronize]
+    paths: ["doc/changes/names.inc"]
+
+permissions: {}
+
+jobs:
+  comment:
+    runs-on: ubuntu-latest
+    if: github.repository == 'mne-tools/mne-python'
+    env:
+      GH_TOKEN: ${{ secrets.MNE_BOT_TOKEN }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - run: |
+          set -eo pipefail
+          # names of three or more words on lines the PR adds
+          NAMES=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" \
+            --jq '.[] | select(.filename == "doc/changes/names.inc") | .patch // ""' \
+            | sed -nE 's/^\+\.\. _(.+): .*/- \1/p' | awk 'NF >= 4')
+          if [[ -z "$NAMES" ]]; then
+            exit 0
+          fi
+          # once per pull request is enough
+          ASKED=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+            --jq '[.[] | select(.body | contains("<!-- compound-surname -->"))] | length')
+          if [[ "$ASKED" != 0 ]]; then
+            exit 0
+          fi
+          cat > "$RUNNER_TEMP/body.md" << EOF
+          <!-- compound-surname -->
+          This adds a name of three or more words to \`doc/changes/names.inc\`:
+
+          $NAMES
+
+          If the family name is more than one word (for example "van Vliet"), please add it to \`compound_surnames\` in \`.extended_metadata.yaml\` in this pull request, so that citations of MNE-Python get it right. If it is a single word, there is nothing to do.
+          EOF
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/body.md"
