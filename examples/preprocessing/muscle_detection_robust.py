@@ -10,6 +10,7 @@ This example demonstrates channel-specific robust muscle scores
 using a reference interval without injected artifacts.
 """
 
+# Authors: The MNE-Python contributors.
 # License: BSD-3-Clause
 # Copyright the MNE-Python contributors.
 
