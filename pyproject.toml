@@ -120,8 +120,6 @@ test_extra_ft = [
 ]
 # Dependencies for /tools scripts and CI workflows
 tools = [
-  "ast-comments",
-  "black",
   "codespell",
   "gitpython",
   "numpy",

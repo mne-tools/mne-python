@@ -78,7 +78,7 @@ jobs:
           version: ">=0.9"
           activate-environment: true
           enable-cache: false
-          python-version: "3.12"
+          python-version: "3.13"
       - uses: prefix-dev/setup-pixi@v0.11.3
         with:
           manifest-path: tools/ci/macos-intel/pixi.toml
