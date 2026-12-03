@@ -45,7 +45,6 @@ def annotate_muscle_zscore(
     verbose=None,
     *,
     method="global",
-    baseline=None,
 ):
     """Create annotations for segments that likely contain muscle artifacts.
 
@@ -97,16 +96,6 @@ def annotate_muscle_zscore(
         signal envelope.
 
         .. versionadded:: 1.14
-    baseline : tuple of length 2 | None
-        Reference interval (start, stop), in seconds relative to the
-        beginning of the recording. Only supported with ``method='channelwise'``.
-        If ``None``, use the entire recording. Either endpoint may be
-        ``None`` to indicate the corresponding recording boundary.
-        Choose a representative interval without muscle artifacts.
-        Each selected channel must have at least two valid reference
-        samples and a positive finite standard deviation when an interval is specified.
-
-        .. versionadded:: 1.14
 
     Returns
     -------
@@ -137,12 +126,10 @@ def annotate_muscle_zscore(
     not be annotated. In that case, consider marking the channel as bad rather than
     annotating time spans.
 
-    The channelwise method avoids aggregation across channels. Providing a
-    representative baseline can also help detect persistent muscle activity
-    that would otherwise influence recording-wide normalization. Thresholds
-    are data dependent and should be checked against the returned scores.
-    Without an explicit baseline, channels with zero or non-finite standard deviation
-    receive zero scores at valid samples.
+    The channelwise method avoids aggregation across channels.
+    Thresholds are data dependent and should be checked against the
+    returned scores. Channels with zero or non-finite standard
+    deviation receive zero scores at valid samples.
 
     Non-finite samples in the original recording can propagate during the
     Hilbert transform and prevent scoring of the affected channel. Existing
@@ -156,14 +143,6 @@ def annotate_muscle_zscore(
     from scipy.stats import zscore
 
     _check_option("method", method, ["global", "channelwise"])
-    if baseline is not None:
-        from ..baseline import _check_baseline
-
-        if method != "channelwise":
-            raise ValueError("baseline requires method='channelwise'")
-        baseline = _check_baseline(baseline, raw.times, raw.info["sfreq"])
-        if not np.isfinite(baseline).all():
-            raise ValueError("Baseline boundaries must be finite")
 
     raw_copy = raw.copy()
 
@@ -197,7 +176,7 @@ def annotate_muscle_zscore(
     if method == "channelwise":
         data = _muscle_channel_data(raw_copy)
         return _annotate_muscle_channelwise(
-            raw, raw_copy, data, threshold, min_length_good, baseline
+            raw, raw_copy, data, threshold, min_length_good
         )
 
     data = raw_copy.get_data(reject_by_annotation="NaN")
@@ -258,35 +237,21 @@ def _muscle_channel_data(raw):
     return data
 
 
-def _annotate_muscle_channelwise(
-    raw, raw_copy, data, threshold, min_length_good, baseline
-):
+def _annotate_muscle_channelwise(raw, raw_copy, data, threshold, min_length_good):
     """Detect channel-specific muscle artifacts using individual channel z-scores."""
     sfreq = raw_copy.info["sfreq"]
     valid = np.isfinite(data)
     data[~valid] = np.nan
     onsets, durations, ch_names = [], [], []
 
-    reference = data
-    if baseline is not None:
-        reference = data[
-            :, (raw_copy.times >= baseline[0]) & (raw_copy.times <= baseline[1])
-        ]
-
-    if baseline is not None and (np.isfinite(reference).sum(axis=1) < 2).any():
-        raise ValueError("Insufficient valid baseline samples")
-
-    keep = np.isfinite(reference).any(axis=1)
+    keep = np.isfinite(data).any(axis=1)
     normalized = np.full_like(data, np.nan)
 
     if keep.any():
-        subset = reference[keep]
+        subset = data[keep]
         center = np.nanmean(subset, axis=1, keepdims=True)
         scale = np.nanstd(subset, axis=1, keepdims=True)
         usable = np.isfinite(scale) & (scale > 0)
-
-        if baseline is not None and not usable.all():
-            raise ValueError("Baseline must have positive finite standard deviation")
 
         normalized[keep] = np.divide(
             data[keep] - center,

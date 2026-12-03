@@ -146,66 +146,15 @@ def test_muscle_channelwise_all_rejected(muscle_raw):
     assert len(annot) == 0
 
 
-@pytest.mark.parametrize("affected", [1, 16])
-def test_muscle_channelwise_baseline_persistent(affected):
-    """Detect persistent artifacts using a clean reference."""
-    raw = _make_muscle_raw(affected, start=2500, stop=14500)
-    names = raw.ch_names
-
-    annot, scores = annotate_muscle_zscore(
-        raw,
-        method="channelwise",
-        baseline=(0, 4),
-        threshold=6,
-    )
-
-    assert scores.shape == (len(names), raw.n_times)
-    assert np.isfinite(scores).all()
-    assert (scores[:affected, 3000:14000] > 6).mean() > 0.9
-    assert (scores[:, 500:1500] > 6).mean() < 0.01
-
-    detected = {name for channels in annot.ch_names for name in channels}
-
-    assert detected == set(names[:affected])
-    assert set(annot.description) == {"BAD_muscle"}
-    assert np.all(annot.duration > 0)
-
-
-@pytest.mark.parametrize(
-    "baseline",
-    [(-5, -1), (5, 2), (40, 50), (0, 0), (np.nan, 4), (0, np.inf)],
-)
-def test_muscle_channelwise_invalid_baseline(muscle_raw, baseline):
-    """Reject invalid reference intervals."""
-    with pytest.raises(ValueError):
-        annotate_muscle_zscore(
-            muscle_raw,
-            method="channelwise",
-            baseline=baseline,
-        )
-
-
-def test_muscle_channelwise_baseline_global(muscle_raw):
-    """Reject reference intervals with the global method."""
-    with pytest.raises(ValueError, match="baseline"):
-        annotate_muscle_zscore(
-            muscle_raw,
-            baseline=(0, 4),
-        )
-
-
-def test_muscle_channelwise_baseline_flat():
-    """Reject reference intervals with zero standard deviation."""
-    import mne
-
-    raw = mne.io.RawArray(
+def test_muscle_channelwise_flat():
+    """Handle channels with zero variance."""
+    raw = RawArray(
         np.zeros((2, 5000)),
-        mne.create_info(["EEG001", "EEG002"], 500, "eeg"),
+        create_info(["EEG001", "EEG002"], 500, "eeg"),
+        verbose=False,
     )
 
-    with pytest.raises(ValueError, match="standard deviation"):
-        annotate_muscle_zscore(
-            raw,
-            method="channelwise",
-            baseline=(0, 4),
-        )
+    annot, scores = annotate_muscle_zscore(raw, method="channelwise")
+
+    assert_allclose(scores, 0)
+    assert len(annot) == 0

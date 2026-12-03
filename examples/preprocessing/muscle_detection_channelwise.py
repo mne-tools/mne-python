@@ -99,7 +99,7 @@ raw.set_montage(montage)
 # Thresholds are illustrative, not matched operating points.
 
 global_threshold = 4
-channel_threshold = 6
+channel_threshold = 1.25
 
 global_annotations, global_scores = annotate_muscle_zscore(
     raw, threshold=global_threshold
@@ -109,7 +109,6 @@ channel_annotations, channel_scores = annotate_muscle_zscore(
     raw,
     method="channelwise",
     threshold=channel_threshold,
-    baseline=(0, 4),
 )
 
 # %%
@@ -127,14 +126,12 @@ for ax, (center, start, stop, picks) in zip(axes[1:], clusters):
 
     ax.axhline(channel_threshold, color="r", linestyle="--")
     ax.axvspan(start, stop, alpha=0.15, color="orange")
-    ax.axvspan(0, 4, alpha=0.15, color="green")
     ax.set(title=f"Electrode cluster around {center}", ylabel="Z-score")
     ax.legend(loc="upper left", ncol=5)
 
 axes[-1].set_xlabel("Time (s)")
 
 # %%
-# The green interval is the reference period.
 # Orange intervals indicate simulated high-frequency activity.
 # This example illustrates detector behaviour, not superiority.
 
