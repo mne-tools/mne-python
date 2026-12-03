@@ -14,7 +14,7 @@ permissions: {}
 
 jobs:
   comment:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     if: github.repository == 'mne-tools/mne-python'
     env:
       GH_TOKEN: ${{ secrets.MNE_BOT_TOKEN }}
@@ -25,7 +25,8 @@ jobs:
           # names of three or more words on lines the PR adds
           NAMES=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" \
             --jq '.[] | select(.filename == "doc/changes/names.inc") | .patch // ""' \
-            | sed -nE 's/^\+\.\. _(.+): .*/- \1/p' | awk 'NF >= 4')
+            | sed -nE 's/^\+\.\. _(.+): .*/- \1/p' \
+            | awk 'NF >= 4 {print $0 ": is \"" $NF "\" the full family name?"}')
           if [[ -z "$NAMES" ]]; then
             exit 0
           fi
@@ -41,6 +42,6 @@ jobs:
 
           $NAMES
 
-          If the family name is more than one word (for example "van Vliet"), please add it to \`compound_surnames\` in \`.extended_metadata.yaml\` in this pull request, so that citations of MNE-Python get it right. If it is a single word, there is nothing to do.
+          If the family name is more than one word (for example "van Vliet"), please add it to \`compound_surnames\` in \`.extended_metadata.yaml\` in this pull request, so that citations of MNE-Python get it right. If the last word is the full family name, no action is needed.
           EOF
           gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/body.md"

@@ -50,7 +50,7 @@ jobs:
   # away rather than waiting for its next scheduled scan
   conda-forge:
     needs: pypi-upload
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     if: github.event_name == 'release'
     permissions: {}
     env:
@@ -67,7 +67,7 @@ jobs:
   # release from the committed announcement. Publishing the draft (by hand)
   # creates the tag and runs the jobs above.
   draft-release:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     if: github.event_name == 'push'
     concurrency: draft-release  # one at a time, so never two drafts
     permissions:
