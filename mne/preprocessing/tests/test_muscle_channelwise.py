@@ -2,7 +2,7 @@
 # License: BSD-3-Clause
 # Copyright the MNE-Python contributors.
 
-"""Tests for robust muscle artifact detection."""
+"""Tests for channelwise muscle artifact detection."""
 
 from datetime import UTC
 
@@ -35,21 +35,23 @@ def muscle_raw():
     return _make_muscle_raw()
 
 
-def test_muscle_robust_focal(muscle_raw):
+def test_muscle_channelwise_focal(muscle_raw):
     """Detect focal muscle activity."""
-    annot, scores = annotate_muscle_zscore(muscle_raw, method="robust", threshold=6)
+    annot, scores = annotate_muscle_zscore(
+        muscle_raw, method="channelwise", threshold=1.25
+    )
 
     assert scores.shape == (16, muscle_raw.n_times)
     assert np.isfinite(scores).all()
     assert len(annot) > 0
 
-    assert (scores[0, 5250:7250] > 6).mean() > 0.8
-    assert (scores[1:] > 6).mean() < 0.05
+    assert (scores[0, 5250:7250] > 1.25).mean() > 0.8
+    assert (scores[1:] > 1.25).mean() < 0.05
 
     assert any("EEG000" in names for names in annot.ch_names)
 
 
-def test_muscle_robust_default(muscle_raw):
+def test_muscle_channelwise_default(muscle_raw):
     """Preserve existing default behaviour."""
     annot_default, scores_default = annotate_muscle_zscore(muscle_raw)
 
@@ -60,27 +62,29 @@ def test_muscle_robust_default(muscle_raw):
     assert scores_default.shape == (muscle_raw.n_times,)
 
 
-def test_muscle_robust_bad_channels(muscle_raw):
+def test_muscle_channelwise_bad_channels(muscle_raw):
     """Exclude channels marked as bad."""
     muscle_raw.info["bads"] = ["EEG000"]
 
-    annot, scores = annotate_muscle_zscore(muscle_raw, method="robust", threshold=6)
+    annot, scores = annotate_muscle_zscore(
+        muscle_raw, method="channelwise", threshold=2
+    )
 
     assert scores.shape == (15, muscle_raw.n_times)
 
     assert all("EEG000" not in names for names in annot.ch_names)
 
 
-def test_muscle_robust_no_mutation(muscle_raw):
+def test_muscle_channelwise_no_mutation(muscle_raw):
     """Preserve the original recording."""
     original = muscle_raw.get_data().copy()
 
-    annotate_muscle_zscore(muscle_raw, method="robust")
+    annotate_muscle_zscore(muscle_raw, method="channelwise")
 
     assert_allclose(muscle_raw.get_data(), original, rtol=0, atol=0)
 
 
-def test_muscle_robust_invalid_method(muscle_raw):
+def test_muscle_channelwise_invalid_method(muscle_raw):
     """Reject invalid detection methods."""
     with pytest.raises(ValueError, match="method"):
         annotate_muscle_zscore(muscle_raw, method="invalid")
@@ -89,7 +93,7 @@ def test_muscle_robust_invalid_method(muscle_raw):
 @pytest.mark.parametrize("channel_specific", [True, False])
 @pytest.mark.parametrize("cropped", [True, False])
 @pytest.mark.parametrize("with_meas_date", [True, False])
-def test_muscle_robust_annotations(
+def test_muscle_channelwise_annotations(
     muscle_raw, channel_specific, cropped, with_meas_date
 ):
     """Preserve valid samples outside existing bad annotations."""
@@ -111,7 +115,7 @@ def test_muscle_robust_annotations(
 
     raw.set_annotations(Annotations([5], [2], ["BAD_existing"], **kwargs))
 
-    _, scores = annotate_muscle_zscore(raw, method="robust", threshold=6)
+    _, scores = annotate_muscle_zscore(raw, method="channelwise", threshold=2)
 
     expected = np.zeros(scores.shape, dtype=bool)
     if channel_specific:
@@ -122,7 +126,7 @@ def test_muscle_robust_annotations(
     np.testing.assert_array_equal(np.isnan(scores), expected)
 
 
-def test_muscle_robust_all_rejected(muscle_raw):
+def test_muscle_channelwise_all_rejected(muscle_raw):
     """Handle recordings containing no valid samples."""
     from mne import Annotations
 
@@ -134,21 +138,23 @@ def test_muscle_robust_all_rejected(muscle_raw):
         )
     )
 
-    annot, scores = annotate_muscle_zscore(muscle_raw, method="robust", threshold=6)
+    annot, scores = annotate_muscle_zscore(
+        muscle_raw, method="channelwise", threshold=2
+    )
 
     assert np.isnan(scores).all()
     assert len(annot) == 0
 
 
 @pytest.mark.parametrize("affected", [1, 16])
-def test_muscle_robust_baseline_persistent(affected):
+def test_muscle_channelwise_baseline_persistent(affected):
     """Detect persistent artifacts using a clean reference."""
     raw = _make_muscle_raw(affected, start=2500, stop=14500)
     names = raw.ch_names
 
     annot, scores = annotate_muscle_zscore(
         raw,
-        method="robust",
+        method="channelwise",
         baseline=(0, 4),
         threshold=6,
     )
@@ -169,17 +175,17 @@ def test_muscle_robust_baseline_persistent(affected):
     "baseline",
     [(-5, -1), (5, 2), (40, 50), (0, 0), (np.nan, 4), (0, np.inf)],
 )
-def test_muscle_robust_invalid_baseline(muscle_raw, baseline):
+def test_muscle_channelwise_invalid_baseline(muscle_raw, baseline):
     """Reject invalid reference intervals."""
     with pytest.raises(ValueError):
         annotate_muscle_zscore(
             muscle_raw,
-            method="robust",
+            method="channelwise",
             baseline=baseline,
         )
 
 
-def test_muscle_robust_baseline_global(muscle_raw):
+def test_muscle_channelwise_baseline_global(muscle_raw):
     """Reject reference intervals with the global method."""
     with pytest.raises(ValueError, match="baseline"):
         annotate_muscle_zscore(
@@ -188,8 +194,8 @@ def test_muscle_robust_baseline_global(muscle_raw):
         )
 
 
-def test_muscle_robust_baseline_flat():
-    """Reject reference intervals with zero MAD."""
+def test_muscle_channelwise_baseline_flat():
+    """Reject reference intervals with zero standard deviation."""
     import mne
 
     raw = mne.io.RawArray(
@@ -197,9 +203,9 @@ def test_muscle_robust_baseline_flat():
         mne.create_info(["EEG001", "EEG002"], 500, "eeg"),
     )
 
-    with pytest.raises(ValueError, match="MAD"):
+    with pytest.raises(ValueError, match="standard deviation"):
         annotate_muscle_zscore(
             raw,
-            method="robust",
+            method="channelwise",
             baseline=(0, 4),
         )

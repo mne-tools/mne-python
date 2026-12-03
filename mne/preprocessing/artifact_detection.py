@@ -10,6 +10,7 @@ from ..annotations import (
     Annotations,
     _adjust_onset_meas_date,
     _annotations_starts_stops,
+    _sync_onset,
     annotations_from_events,
 )
 from ..filter import filter_data
@@ -51,7 +52,7 @@ def annotate_muscle_zscore(
     Detects data segments containing activity in the frequency range given by
     ``filter_freq`` whose envelope magnitude exceeds the specified z-score
     threshold. The default method sums z-scores across channels and divides
-    by ``sqrt(n_channels)``. The robust method evaluates channels individually.
+    by ``sqrt(n_channels)``. The channelwise method evaluates channels individually.
     False-positive transient peaks are prevented by low-pass filtering the
     resulting z-score time series at 4 Hz. Only operates on a single channel
     type, if ``ch_type`` is ``None`` it will select the first type in the list
@@ -89,21 +90,21 @@ def annotate_muscle_zscore(
         :func:`mne.verbose` for details. Should only be passed as a keyword
         argument.
 
-    method : 'global' | 'robust'
+    method : 'global' | 'channelwise'
         Detection method. ``'global'`` (default) aggregates conventional
-        z-scores across channels. ``'robust'`` computes channel-specific
-        scores using the median and normal-scaled median absolute
-        deviation (MAD) of the signal envelope.
+        z-scores across channels. ``'channelwise'`` computes channel-specific
+        z-scores using the mean and standard deviation of the
+        signal envelope.
 
         .. versionadded:: 1.14
     baseline : tuple of length 2 | None
         Reference interval (start, stop), in seconds relative to the
-        beginning of the recording. Only supported with ``method='robust'``.
+        beginning of the recording. Only supported with ``method='channelwise'``.
         If ``None``, use the entire recording. Either endpoint may be
         ``None`` to indicate the corresponding recording boundary.
         Choose a representative interval without muscle artifacts.
         Each selected channel must have at least two valid reference
-        samples and a positive finite MAD when an interval is specified.
+        samples and a positive finite standard deviation when an interval is specified.
 
         .. versionadded:: 1.14
 
@@ -111,11 +112,11 @@ def annotate_muscle_zscore(
     -------
     annot : mne.Annotations
         Periods with muscle artifacts annotated as ``BAD_muscle``.
-        Annotations are channel-specific when ``method='robust'``.
+        Annotations are channel-specific when ``method='channelwise'``.
     scores_muscle : ndarray
         Aggregated scores of shape (n_times,) for ``method='global'``,
         or channel-specific scores of shape (n_channels, n_times)
-        for ``method='robust'``. Rows follow the selected channel order
+        for ``method='channelwise'``. Rows follow the selected channel order
         in ``raw.ch_names``, excluding channels marked as bad.
         Rejected samples have NaN scores.
 
@@ -136,11 +137,11 @@ def annotate_muscle_zscore(
     not be annotated. In that case, consider marking the channel as bad rather than
     annotating time spans.
 
-    The robust method avoids aggregation across channels. Providing a
+    The channelwise method avoids aggregation across channels. Providing a
     representative baseline can also help detect persistent muscle activity
     that would otherwise influence recording-wide normalization. Thresholds
     are data dependent and should be checked against the returned scores.
-    Without an explicit baseline, channels with zero or non-finite MAD
+    Without an explicit baseline, channels with zero or non-finite standard deviation
     receive zero scores at valid samples.
 
     Non-finite samples in the original recording can propagate during the
@@ -154,12 +155,12 @@ def annotate_muscle_zscore(
     from scipy.ndimage import label
     from scipy.stats import zscore
 
-    _check_option("method", method, ["global", "robust"])
+    _check_option("method", method, ["global", "channelwise"])
     if baseline is not None:
         from ..baseline import _check_baseline
 
-        if method != "robust":
-            raise ValueError("baseline requires method='robust'")
+        if method != "channelwise":
+            raise ValueError("baseline requires method='channelwise'")
         baseline = _check_baseline(baseline, raw.times, raw.info["sfreq"])
         if not np.isfinite(baseline).all():
             raise ValueError("Baseline boundaries must be finite")
@@ -193,9 +194,9 @@ def annotate_muscle_zscore(
     )
     raw_copy.apply_hilbert(envelope=True, n_jobs=n_jobs)
 
-    if method == "robust":
+    if method == "channelwise":
         data = _muscle_channel_data(raw_copy)
-        return _annotate_muscle_robust(
+        return _annotate_muscle_channelwise(
             raw, raw_copy, data, threshold, min_length_good, baseline
         )
 
@@ -232,8 +233,6 @@ def annotate_muscle_zscore(
 
 def _muscle_channel_data(raw):
     """Get envelope data with channel-specific annotation masking."""
-    from ..annotations import _sync_onset
-
     data = raw.get_data()
     channel_indices = {name: idx for idx, name in enumerate(raw.ch_names)}
 
@@ -259,10 +258,10 @@ def _muscle_channel_data(raw):
     return data
 
 
-def _annotate_muscle_robust(raw, raw_copy, data, threshold, min_length_good, baseline):
-    """Detect channel-specific muscle artifacts using robust scores."""
-    from scipy.stats import median_abs_deviation
-
+def _annotate_muscle_channelwise(
+    raw, raw_copy, data, threshold, min_length_good, baseline
+):
+    """Detect channel-specific muscle artifacts using individual channel z-scores."""
     sfreq = raw_copy.info["sfreq"]
     valid = np.isfinite(data)
     data[~valid] = np.nan
@@ -282,19 +281,12 @@ def _annotate_muscle_robust(raw, raw_copy, data, threshold, min_length_good, bas
 
     if keep.any():
         subset = reference[keep]
-        center = np.nanmedian(subset, axis=1, keepdims=True)
-        scale = median_abs_deviation(
-            subset,
-            axis=1,
-            scale="normal",
-            keepdims=True,
-            nan_policy="omit",
-        )
-
+        center = np.nanmean(subset, axis=1, keepdims=True)
+        scale = np.nanstd(subset, axis=1, keepdims=True)
         usable = np.isfinite(scale) & (scale > 0)
 
         if baseline is not None and not usable.all():
-            raise ValueError("Baseline must have positive finite MAD")
+            raise ValueError("Baseline must have positive finite standard deviation")
 
         normalized[keep] = np.divide(
             data[keep] - center,
