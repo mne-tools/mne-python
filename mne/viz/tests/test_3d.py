@@ -57,6 +57,7 @@ from mne.viz import (
     ui_events,
 )
 from mne.viz._3d import _get_map_ticks, _linearize_map, _process_clim
+from mne.viz._brain.tests.test_brain import TstVTKPicker
 from mne.viz.utils import _fake_keypress, _fake_scroll, _get_cmap
 
 data_dir = testing.data_path(download=False)
@@ -1559,7 +1560,10 @@ def test_mixed_sources_plot_surface(renderer_interactive):
 
     # cortex + subcortical surface source space
     src += setup_subcortical_source_space(
-        "sample", label="Left-Amygdala", aseg="aseg", subjects_dir=subjects_dir
+        "sample",
+        label=["Left-Amygdala", "Left-Hippocampus"],
+        aseg="aseg",
+        subjects_dir=subjects_dir,
     )
     assert src.kind == "mixed"
     src[2]["inuse"][1::2] = 0
@@ -1567,6 +1571,7 @@ def test_mixed_sources_plot_surface(renderer_interactive):
     src[2]["nuse"] = len(src[2]["vertno"])
     vertno = [s["vertno"] for s in src]
     data = rng.standard_normal((sum(len(v) for v in vertno), 3, T))
+    data[-1] *= 100  # the peak is in the second structure
     stc = MixedVectorSourceEstimate(data, vertno, 0, 1, subject="sample")
     src_head = src.copy()._transform_to("head", read_trans(trans_fname))
     brain = stc.plot(
@@ -1577,9 +1582,11 @@ def test_mixed_sources_plot_surface(renderer_interactive):
         brain_alpha=0.1,
     )
     mesh = brain._data.hemis["vol"].subcortical_mesh
-    assert_allclose(mesh._polydata.points, src[2]["rr"] * 1000, atol=1e-2)
+    rr = np.concatenate([s["rr"] for s in src[2:]])
+    assert_allclose(mesh._polydata.points, rr * 1000, atol=1e-2)
     glyphs = brain._data.hemis["vol"].glyph_dataset
-    assert_allclose(glyphs.points, src[2]["rr"][src[2]["vertno"]] * 1000, atol=1e-2)
+    rr = np.concatenate([s["rr"][s["vertno"]] for s in src[2:]])
+    assert_allclose(glyphs.points, rr * 1000, atol=1e-2)
     # gray base layer with the cortex alpha, data layer with the volume alpha
     assert mesh._overlays["curv"]._opacity == 0.1
     assert mesh._overlays[brain._active_data_key]._opacity == 0.4  # for vectors
@@ -1591,10 +1598,19 @@ def test_mixed_sources_plot_surface(renderer_interactive):
     colors = mesh._current_colors.copy()
     brain.set_time_point(1)
     assert not np.array_equal(colors, mesh._current_colors)
-    vol_data = data[-len(vertno[2]) :]
+    # picking: the peak and a clicked vertex of the mesh get time courses
+    assert brain._peak_vertices["vol"] == src[2]["np"] + vertno[3][-1]
+    picker = TstVTKPicker(mesh._polydata, 0, "subcortical", brain)
+    brain._on_pick(picker, None)
+    assert brain._picked_points[("vol", picker.point_id)][0]["line"] is not None
+    vol_vertno = np.concatenate(vertno[2:])
     with pytest.raises(ValueError, match="must be provided with the trans"):
         brain.add_data(
-            vol_data, hemi="vol", vertices=vertno[2], src=src_head[2:], key="no_trans"
+            data[-len(vol_vertno) :],
+            hemi="vol",
+            vertices=vol_vertno,
+            src=src_head[2:],
+            key="no_trans",
         )
     brain.close()
     del brain

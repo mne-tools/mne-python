@@ -701,6 +701,8 @@ class _TimeViewerMixin:
                 continue
             hemi_data = self._data.hemis[hemi]
             vertices = hemi_data.vertices
+            if hemi_data.subcortical_vertno is not None:
+                vertices = hemi_data.subcortical_vertno
 
             # simulate a picked renderer
             if self._hemi in ("both", "rh") or hemi == "vol":
@@ -1085,16 +1087,21 @@ class _TimeViewerMixin:
             hemi = "vol"
         if self.act_data_smooth[hemi][0] is None:  # no data to add for hemi
             return
-        if hemi == "vol" and self._data.hemis[hemi].grid is None:
-            return  # picking on subcortical surfaces is not supported yet
+        grid = self._data.hemis[hemi].grid if hemi == "vol" else None
+        if hemi == "vol" and grid is None:  # subcortical meshes: pick like a hemi
+            sub_mesh = self._data.hemis[hemi].subcortical_mesh
+            if sub_mesh is None or not (
+                sub_mesh._polydata is mesh or sub_mesh._polydata is mapper_dataset
+            ):
+                return  # something else was clicked
+            mesh = sub_mesh._polydata
         pos = np.array(vtk_picker.GetPickPosition())
-        if hemi == "vol":
+        if grid is not None:
             # VTK will give us the point closest to the viewer in the vol.
             # We want to pick the point with the maximum value along the
             # camera-to-click array, which fortunately we can get "just"
             # by inspecting the points that are sufficiently close to the
             # ray.
-            grid = self._data.hemis[hemi].grid
             vertices = self._data.hemis[hemi].vertices
             coords = self._data.hemis[hemi].grid_coords[vertices]
             scalars = grid.point_data["values"][vertices]
@@ -1147,7 +1154,10 @@ class _TimeViewerMixin:
         if self._data is None:
             return
         if event.hemi == "vol":
-            mesh = getattr(self._data.hemis.get("vol"), "grid", None)
+            vol = self._data.hemis.get("vol")
+            mesh = getattr(vol, "grid", None)
+            if mesh is None and getattr(vol, "subcortical_mesh", None) is not None:
+                mesh = vol.subcortical_mesh._polydata
             if mesh is None:
                 return
         else:
@@ -1229,7 +1239,7 @@ class _TimeViewerMixin:
             return
         color = next(self.color_cycle)
         line = self.plot_time_course(hemi, vertex_id, color, update=update)
-        if hemi == "vol":
+        if hemi == "vol" and self._data.hemis[hemi].grid is not None:
             ijk = np.unravel_index(vertex_id, mesh.dimensions, order="F")
             voxel = mesh.GetCell(*ijk)
             center = np.empty(3)
@@ -1418,11 +1428,14 @@ class _TimeViewerMixin:
             xfm = read_talxfm(self._subject, self._subjects_dir)
             if self._units == "mm":
                 xfm["trans"][:3, 3] *= 1000.0
-            ijk = np.unravel_index(
-                vertex_id, self._data.hemis[hemi].grid_shape, order="F"
-            )
-            src_mri_t = self._data.hemis[hemi].grid_src_mri_t
-            mni = apply_trans(xfm["trans"] @ src_mri_t, ijk)
+            if self._data.hemis[hemi].grid is None:  # subcortical mesh vertex
+                mni = apply_trans(xfm["trans"], self.geo[hemi].coords[vertex_id])
+            else:
+                ijk = np.unravel_index(
+                    vertex_id, self._data.hemis[hemi].grid_shape, order="F"
+                )
+                src_mri_t = self._data.hemis[hemi].grid_src_mri_t
+                mni = apply_trans(xfm["trans"] @ src_mri_t, ijk)
         else:
             hemi_str = "L" if hemi == "lh" else "R"
             try:
