@@ -250,6 +250,15 @@ class GetEpochsMixin:
                 reason = tuple(reason)
                 for idx in np.setdiff1d(inst.selection, key_selection):
                     drop_log[idx] = reason
+                if reason == ("IGNORED",):
+                    # Epochs dropped before this selection are not in
+                    # `selection` anymore, so they were not marked above.
+                    # Append the reason so they are ignored in this
+                    # subset as well (gh-12953).
+                    for idx in np.setdiff1d(np.arange(len(drop_log)), inst.selection):
+                        drop_log[idx] = drop_log[idx] + tuple(
+                            r for r in reason if r not in drop_log[idx]
+                        )
             inst.drop_log = tuple(drop_log)
             inst.selection = key_selection
             del drop_log

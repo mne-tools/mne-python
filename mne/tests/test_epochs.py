@@ -503,6 +503,33 @@ def _assert_drop_log_types(drop_log):
     )
 
 
+def test_drop_log_ignored_on_subset():
+    """Test that bad epochs are marked IGNORED when subsetting (gh-12953)."""
+    rng = np.random.RandomState(0)
+    data = rng.randn(5, 2, 10) * 1e-6
+    data[2, 1, 5] = 1e-3  # huge deflection on EEG044 in epoch 2
+    info = mne.create_info(["EEG001", "EEG044"], 100.0, "eeg")
+    events = np.array([[0, 0, 1], [10, 0, 2], [20, 0, 1], [30, 0, 2], [40, 0, 1]])
+    event_id = {"stim": 1, "blank": 2}
+    epochs = EpochsArray(data, info, events, tmin=0, event_id=event_id)
+    epochs.drop_bad(reject=dict(eeg=100e-6))
+    assert epochs.drop_log == ((), (), ("EEG044",), (), ())
+    assert epochs["stim"].drop_log == (
+        (),
+        ("IGNORED",),
+        ("EEG044", "IGNORED"),
+        ("IGNORED",),
+        (),
+    )
+    assert epochs["blank"].drop_log == (
+        ("IGNORED",),
+        (),
+        ("EEG044", "IGNORED"),
+        (),
+        ("IGNORED",),
+    )
+
+
 def test_reject():
     """Test epochs rejection."""
     raw, events, _ = _get_data()

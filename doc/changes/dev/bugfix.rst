@@ -1,0 +1,1 @@
+Fix subsetting epochs (e.g. ``epochs['stim']``) so that epochs dropped before subsetting are marked ``IGNORED`` in the subset ``drop_log`` instead of keeping only their original drop reason, by :newcontrib:`Tanveer Rajput`.
