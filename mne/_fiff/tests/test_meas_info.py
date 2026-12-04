@@ -823,21 +823,18 @@ def _test_anonymize_info(base_info, tmp_path):
     delta_t = timedelta(days=3653)
 
     def _adjust_back(e_i, dt):
-        for value in (e_i.get("file_id"), e_i.get("meas_id")):
+        id_dicts = [e_i.get("file_id"), e_i.get("meas_id")] + [
+            hm.get(k)
+            for hm in e_i.get("hpi_meas") or ()
+            for k in ("block_id", "parent_id")
+        ]
+        for value in id_dicts:
             if value is not None:
                 assert "msecs" not in value
-                tmp = _add_timedelta_to_stamp((value["secs"], value["usecs"]), -dt)
-                value["secs"] = tmp[0]
-                value["usecs"] = tmp[1]
+                value["secs"], value["usecs"] = _add_timedelta_to_stamp(
+                    (value["secs"], value["usecs"]), -dt
+                )
                 value["machid"][:] = 0
-        for hpi_meas in e_i.get("hpi_meas") or ():
-            for key in ("block_id", "parent_id"):
-                value = hpi_meas.get(key)
-                if value is not None:
-                    tmp = _add_timedelta_to_stamp((value["secs"], value["usecs"]), -dt)
-                    value["secs"] = tmp[0]
-                    value["usecs"] = tmp[1]
-                    value["machid"][:] = 0
         e_i["helium_info"]["meas_date"] -= dt
         ds = int(round(dt.total_seconds()))
         e_i["proc_history"][0]["date"] = (
@@ -845,10 +842,9 @@ def _test_anonymize_info(base_info, tmp_path):
             e_i["proc_history"][0]["date"][1],
         )
         for key in ("block_id", "parent_file_id", "parent_block_id"):
-            value = e_i["proc_history"][0].get(key)
-            if value is not None:
-                value["secs"] -= ds
-                value["machid"][:] = 0
+            value = e_i["proc_history"][0][key]
+            value["secs"] -= ds
+            value["machid"][:] = 0
 
     _adjust_back(exp_info, delta_t)
 
@@ -941,20 +937,21 @@ def _test_anonymize_info(base_info, tmp_path):
     with exp_info_3._unlock():
         exp_info_3["meas_date"] = None
         exp_info_3["helium_info"]["meas_date"] = None
-        id_vars = [
+        for var in (
             exp_info_3["file_id"],
             exp_info_3["meas_id"],
-            exp_info_3["proc_history"][0]["block_id"],
-            exp_info_3["proc_history"][0]["parent_file_id"],
-            exp_info_3["proc_history"][0]["parent_block_id"],
-        ]
-        for hpi_meas in exp_info_3.get("hpi_meas") or ():
-            for key in ("block_id", "parent_id"):
-                if hpi_meas.get(key) is not None:
-                    id_vars.append(hpi_meas[key])
-        for var in id_vars:
-            var["secs"] = DATE_NONE[0]
-            var["usecs"] = DATE_NONE[1]
+            *(
+                exp_info_3["proc_history"][0][k]
+                for k in ("block_id", "parent_file_id", "parent_block_id")
+            ),
+            *(
+                hm[k]
+                for hm in exp_info_3.get("hpi_meas") or ()
+                for k in ("block_id", "parent_id")
+                if k in hm
+            ),
+        ):
+            var["secs"], var["usecs"] = DATE_NONE
         exp_info_3["subject_info"].pop("birthday", None)
         exp_info_3["proc_history"][0]["date"] = DATE_NONE
 
@@ -1047,26 +1044,12 @@ def _complete_info(info):
         info["proj_name"] = "h"
         info["utc_offset"] = "+01:00"
         d = (1717707794, 2)
+        block_id = dict(version=4, machid=np.ones(2, int), secs=d[0], usecs=d[1])
         info["proc_history"] = [
             dict(
-                block_id=dict(
-                    version=4,
-                    machid=np.ones(2, int),
-                    secs=d[0],
-                    usecs=d[1],
-                ),
-                parent_file_id=dict(
-                    version=4,
-                    machid=np.ones(2, int),
-                    secs=d[0],
-                    usecs=d[1],
-                ),
-                parent_block_id=dict(
-                    version=4,
-                    machid=np.ones(2, int),
-                    secs=d[0],
-                    usecs=d[1],
-                ),
+                block_id=block_id,
+                parent_file_id={**block_id, "machid": np.ones(2, int)},
+                parent_block_id={**block_id, "machid": np.ones(2, int)},
                 experimenter="j",
                 max_info=dict(
                     max_st=dict(),
@@ -1147,7 +1130,7 @@ def test_anonymize(tmp_path):
 
 
 @pytest.mark.parametrize("daysback", [None, 28826])
-def test_anonymize_with_io(tmp_path, daysback):
+def test_anonymize_with_io(tmp_path, daysback, monkeypatch):
     """Test that IO does not break anonymization and all fields."""
     raw = read_raw_fif(raw_fname).crop(0, 1)
     _complete_info(raw.info)
@@ -1174,8 +1157,12 @@ def test_anonymize_with_io(tmp_path, daysback):
     for hpi_meas in raw2.info["hpi_meas"]:
         for key in ("block_id", "parent_id"):
             assert_array_equal(hpi_meas[key]["machid"], [0, 0])
+    monkeypatch.setattr("uuid.getnode", lambda: 0x123456789ABC)
     raw2.save(temp_path, overwrite=True)
     raw3 = read_raw_fif(temp_path)
+    assert raw3.info["file_id"]["machid"].astype(">i4").tobytes() == bytes.fromhex(
+        "123456789abc0000"
+    )
     d = object_diff(raw2.info, raw3.info)
     assert d == "['file_id']['machid'] array mismatch\n"
 
