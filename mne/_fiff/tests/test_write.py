@@ -4,10 +4,20 @@
 # License: BSD-3-Clause
 # Copyright the MNE-Python contributors.
 
+import numpy as np
 import pytest
 
 from mne._fiff.constants import FIFF
-from mne._fiff.write import start_file, write_int
+from mne._fiff.write import get_machid, start_file, write_int
+
+
+def test_get_machid(monkeypatch):
+    """Test that get_machid converts MAC address bytes rather than hex ASCII."""
+    monkeypatch.setattr("uuid.getnode", lambda: 0x123456789ABC)
+    machid = get_machid()
+    assert machid.dtype == np.int32
+    assert machid.shape == (2,)
+    assert machid.astype(">i4").tobytes() == bytes.fromhex("123456789abc0000")
 
 
 def test_write_int(tmp_path):

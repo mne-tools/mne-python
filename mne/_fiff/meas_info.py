@@ -1036,8 +1036,9 @@ class SetChannelsMixin(MontageMixin):
                 ``None``.
         - proj_id
                 Zeros.
-        - proc_history
-                Dates use the ``meas_date`` logic, and experimenter a default string.
+        - proc_history, hpi_meas
+                Dates and IDs use the ``meas_date`` logic, and experimenter a default
+                string.
         - helium_info, device_info
                 Dates use the ``meas_date`` logic, meta info uses defaults.
 
@@ -2283,6 +2284,9 @@ class Info(ValidatedDict, SetChannelsMixin, MontageMixin, ContainsMixin):
                 hms = list()
                 for hm in v:
                     hm = hm.copy()
+                    for key in ("block_id", "parent_id"):
+                        if hm.get(key) is not None:
+                            hm[key] = deepcopy(hm[key], memodict)
                     # the only mutable thing here is some entries in coils
                     hm["hpi_coils"] = [coil.copy() for coil in hm["hpi_coils"]]
                     # There is a *tiny* risk here that someone could write
@@ -3333,9 +3337,13 @@ def _check_dates(info, prepend_error=""):
     of the fix standard.
     """
     to_check = [(f"[{key!r}]", info.get(key)) for key in ("file_id", "meas_id")]
+    for hi, hm in enumerate(info.get("hpi_meas") or ()):
+        for key in ("block_id", "parent_id"):
+            to_check.append((f"['hpi_meas'][{hi}][{key!r}]", hm.get(key)))
     for pi, record in enumerate(info.get("proc_history") or []):
         prefix = f"['proc_history'][{pi}]"
-        to_check.append((f"{prefix}['block_id']", record.get("block_id")))
+        for key in ("block_id", "parent_file_id", "parent_block_id"):
+            to_check.append((f"{prefix}[{key!r}]", record.get(key)))
         date = record.get("date")
         if date is not None:
             to_check.append((f"{prefix}['date']", dict(zip(("secs", "usecs"), date))))
@@ -4161,6 +4169,26 @@ def _add_timedelta_to_stamp(meas_date_stamp, delta_t):
     return meas_date_stamp
 
 
+def _anonymize_id(value, delta_t):
+    """Anonymize a FIFF ID dict in place."""
+    if value is None:
+        return
+    assert "msecs" not in value
+    if delta_t is None or ((value["secs"], value["usecs"]) == DATE_NONE):
+        # Don't try to shift backwards in time when no measurement
+        # date is available or when the id is already a placeholder
+        tmp = DATE_NONE
+    else:
+        tmp = _add_timedelta_to_stamp((value["secs"], value["usecs"]), -delta_t)
+    value["secs"] = tmp[0]
+    value["usecs"] = tmp[1]
+    # The following copy is needed for a test CTF dataset
+    # otherwise value['machid'][:] = 0 would suffice
+    _tmp = value["machid"].copy()
+    _tmp[:] = 0
+    value["machid"] = _tmp
+
+
 @verbose_static(
     "info_not_none",
     "daysback_anonymize_info",
@@ -4234,8 +4262,9 @@ def anonymize_info(
             ``None``.
     - proj_id
             Zeros.
-    - proc_history
-            Dates use the ``meas_date`` logic, and experimenter a default string.
+    - proc_history, hpi_meas
+            Dates and IDs use the ``meas_date`` logic, and experimenter a default
+            string.
     - helium_info, device_info
             Dates use the ``meas_date`` logic, meta info uses defaults.
 
@@ -4267,6 +4296,7 @@ def anonymize_info(
     none_meas_date = info["meas_date"] is None
 
     if none_meas_date:
+        delta_t = None
         if daysback is not None:
             warn(
                 'Input info has "meas_date" set to None. '
@@ -4284,22 +4314,12 @@ def anonymize_info(
 
     # file_id and meas_id
     for key in ("file_id", "meas_id"):
-        value = info.get(key)
-        if value is not None:
-            assert "msecs" not in value
-            if none_meas_date or ((value["secs"], value["usecs"]) == DATE_NONE):
-                # Don't try to shift backwards in time when no measurement
-                # date is available or when file_id is already a place holder
-                tmp = DATE_NONE
-            else:
-                tmp = _add_timedelta_to_stamp((value["secs"], value["usecs"]), -delta_t)
-            value["secs"] = tmp[0]
-            value["usecs"] = tmp[1]
-            # The following copy is needed for a test CTF dataset
-            # otherwise value['machid'][:] = 0 would suffice
-            _tmp = value["machid"].copy()
-            _tmp[:] = 0
-            value["machid"] = _tmp
+        _anonymize_id(info.get(key), delta_t)
+
+    # hpi_meas block_id and parent_id
+    for hpi_meas in info.get("hpi_meas") or ():
+        for key in ("block_id", "parent_id"):
+            _anonymize_id(hpi_meas.get(key), delta_t)
 
     # subject info
     subject_info = info.get("subject_info")
@@ -4347,20 +4367,12 @@ def anonymize_info(
     proc_hist = info.get("proc_history")
     if proc_hist is not None:
         for record in proc_hist:
-            record["block_id"]["machid"][:] = 0
+            for key in ("block_id", "parent_file_id", "parent_block_id"):
+                _anonymize_id(record.get(key), delta_t)
             record["experimenter"] = default_str
             if none_meas_date:
-                record["block_id"]["secs"] = DATE_NONE[0]
-                record["block_id"]["usecs"] = DATE_NONE[1]
                 record["date"] = DATE_NONE
             else:
-                this_t0 = (record["block_id"]["secs"], record["block_id"]["usecs"])
-                if this_t0 == DATE_NONE:
-                    this_t1 = DATE_NONE
-                else:
-                    this_t1 = _add_timedelta_to_stamp(this_t0, -delta_t)
-                record["block_id"]["secs"] = this_t1[0]
-                record["block_id"]["usecs"] = this_t1[1]
                 this_date = tuple(record["date"])
                 if this_date != DATE_NONE:
                     this_date = _add_timedelta_to_stamp(this_date, -delta_t)

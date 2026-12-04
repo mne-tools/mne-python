@@ -252,8 +252,8 @@ Specifically for each of the following we use:
         ``None``.
 - proj_id
         Zeros.
-- proc_history
-        Dates use the ``meas_date`` logic, and experimenter a default string.
+- proc_history, hpi_meas
+        Dates and IDs use the ``meas_date`` logic, and experimenter a default string.
 - helium_info, device_info
         Dates use the ``meas_date`` logic, meta info uses defaults.
 

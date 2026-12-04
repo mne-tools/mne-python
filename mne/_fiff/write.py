@@ -4,7 +4,6 @@
 
 import datetime
 import os.path as op
-import re
 import time
 import uuid
 from collections.abc import Generator, Iterable, Sequence
@@ -248,16 +247,8 @@ def get_machid() -> np.ndarray[tuple[int], np.dtype[np.int32]]:
     ids : array (length 2, int32)
         The machine identifier used in MNE.
     """
-    mac = f"{uuid.getnode():012x}".encode()  # byte conversion for Py3
-    mac = re.findall(b"..", mac)  # split string
-    mac += [b"00", b"00"]  # add two more fields
-
-    # Convert to integer in reverse-order (for some reason)
-    from codecs import encode
-
-    mac = b"".join([encode(h, "hex_codec") for h in mac[::-1]])
-    ids = np.flipud(np.frombuffer(mac, np.int32, count=2))
-    return ids
+    mac = bytes.fromhex(f"{uuid.getnode():012x}0000")
+    return np.frombuffer(mac, dtype=">i4", count=2).astype(np.int32)
 
 
 def get_new_file_id() -> dict[str, int | np.ndarray]:
