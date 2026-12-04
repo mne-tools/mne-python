@@ -1,0 +1,1 @@
+Add optional segmented Hilbert transformation for signals containing non-finite samples to :meth:`mne.io.Raw.apply_hilbert`, by `Vivin Anitha Thambidurai`_.
