@@ -27,6 +27,7 @@ from .utils import (
     _check_option,
     _check_preload,
     _ensure_int,
+    _mask_to_onsets_offsets,
     _pl,
     _validate_type,
     logger,
@@ -3304,7 +3305,14 @@ class FilterMixin:
 
     @verbose_static("picks_all_data_noref", "n_jobs_cuda")
     def apply_hilbert(
-        self, picks=None, envelope=False, n_jobs=None, n_fft="auto", *, verbose=None
+        self,
+        picks=None,
+        envelope=False,
+        n_jobs=None,
+        n_fft="auto",
+        *,
+        nan_policy="propagate",
+        verbose=None,
     ):
         """Compute analytic signal or envelope for a subset of channels/vertices.
 
@@ -3333,6 +3341,14 @@ class FilterMixin:
             will be padded with zeros before computing Hilbert, then cut back
             to original length. If None, n == self.n_times. If 'auto',
             the next highest fast FFT length will be use.
+        nan_policy : str
+            How to handle non-finite samples. ``'propagate'`` (default)
+            retains the standard FFT-based behaviour. ``'segment'``
+            transforms contiguous finite segments independently and
+            preserves missing samples as NaN. Each segment is transformed
+            using its own fast FFT length.
+
+            .. versionadded:: 1.14
         verbose : bool | str | int | None
             Control verbosity of the logging output. If ``None``, use the default
             verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -3372,6 +3388,14 @@ class FilterMixin:
         is cut off, but it may result in a slightly different result
         (particularly around the edges). Use at your own risk.
 
+        With ``nan_policy='segment'``, the analytic signal is estimated
+        independently within each finite segment. This can introduce
+        additional edge artifacts near missing samples and does not
+        reconstruct the analytic signal of the original complete recording.
+        Different missing-data masks across channels can also affect
+        the linearity assumptions used in source estimation.
+        This mode currently requires CPU processing and ``n_fft='auto'``.
+
         **Analytic signal**
 
         The analytic signal "x_a(t)" of "x(t)" is::
@@ -3395,6 +3419,13 @@ class FilterMixin:
         _check_preload(self, "inst.apply_hilbert")
         picks = _picks_to_idx(use_info, picks, exclude=(), with_ref_meg=False)
 
+        _check_option("nan_policy", nan_policy, ("propagate", "segment"))
+        if nan_policy == "segment":
+            if n_fft != "auto":
+                raise ValueError("nan_policy='segment' requires n_fft='auto'")
+            if n_jobs == "cuda":
+                raise ValueError("nan_policy='segment' requires CPU processing")
+
         if n_fft is None:
             n_fft = len(self.times)
         elif isinstance(n_fft, str):
@@ -3417,7 +3448,9 @@ class FilterMixin:
             self._data = self._data.astype(dtype)
 
         n_jobs, cuda_multiplier = _setup_cuda_hilbert(n_jobs, n_fft)
-        if cuda_multiplier is None:
+        if nan_policy == "segment":
+            hilbert_fun = _segmented_hilbert
+        elif cuda_multiplier is None:
             hilbert_fun = _my_hilbert
         else:
             hilbert_fun = partial(_cuda_hilbert, multiplier=cuda_multiplier)
@@ -3474,6 +3507,34 @@ def _my_hilbert(x, n_fft=None, envelope=False):
     out = signal.hilbert(x, N=n_fft, axis=-1)[..., :n_x]
     if envelope:
         out = np.abs(out)
+    return out
+
+
+def _segmented_hilbert(x, n_fft=None, envelope=False):
+    """Compute Hilbert transforms within contiguous finite segments."""
+    if np.isfinite(x).all():
+        return _my_hilbert(x, n_fft=n_fft, envelope=envelope)
+
+    dtype = np.float64 if envelope else np.complex128
+    out = np.full(x.shape, np.nan, dtype=dtype)
+
+    for idx in np.ndindex(x.shape[:-1]):
+        row = x[idx]
+        valid = np.isfinite(row)
+
+        if valid.all():
+            out[idx] = _my_hilbert(row, n_fft=n_fft, envelope=envelope)
+            continue
+
+        starts, stops = _mask_to_onsets_offsets(valid)
+        for start, stop in zip(starts, stops):
+            segment = row[start:stop]
+            out[idx][start:stop] = _my_hilbert(
+                segment,
+                n_fft=next_fast_len(len(segment)),
+                envelope=envelope,
+            )
+
     return out
 
 
