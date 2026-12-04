@@ -26,7 +26,9 @@ jobs:
       - name: Prepare issue body
         env:
           ISSUE_BODY: ${{ runner.temp }}/sponsor-review.md
-        run: uv run --no-project --with pyyaml python tools/dev/generate_sponsor_review.py "$ISSUE_BODY"
+        run: |
+          uv pip install --group tools
+          python tools/dev/generate_sponsor_review.py "$ISSUE_BODY"
       - name: Create review issue
         env:
           GH_TOKEN: ${{ github.token }}
