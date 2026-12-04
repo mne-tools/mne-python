@@ -113,7 +113,7 @@ jobs:
   # After a patch release, bring its changelog to main and delete the entries
   # it used. After a major or minor release, restore dev.rst on main.
   post-release-pr:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     if: github.event_name == 'release'
     permissions:
       contents: write  # to push the bot/ branch, the PR is opened as mne-bot
@@ -170,7 +170,7 @@ jobs:
   # builds of the previous one. Publishing a release takes write access, which
   # is what gates this.
   maint-branch:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     if: github.event_name == 'release' && endsWith(github.event.release.tag_name, '.0')
     permissions:
       contents: write  # to push maint/X.Y and to the previous maint branch
