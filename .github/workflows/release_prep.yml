@@ -1,0 +1,80 @@
+# | name | description | runs-when |
+# | Release prep | Opens the pull request that prepares a release: the changelog, the announcement, and the version metadata | When dispatched by a maintainer |
+
+name: Release prep
+
+on:  # yamllint disable-line rule:truthy
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: major or minor (from main) or patch (from the latest maint branch)
+        type: choice
+        options: [minor, major, patch]
+        default: minor
+
+permissions:
+  contents: read
+
+jobs:
+  prep:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'  # always use this version of the workflow
+    permissions:
+      contents: write  # to push the bot/ branch, the PR is opened as mne-bot
+      pull-requests: read  # without it, listing labeled issues leaves out PRs
+    env:
+      GITHUB_TOKEN: ${{ github.token }}  # for the script
+      KIND: ${{ inputs.kind }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: true
+          fetch-depth: 0  # for the tags, the maint branches, and git shortlog
+      - uses: actions/setup-python@v7.1.0
+      - run: sudo apt-get update -q && sudo apt-get install -yq pandoc
+      - name: Choose the version and check out its branch
+        run: |
+          set -xeo pipefail
+          BASE=main
+          IFS=. read -r MAJOR MINOR _ < <(git tag --list 'v*' --sort=-v:refname | head -n 1 | cut -c2-)
+          if [[ "$KIND" == major ]]; then
+            VERSION="$((MAJOR + 1)).0.0"
+          elif [[ "$KIND" == minor ]]; then
+            VERSION="$MAJOR.$((MINOR + 1)).0"
+          else
+            BASE=$(git branch -r --list 'origin/maint/*' --sort=-v:refname | head -n 1 | sed 's|.*origin/||')
+            IFS=. read -r MAJOR MINOR PATCH < <(git tag --list "v${BASE#maint/}.*" --sort=-v:refname | head -n 1 | cut -c2-)
+            VERSION="$MAJOR.$MINOR.$((PATCH + 1))"
+            git checkout "$BASE"
+            sed -i "s/^version = \".*\"$/version = \"$VERSION\"/" pyproject.toml
+            # this branch's script, the maint one can be out of date
+            git show origin/main:tools/dev/finalize_changelog.py > "$RUNNER_TEMP/finalize_changelog.py"
+            cp "$RUNNER_TEMP/finalize_changelog.py" tools/dev/finalize_changelog.py
+          fi
+          echo "BASE=$BASE" >> "$GITHUB_ENV"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - run: python -m pip install pygithub sphinx towncrier -e . git+https://github.com/mne-tools/mne-tools
+      # Fails, having changed nothing, if a name needs a .mailmap entry first
+      - run: python tools/dev/finalize_changelog.py "$VERSION"
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ secrets.MNE_BOT_TOKEN }}
+        run: |
+          set -xeo pipefail
+          git config --global user.email "50266005+mne-bot@users.noreply.github.com"
+          git config --global user.name "mne[bot]"
+          git checkout -b "bot/release-prep-v$VERSION"
+          git add -A
+          if [[ "$BASE" != main ]]; then
+            git restore --staged --worktree tools/dev/finalize_changelog.py
+          fi
+          git commit -m "mne[bot]: Prepare v$VERSION"
+          git push origin "bot/release-prep-v$VERSION"
+          cat > "$RUNNER_TEMP/body.md" << EOF
+          Created by the release prep [GitHub Action run]($RUN_URL).
+
+          Edit \`doc/changes/announcements/v$VERSION.md\` as needed, then squash-merge and keep \`[circle deploy]\` in the title. The merge drafts the GitHub release.
+          EOF
+          PR_URL=$(gh pr create --base "$BASE" --head "bot/release-prep-v$VERSION" --title "MAINT: Prepare v$VERSION [circle deploy]" --body-file "$RUNNER_TEMP/body.md" --label "no-changelog-entry-needed" --label "skip-changelog-checks")
+          echo "Opened $PR_URL" >> "$GITHUB_STEP_SUMMARY"

@@ -469,6 +469,7 @@
 .. _Susanna Aro: https://www.linkedin.com/in/susanna-aro
 .. _Svea Marie Meyer: https://github.com/SveaMeyer13
 .. _sviter: https://github.com/sviter
+.. _Syed Arzaan: https://github.com/arzaanxeng
 .. _T. Wang: https://github.com/twang5
 .. _Tal Linzen: https://tallinzen.net/
 .. _Tamas Fehervari: https://github.com/zEdS15B3GCwq

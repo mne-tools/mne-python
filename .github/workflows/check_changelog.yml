@@ -41,7 +41,11 @@ jobs:
             exit 1
           }
       - uses: actions/setup-python@v7.1.0
-      - run: python tools/check_changelog_names.py  # faster than CircleCI
+      # faster than CircleCI, and also checks the names this PR will credit
+      - run: python tools/check_changelog_names.py --pr "$PR_NUMBER"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
 
   # Runs the release-time script on every push to main and in release-highlight
   # PRs, so that it is known to work by release time and the latest run summary
@@ -72,7 +76,7 @@ jobs:
         run: |
           VERSION=$(git tag --list 'v*' --sort=-v:refname | head -n 1 | awk -F. '{print substr($1, 2) "." $2 + 1 ".0"}')
           python tools/dev/finalize_changelog.py "$VERSION" --force ${PR_NUMBER:+--pr "$PR_NUMBER"}
-          cat announcement.md >> "$GITHUB_STEP_SUMMARY"
+          cat "doc/changes/announcements/v$VERSION.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Open an issue on failure on main, unless one is open already
         if: failure() && github.event_name == 'push'
         env:

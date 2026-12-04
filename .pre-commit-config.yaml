@@ -116,7 +116,7 @@ repos:
       - id: zizmor
         args: [--fix]
         # We correctly use pull_request_trigger, and need Zizmor 2.0+ to configure the ignore
-        exclude: ^.github/workflows/automerge.yml
+        exclude: ^.github/workflows/(automerge|compound_surname).yml
 
 # The following is too slow to run on local commits, so let's only run on CIs:
 #
