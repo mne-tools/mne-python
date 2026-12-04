@@ -1037,7 +1037,8 @@ class SetChannelsMixin(MontageMixin):
         - proj_id
                 Zeros.
         - proc_history, hpi_meas
-                Dates and IDs use the ``meas_date`` logic, and experimenter a default string.
+                Dates and IDs use the ``meas_date`` logic, and experimenter a default
+                string.
         - helium_info, device_info
                 Dates use the ``meas_date`` logic, meta info uses defaults.
 
@@ -4266,7 +4267,8 @@ def anonymize_info(
     - proj_id
             Zeros.
     - proc_history, hpi_meas
-            Dates and IDs use the ``meas_date`` logic, and experimenter a default string.
+            Dates and IDs use the ``meas_date`` logic, and experimenter a default
+            string.
     - helium_info, device_info
             Dates use the ``meas_date`` logic, meta info uses defaults.
 
@@ -4274,7 +4276,7 @@ def anonymize_info(
     the above fields.
 
     Operates in place.
-    """  # noqa: E501
+    """
     _validate_type(info, "info", "self")
 
     valid_fields = {"his_id", "sex", "hand"}

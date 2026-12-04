@@ -253,7 +253,8 @@ Specifically for each of the following we use:
 - proj_id
         Zeros.
 - proc_history, hpi_meas
-        Dates and IDs use the ``meas_date`` logic, and experimenter a default string.
+        Dates and IDs use the ``meas_date`` logic, and experimenter a default
+        string.
 - helium_info, device_info
         Dates use the ``meas_date`` logic, meta info uses defaults.
 
