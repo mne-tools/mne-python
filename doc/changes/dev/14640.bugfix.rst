@@ -1,0 +1,1 @@
+Fix :func:`mne.io.anonymize_info` not anonymizing ``hpi_meas`` IDs and ``proc_history`` parent IDs, and fix ``get_machid`` encoding ASCII ``0x30333033`` instead of the machine ID, by `Ishaan Maheshwari`_.
