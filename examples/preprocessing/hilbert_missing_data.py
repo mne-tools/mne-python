@@ -7,6 +7,10 @@ Transform finite signal segments independently when samples are missing.
 Segmentation preserves available samples but can introduce edge artifacts.
 """
 
+# Authors: The MNE-Python contributors.
+# License: BSD-3-Clause
+# Copyright the MNE-Python contributors.
+
 import matplotlib.pyplot as plt
 import numpy as np
 
