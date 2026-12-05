@@ -1080,6 +1080,59 @@ def test_mixed_source_morph(_mixed_morph_srcs, vector):
     assert_allclose(stc_fs.data, stc_fs_2.data)
 
 
+@testing.requires_testing_data
+def test_subcortical_source_morph(tmp_path):
+    """Test morphing subcortical surface source spaces."""
+    pytest.importorskip("nibabel")
+    pytest.importorskip("dipy")
+    pytest.importorskip("pyvista")
+    kwargs = dict(label="Left-Amygdala", aseg="aseg", subjects_dir=subjects_dir)
+    src = mne.setup_subcortical_source_space("sample", **kwargs)
+    src_fs = mne.setup_subcortical_source_space("fsaverage", **kwargs)
+    with pytest.raises(ValueError, match="src_to must be provided"):
+        compute_source_morph(src, subjects_dir=subjects_dir)
+
+    # different meshes: volumetric registration, then the nearest vertex
+    morph = compute_source_morph(
+        src,
+        src_to=src_fs,
+        subjects_dir=subjects_dir,
+        niter_affine=[1, 0, 0],
+        niter_sdr=[1, 0, 0],
+    )
+    stc = VolSourceEstimate(np.ones((src[0]["nuse"], 2)), [src[0]["vertno"]], 0, 1)
+    stc_fs = morph.apply(stc)
+    assert_array_equal(stc_fs.vertices[0], src_fs[0]["vertno"])
+    assert_allclose(stc_fs.data, 1.0)
+    with pytest.raises(ValueError, match="'output'"):
+        morph.apply(stc, output="nifti1")
+    morph.save(tmp_path / "subcortical-morph.h5")
+    morph_read = read_source_morph(tmp_path / "subcortical-morph.h5")
+    assert_allclose(morph_read.apply(stc).data, stc_fs.data)
+
+    # the same mesh (e.g., all fitted from one template): vertex by vertex, also
+    # when some sources are missing, without any registration
+    s, kwargs = src[0], dict(subjects_dir=subjects_dir, keep_largest_component=False)
+    src_from, src_to = (
+        mne.setup_subcortical_source_space(
+            subject, surface=dict(rr=(s["rr"] + shift) * 1000, tris=s["tris"]), **kwargs
+        )
+        for subject, shift in (("sample", 0), ("fsaverage", 0.01))
+    )
+    with pytest.raises(ValueError, match="same subcortical structures"):
+        compute_source_morph(src, src_to=src_to, subjects_dir=subjects_dir)
+    src_from[0]["inuse"][1::2] = 0
+    src_from[0]["vertno"] = np.where(src_from[0]["inuse"])[0]
+    src_from[0]["nuse"] = len(src_from[0]["vertno"])
+    data = np.arange(src_from[0]["nuse"], dtype=float)[:, np.newaxis]
+    stc = VolSourceEstimate(data, [src_from[0]["vertno"]], 0, 1)
+    morph = compute_source_morph(src_from, src_to=src_to, subjects_dir=subjects_dir)
+    stc_to = morph.apply(stc)
+    assert_array_equal(
+        stc_to.data[np.isin(src_to[0]["vertno"], src_from[0]["vertno"])], data
+    )
+
+
 def _rand_affine(rng):
     quat = rng.standard_normal(3)
     quat /= 5 * np.linalg.norm(quat)
