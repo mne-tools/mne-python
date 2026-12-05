@@ -178,39 +178,49 @@ print(f"Smallest cluster p-value: {cluster_result.cluster_p_values.min():.4f}")
 # Inspect the results
 # -------------------
 #
-# The result object carries the observed cluster-level statistics. We plot the
-# observed t-values as a heatmap with time on the x-axis and channel names on
-# the y-axis. Because the contrast is target minus non-target, positive t-values
-# mean a stronger response to targets, matching the difference plotted earlier.
+# The result object carries the observed test statistic for every channel and
+# time point, the clusters found in the data, and one p-value per cluster.
+# Each p-value says how often a cluster at least this large appeared when the
+# condition labels were shuffled.
 
 print(f"Number of permutations run: {cluster_result.n_permutations}")
+print(f"Cluster p-values: {cluster_result.cluster_p_values}")
 
-# times (in seconds) and channel names come from the evoked data
-times = grand_avg_diff.times
-ch_names = grand_avg_diff.ch_names
+# %%
+# We plot the observed t-values as a joint plot: a butterfly plot of the
+# t-value time course of every channel, with topographic maps below.
+# Because the contrast is target minus non-target, positive t-values mean a
+# stronger response to targets, matching the difference plotted earlier.
+#
+# Clusters with a p-value below ``cluster_alpha`` (0.05 by default) are
+# highlighted. In the butterfly plot, the time windows covered by these
+# clusters are shaded, and on the topomaps the sensors that belong to them are
+# marked. The topomaps are placed at the peaks of the strongest highlighted
+# clusters (at most five). Pass ``cluster_alpha=None`` to plot the test
+# statistic without highlighting; the topomaps are then placed at the largest
+# peaks of the global field power instead.
+#
+# No cluster is significant here (see above), so we pass ``cluster_alpha=1.0``
+# to highlight *all* clusters. This only shows where the clusters are; it does
+# not mean they are significant.
+#
+# .. warning::
+#    The cluster test tells us that the two conditions differ, but not
+#    *where* or *when*. The highlighted region shows the extent of the
+#    clusters. It does not mean that every highlighted channel
+#    and time point shows a significant effect, nor that the effect starts
+#    or ends exactly at the cluster's edges
+#    :footcite:`Sassenhagen2019`.
 
-# stat_obs holds the observed t-values, arranged as (channels, times)
-stat_obs = cluster_result.stat_obs
+info = df["evoked"][0].info
+times = df["evoked"][0].times
 
-# symmetric colour limits so the diverging colormap is centred on zero
-vlim = np.abs(stat_obs).max()
-
-fig, ax = plt.subplots(layout="constrained")
-im = ax.imshow(
-    stat_obs,
-    aspect="auto",
-    origin="lower",
-    extent=[times[0], times[-1], 0, len(ch_names)],
-    cmap="RdBu_r",
-    vmin=-vlim,
-    vmax=vlim,
+fig = cluster_result.plot_joint(
+    info=info,
+    times_sec=times,
+    cluster_alpha=1.0,
+    show=False,
 )
-ax.set_yticks(np.arange(len(ch_names)) + 0.5)
-ax.set_yticklabels(ch_names)
-ax.set_xlabel("time (s)")
-ax.set_ylabel("channel")
-ax.set_title("Observed cluster statistic (target - non-target)")
-fig.colorbar(im, ax=ax, label="t-value")
 
 # %%
 # Drop isolated locations with ``min_adjacent_channels``
@@ -240,6 +250,9 @@ results = {
     ),
 }
 
+
+ch_names = info["ch_names"]
+vlim = np.abs(cluster_result.stat_obs).max()
 cmap = plt.get_cmap("RdBu_r").with_extremes(bad="0.92")
 fig, axes = plt.subplots(1, 2, sharey=True, layout="constrained")
 for ax, (min_adjacent, result) in zip(axes, results.items()):
