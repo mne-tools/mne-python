@@ -1,5 +1,9 @@
 """Test recovery of incomplete EyeLink recording blocks."""
 
+# Authors: The MNE-Python contributors.
+# License: BSD-3-Clause
+# Copyright the MNE-Python contributors.
+
 import numpy as np
 import pytest
 from numpy.testing import assert_array_equal
