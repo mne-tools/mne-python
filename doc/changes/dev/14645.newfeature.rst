@@ -1,1 +1,1 @@
-Speed up :meth:`mne.io.Raw.get_data` when omitting bad annotations by avoiding repeated channel selection and unnecessary timestamp calculations, by `Vivin Anitha **Thambidurai**`_.
+Speed up :meth:`mne.io.Raw.get_data` when omitting bad annotations by avoiding repeated channel selection and unnecessary timestamp calculations, by `Vivin Anitha Thambidurai`_.
