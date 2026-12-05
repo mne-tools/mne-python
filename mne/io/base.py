@@ -976,7 +976,7 @@ class BaseRaw(
 
     def _getitem(self, item, return_times=True):
         sel, start, stop = self._parse_get_set_params(item)
-        return self._get_data_segment(sel, start, stop, return_times)
+        return BaseRaw._get_data_segment(self, sel, start, stop, return_times)
 
     def _get_data_segment(self, sel, start, stop, return_times):
         if self.preload:
@@ -1186,7 +1186,7 @@ class BaseRaw(
                     if start == stop:
                         continue
                     end = idx + stop - start
-                    if return_times:
+                    if times is not None:
                         data[:, idx:end], times[idx:end] = self._get_data_segment(
                             picks, start, stop, return_times=True
                         )
