@@ -553,6 +553,15 @@ def test_calculate_head_pos_chpi_on_chpi5_in_one_second_steps():
     _assert_quats(py_quats_w, mf_quats, dist_tol=0.002, angle_tol=1.2, vel_atol=3e-3)
     # weighting actually changes the fit (uses all coils, not the best-3 subset)
     assert not np.array_equal(py_quats, py_quats_w)
+    # a persistently bad coil (low GOF, displaced) should not discard all times
+    bad_locs = {key: val.copy() for key, val in chpi_locs.items()}
+    bad_locs["gofs"][:, 2] = 0.5
+    bad_locs["rrs"][:, 2] += [0.03, -0.04, 0.02]
+    bad_quats_w = compute_head_pos(raw.info, bad_locs, weighted=True)
+    assert bad_quats_w.shape == py_quats_w.shape
+    assert_allclose(bad_quats_w[:, 4:7], py_quats_w[:, 4:7], atol=1e-3)  # 1 mm
+    angles = _angle_between_quats(bad_quats_w[:, 1:4], py_quats_w[:, 1:4])
+    assert_array_less(np.rad2deg(angles), 1.0)  # 1 deg
 
 
 @pytest.mark.slowtest

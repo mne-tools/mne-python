@@ -8,7 +8,8 @@
    ``_fit_chpi_quat_subset``, iteratively dropping coils (as long as 3 remain)
    to find the best GOF. With ``weighted=True`` all remaining coils are fit at
    once, smoothly down-weighting each coil by its GOF and inter-coil distance error
-   so that coils do not switch in and out of the fit discontinuously (see :gh:`11330`).
+   (relative to the other coils, weighted by their GOF) so that coils do not
+   switch in and out of the fit discontinuously (see :gh:`11330`).
 3. If fewer than 3 coils meet the ``dist_limit`` criteria following
    projection of the fitted device coil locations into the head frame,
    abandon fitting for the chunk.
@@ -958,7 +959,8 @@ def compute_head_pos(
     weighted : bool
         If ``True``, fit all coils that pass the ``gof_limit`` and ``dist_limit``
         criteria simultaneously, weighting each coil by its goodness of fit and its
-        inter-coil distance error. If ``False``, subselect the three coils that yield
+        inter-coil distance error (relative to the other coils, weighted by their
+        goodness of fit). If ``False``, subselect the three coils that yield
         the best fit. Weighting avoids discontinuous jumps in the estimated head
         position caused by coils switching in and out of the fit (see :gh:`11330`).
 
@@ -1032,12 +1034,15 @@ def compute_head_pos(
             # GOF and its inter-coil distance error, so that coils enter and leave
             # the fit continuously rather than switching in and out (gh-11330).
             these_dists = cdist(this_coil_dev_rrs, this_coil_dev_rrs)
-            dist_err = np.abs(hpi_coil_dists - these_dists).sum(axis=1) / max(
-                n_coils - 1, 1
-            )
             w_gof = np.clip(
                 (g_coils - gof_limit) / max(1.0 - gof_limit, 1e-12), 0.0, 1.0
             )
+            # Weight each coil's distance errors by the other coils' GOF weights,
+            # so that a poorly fit coil does not inflate the distance error of the
+            # good ones (and thereby cause nearly all of them to be dropped).
+            pair_err = np.abs(hpi_coil_dists - these_dists)
+            w_gof_other = w_gof.sum() - w_gof
+            dist_err = (pair_err @ w_gof) / np.where(w_gof_other > 0, w_gof_other, 1.0)
             w_dist = np.clip(1.0 - dist_err / dist_limit, 0.0, 1.0)
             weights = w_gof * w_dist
             use_idx = np.where(weights > 0)[0]
