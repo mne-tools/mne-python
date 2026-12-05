@@ -2456,3 +2456,23 @@ def test_extras_list_raises(key, value, expected_error, match):
         extras.extend([{key: value}])
     with pytest.raises(expected_error, match=match):
         extras += [{key: value}]
+
+
+@pytest.mark.parametrize("first_samp", [0, 200])
+@pytest.mark.parametrize("meas_date", [None, 0])
+@pytest.mark.parametrize("cropped", [False, True])
+def test_chunk_event_sample_offset(first_samp, meas_date, cropped):
+    """Test chunked event conversion with sample offsets."""
+    raw = RawArray(
+        np.zeros((1, 2000)),
+        create_info(["EEG001"], 100, "eeg"),
+        first_samp=first_samp,
+    )
+    raw.set_meas_date(meas_date)
+    if cropped:
+        raw.crop(tmin=2, tmax=15)
+
+    raw.set_annotations(Annotations([3], [4], ["Stimulus"]))
+    events, _ = events_from_annotations(raw, chunk_duration=1)
+    expected = raw.first_samp + np.arange(300, 700, 100)
+    np.testing.assert_array_equal(events[:, 0], expected)
