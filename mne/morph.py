@@ -8,6 +8,7 @@ import warnings
 
 import numpy as np
 
+from ._fiff.constants import FIFF
 from .fixes import _get_img_fdata
 from .morph_map import read_morph_map
 from .parallel import parallel_func
@@ -141,8 +142,16 @@ def compute_source_morph(
           and 2) STCs from multiple subjects morphed to the same destination
           subject/source space have the vertices.
         - For mixed (surface + volume) morphing, this is required.
+        - For subcortical surface source spaces (see
+          :func:`mne.setup_subcortical_source_space`), this is required and must
+          contain the same structures. Structures with the same mesh (e.g., all
+          fitted from one template mesh) are morphed vertex by vertex, others
+          using the volumetric registration (see ``zooms``, ``niter_affine`` and
+          ``niter_sdr``) and the nearest vertex.
 
         .. versionadded:: 0.20
+        .. versionchanged:: 1.14
+           Support for subcortical surface source spaces.
     precompute : bool
         If True (default False), compute the sparse matrix representation of
         the volumetric morph (if present). This takes a long time to
@@ -191,7 +200,7 @@ def compute_source_morph(
     ----------
     .. footbibliography::
     """
-    src_data, kind, src_subject = _get_src_data(src)
+    src_data, kind, src_subject, src_sub = _get_src_data(src)
     subject_from = _check_subject_src(subject_from, src_subject, warn_none=True)
     del src
     _validate_type(src_to, (SourceSpaces, None), "src_to")
@@ -212,9 +221,24 @@ def compute_source_morph(
 
     subjects_dir = str(get_subjects_dir(subjects_dir, raise_error=True))
     shape = affine = pre_affine = sdr_morph = morph_mat = None
+    mri_from = mri_to = subcortical_morph_mat = None
     vertices_to_surf, vertices_to_vol = list(), list()
+    src_to_sub = list()
+    if src_sub:
+        if src_to is None:
+            raise ValueError(
+                "src_to must be provided when using subcortical source spaces"
+            )
+        src_to_sub = [s for s in src_to if _is_subcortical(s)]
+        if [s["id"] for s in src_sub] != [s["id"] for s in src_to_sub]:
+            raise ValueError(
+                "src_to must contain the same subcortical structures as src, in the "
+                "same order"
+            )
+    has_vol = "interpolator" in src_data
 
-    if kind in ("volume", "mixed"):
+    # volumetric registration, for volumes and subcortical meshes that differ
+    if has_vol or not all(_same_mesh(s1, s2) for s1, s2 in zip(src_sub, src_to_sub)):
         _check_dep()
         nib = _import_nibabel("work with a volume source space")
 
@@ -244,7 +268,7 @@ def compute_source_morph(
                 raise ValueError(
                     "src_to must be provided when using a mixed source space"
                 )
-        else:
+        elif has_vol:
             surf_offset = 2 if src_to.kind == "mixed" else 0
             # All of our computations are in RAS (like img.affine), so we need
             # to get the transformation from RAS to the source space
@@ -296,6 +320,14 @@ def compute_source_morph(
             n_verts = sum(len(v) for v in vertices_to_surf)
             assert morph_mat.shape[0] == n_verts
 
+    if src_sub:
+        logger.info("Subcortical surface source space(s) present...")
+        vertices_to_vol = [s["vertno"].copy() for s in src_to_sub]
+        subcortical_morph_mat = _compute_subcortical_morph(
+            src_sub, src_to_sub, mri_from, mri_to, pre_affine, sdr_morph
+        )
+        shape = affine = pre_affine = sdr_morph = None  # no volume to morph
+
     vertices_to = vertices_to_surf + vertices_to_vol
 
     if src_to is not None:
@@ -320,6 +352,7 @@ def compute_source_morph(
         sdr_morph,
         src_data,
         None,
+        subcortical_morph_mat,
     )
     if precompute:
         morph.compute_vol_morph_mat()
@@ -368,6 +401,7 @@ _SOURCE_MORPH_ATTRIBUTES = [  # used in writing
     "sdr_morph",
     "src_data",
     "vol_morph_mat",
+    "subcortical_morph_mat",
 ]
 
 
@@ -427,6 +461,11 @@ class SourceMorph:
     vol_morph_mat : scipy.sparse.csr_array | None
         The volumetric morph matrix, if :meth:`compute_vol_morph_mat`
         was used.
+    subcortical_morph_mat : scipy.sparse.csr_array | None
+        The morph matrix for subcortical surface source spaces (see
+        :func:`mne.setup_subcortical_source_space`), if present.
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -467,6 +506,7 @@ class SourceMorph:
         sdr_morph,
         src_data,
         vol_morph_mat,
+        subcortical_morph_mat=None,
         *,
         verbose=None,
     ):
@@ -492,6 +532,7 @@ class SourceMorph:
         # used by both
         self.src_data = src_data
         self.vol_morph_mat = vol_morph_mat
+        self.subcortical_morph_mat = subcortical_morph_mat
         # compute vertices_to here (partly for backward compat and no src
         # provided)
         if vertices_to is None or len(vertices_to) == 0 and kind == "volume":
@@ -554,6 +595,9 @@ class SourceMorph:
         if isinstance(stc_from, _BaseSurfaceSourceEstimate):
             allowed_kinds = ("stc",)
             extra = "when stc is a surface source estimate"
+        elif self.subcortical_morph_mat is not None:
+            allowed_kinds = ("stc",)
+            extra = "when morphing subcortical surface source spaces"
         else:
             allowed_kinds = ("stc", "nifti1", "nifti2")
             extra = ""
@@ -1001,11 +1045,21 @@ def _get_src_data(src, mri_resolution=True):
         src_kind = src_t.kind
         src_subject = src_t._subject
     del src
-    _check_option("src kind", src_kind, ("surface", "volume", "mixed"))
+    _check_option(
+        "src kind", src_kind, ("surface", "volume", "mixed", "subcortical_surf")
+    )
+    src_sub = [s for s in src_t if _is_subcortical(s)]
+    if src_sub and any(s.get("type") == "vol" for s in src_t):
+        raise NotImplementedError(
+            "Morphing volume and subcortical surface source spaces together is not "
+            "supported"
+        )
 
     # extract all relevant data for volume operations
     src_data = dict()
-    if src_kind in ("volume", "mixed"):
+    if src_sub:
+        src_data["subcortical_vertices_from"] = [s["vertno"].copy() for s in src_sub]
+    elif src_kind in ("volume", "mixed"):
         use_src = src_t[-1]
         shape = use_src["shape"]
         start = 0 if src_kind == "volume" else 2
@@ -1041,7 +1095,45 @@ def _get_src_data(src, mri_resolution=True):
         src_data.update(vertices_from=[s["vertno"].copy() for s in src_t[:2]])
 
     # delete copy
-    return src_data, src_kind, src_subject
+    return src_data, src_kind, src_subject, src_sub
+
+
+def _is_subcortical(s):
+    return (
+        s.get("type") == "surf"
+        and s.get("id", -1) >= FIFF.FIFFV_MNE_SURF_SUBCORTICAL_OFFSET
+    )
+
+
+def _same_mesh(s1, s2):
+    # e.g., CMB meshes, all fitted from one template mesh, match vertex by vertex
+    return s1["np"] == s2["np"] and np.array_equal(s1["tris"], s2["tris"])
+
+
+def _compute_subcortical_morph(src_from, src_to, mri_from, mri_to, pre_affine, sdr):
+    """Morph between subcortical surfaces, structure by structure."""
+    from scipy import sparse
+
+    from .transforms import _apply_volume_registration_to_points
+
+    mats = list()
+    for s_from, s_to in zip(src_from, src_to):
+        if _same_mesh(s_from, s_to):
+            mat = _hemi_morph(
+                s_to["tris"], s_to["vertno"], s_from["vertno"], "nearest", None, False
+            )
+        else:  # warp the sources to src_to and use the nearest one
+            rr_from = _apply_volume_registration_to_points(
+                s_from["rr"][s_from["vertno"]], mri_from, mri_to, pre_affine.affine, sdr
+            )
+            nearest = _compute_nearest(rr_from, s_to["rr"][s_to["vertno"]])
+            n_to = len(nearest)
+            mat = sparse.csr_array(
+                (np.ones(n_to), (np.arange(n_to), nearest)),
+                shape=(n_to, len(s_from["vertno"])),
+            )
+        mats.append(mat)
+    return sparse.block_diag(mats, format="csr")
 
 
 def _triage_output(output):
@@ -1525,7 +1617,9 @@ def _apply_morph_data(morph, stc_from):
             f"stc.subject ({stc_from.subject}) != morph.subject_from "
             f"({morph.subject_from})"
         )
-    _check_option("morph.kind", morph.kind, ("surface", "volume", "mixed"))
+    _check_option(
+        "morph.kind", morph.kind, ("surface", "volume", "mixed", "subcortical_surf")
+    )
     if morph.kind == "surface":
         _validate_type(
             stc_from,
@@ -1533,7 +1627,7 @@ def _apply_morph_data(morph, stc_from):
             "stc_from",
             "volume source estimate when using a surface morph",
         )
-    elif morph.kind == "volume":
+    elif morph.kind in ("volume", "subcortical_surf"):
         _validate_type(
             stc_from,
             _BaseVolSourceEstimate,
@@ -1571,8 +1665,12 @@ def _apply_morph_data(morph, stc_from):
     to_used = np.zeros(to_vol_stop, bool)
     from_used = np.zeros(data_from.shape[0], bool)
     if do_vol:
+        sub_mat = morph.subcortical_morph_mat
         stc_from_vertices = stc_from.vertices[vol_src_offset:]
-        vertices_from = morph._vol_vertices_from
+        if sub_mat is None:
+            vertices_from = morph._vol_vertices_from
+        else:
+            vertices_from = morph.src_data["subcortical_vertices_from"]
         for ii, (v1, v2) in enumerate(zip(vertices_from, stc_from_vertices)):
             _check_vertices_match(v1, v2, f"volume[{ii}]")
         from_sl = slice(from_surf_stop, from_vol_stop)
@@ -1582,8 +1680,10 @@ def _apply_morph_data(morph, stc_from):
         assert not to_used[to_sl].any()
         to_used[to_sl] = True
         # Loop over time points to save memory
-        if morph.vol_morph_mat is None and n_times >= _VOL_MAT_CHECK_RATIO * (
-            to_vol_stop - to_surf_stop
+        if (
+            sub_mat is None
+            and morph.vol_morph_mat is None
+            and n_times >= _VOL_MAT_CHECK_RATIO * (to_vol_stop - to_surf_stop)
         ):
             warn(
                 "Computing a sparse volume morph matrix will save time over "
@@ -1592,7 +1692,9 @@ def _apply_morph_data(morph, stc_from):
                 "subsequent recomputation."
             )
             morph.compute_vol_morph_mat()
-        if morph.vol_morph_mat is None:
+        if sub_mat is not None:
+            data[to_sl, :] = sub_mat @ data_from[from_sl]
+        elif morph.vol_morph_mat is None:
             logger.debug("Using individual volume morph")
             data[to_sl, :] = morph._morph_vols(data_from[from_sl], mesg)
         else:
