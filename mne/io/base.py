@@ -976,6 +976,9 @@ class BaseRaw(
 
     def _getitem(self, item, return_times=True):
         sel, start, stop = self._parse_get_set_params(item)
+        return BaseRaw._get_data_segment(self, sel, start, stop, return_times)
+
+    def _get_data_segment(self, sel, start, stop, return_times):
         if self.preload:
             assert self._data is not None
             data = self._data[sel, start:stop]
@@ -1177,13 +1180,20 @@ class BaseRaw(
                     )
                 )
                 data = np.zeros((len(picks), n_kept))
-                times = np.zeros(data.shape[1])
+                times = np.zeros(data.shape[1]) if return_times else None
                 idx = 0
                 for start, stop in zip(starts, stops):  # get the data
                     if start == stop:
                         continue
                     end = idx + stop - start
-                    data[:, idx:end], times[idx:end] = self[picks, start:stop]
+                    if times is not None:
+                        data[:, idx:end], times[idx:end] = self._get_data_segment(
+                            picks, start, stop, return_times=True
+                        )
+                    else:
+                        data[:, idx:end] = self._get_data_segment(
+                            picks, start, stop, return_times=False
+                        )
                     idx = end
             else:
                 msg = (
