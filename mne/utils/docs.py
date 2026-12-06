@@ -194,9 +194,15 @@ docdict["adjacency_clust_st1"] = _adjacency_clust_template.format(**st).format(*
 docdict["adjacency_clust_stn"] = _adjacency_clust_template.format(**st).format(**groups)
 
 docdict["adjust_dig_chpi"] = """
-adjust_dig : bool
+adjust_dig : bool | str
     If True, adjust the digitization locations used for fitting based on
-    the positions localized at the start of the file.
+    the positions localized at the start of the file. Coils that were not used
+    in the initial fit but were fit well are adjusted only when the summed
+    discrepancy over all coils exceeds the stored limit. If ``"per-coil"``,
+    adjust every such coil regardless of the total.
+
+    .. versionchanged:: 1.14
+       Added the ``"per-coil"`` option.
 """
 
 docdict["agg_fun_psd_topo"] = """
