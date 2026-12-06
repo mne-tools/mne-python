@@ -1058,7 +1058,7 @@ class Annotations:
 
         onset, ends, duration = onset[keep], ends[keep], duration[keep]
         clip_left = onset < lower
-        clip_right = ends > upper
+        clip_right = ends > np.nextafter(upper, np.inf)
         clipped = clip_left | clip_right
 
         onset[clip_left] = lower
