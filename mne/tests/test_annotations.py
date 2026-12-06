@@ -754,8 +754,8 @@ def test_annotations_crop():
     with pytest.warns(RuntimeWarning, match="Limited .* expanding outside"):
         a.copy().crop(tmin=0, tmax=12, emit_warning=True)
 
-    # onsets are rounded to whole microseconds (like timedelta), NaN durations
-    # become 0, and annotations can be clipped on either or both ends
+    # Onsets retain their precision, NaN durations become 0, and
+    # annotations can be clipped on either or both ends
     onset = [0.1234564, 0.2, 0.5, 0.7000004, 1.0000005, 2.0, 5.0]
     a = Annotations(
         onset, [0.1, 5, np.nan, 0, 10, 0.5, 1], "x", extras=[{"i": i} for i in range(7)]
@@ -764,8 +764,8 @@ def test_annotations_crop():
     with pytest.warns(RuntimeWarning) as w:
         a.crop(tmin=0.3, tmax=2.2, emit_warning=True)
     assert [str(ww.message)[:9] for ww in w] == ["Omitted 2", "Limited 3"]
-    assert_array_equal(a.onset, [0.3, 0.5, 0.7, 1.000001, 2.0])
-    assert_array_equal(a.duration, [1.9, 0, 0, 1.199999, 0.2])
+    assert_array_equal(a.onset, [0.3, 0.5, 0.7000004, 1.0000005, 2.0])
+    assert_allclose(a.duration, [1.9, 0, 0, 1.1999995, 0.2], rtol=0, atol=1e-15)
     assert [e["i"] for e in a.extras] == [1, 2, 3, 4, 5]
     assert isinstance(a.extras, _AnnotationsExtrasList)
     with pytest.raises(TypeError, match="value must be an instance"):
@@ -2456,3 +2456,54 @@ def test_extras_list_raises(key, value, expected_error, match):
         extras.extend([{key: value}])
     with pytest.raises(expected_error, match=match):
         extras += [{key: value}]
+
+
+@pytest.mark.parametrize("sfreq", [300, 512, 2048])
+@pytest.mark.parametrize("dated", [False, True])
+def test_submicrosecond_annotation_precision(sfreq, dated):
+    """Test preservation of annotation timing during attachment."""
+    raw = mne.io.RawArray(
+        np.zeros((1, 1000)),
+        mne.create_info(1, sfreq, "eeg"),
+        first_samp=int(dated),
+    )
+    if dated:
+        raw.set_meas_date(0)
+    start = raw.first_time
+    end = start + raw.n_times / sfreq
+    onsets = [start, start + 1 / sfreq, end]
+    annot = Annotations(onsets, 0, "test", orig_time=raw.info["meas_date"])
+    raw.set_annotations(annot)
+    assert_array_equal(raw.annotations.onset, onsets)
+    if not dated:
+        assert raw.time_as_index(raw.annotations.onset[1])[0] == 1
+
+
+def test_submicrosecond_crop():
+    """Test precise clipping and removal at annotation boundaries."""
+    annot = Annotations(
+        [0, 0.9999998, 1.5, 2.0000002],
+        [1.0000004, 0, np.nan, 0],
+        ["clip", "before", "inside", "after"],
+    )
+    annot.crop(1, 2)
+    assert_array_equal(annot.description, ["clip", "inside"])
+    assert_array_equal(annot.onset, [1, 1.5])
+    assert_allclose(annot.duration, [4e-7, 0], rtol=0, atol=1e-15)
+
+
+def test_crop_hed_precision():
+    """Test that precise cropping preserves HED metadata alignment."""
+    pytest.importorskip("hed")
+    from mne.annotations import HEDAnnotations
+
+    tags = ["Sensory-event", "Agent-action", "Experimental-stimulus"]
+    annot = HEDAnnotations(
+        [0.9999998, 1.5, 2.0000002],
+        [0, 0, 0],
+        ["before", "inside", "after"],
+        hed_string=tags,
+    )
+    annot.crop(1, 2)
+    assert list(annot.description) == ["inside"]
+    assert list(annot.hed_string) == [tags[1]]
