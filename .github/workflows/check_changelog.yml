@@ -41,6 +41,8 @@ jobs:
             exit 1
           }
       - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
       # faster than CircleCI, and also checks the names this PR will credit
       - run: python tools/check_changelog_names.py --pr "$PR_NUMBER"
         env:
@@ -68,6 +70,8 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
       - run: sudo apt-get update -q && sudo apt-get install -yq pandoc
       - run: python -m pip install pygithub sphinx towncrier -e . git+https://github.com/mne-tools/mne-tools
       - name: Draft the announcement for the next minor release

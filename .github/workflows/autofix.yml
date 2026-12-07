@@ -25,6 +25,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
       - run: pip install --upgrade gitpython numpy vulture
       - run: python ./tools/dev/ensure_headers.py
       - run: vulture
