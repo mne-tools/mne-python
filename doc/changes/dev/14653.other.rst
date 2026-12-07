@@ -1,1 +1,1 @@
-Pin ``python-version: "3.12"`` in ``actions/setup-python`` steps across non-matrix GitHub Actions workflows, by `Aditya Kumar Singh`_.
+Use ``python-version-file: tools/.python-version`` (Python ``3.14``) in ``actions/setup-python`` steps across non-matrix GitHub Actions workflows, by `Aditya Kumar Singh`_.
