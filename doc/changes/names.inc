@@ -4,6 +4,7 @@
 .. _Adam Li: https://github.com/adam2392
 .. _Adeline Fecker: https://github.com/adelinefecker
 .. _Adina Wagner: https://github.com/adswa
+.. _Aditya Kumar Singh: https://github.com/ADITYASINGH1206
 .. _Aditya Pandey: https://github.com/adi-coderr
 .. _Adonay Nunes: https://github.com/AdoNunes
 .. _Akhilesh S. Yadav: https://github.com/YadavAkhileshh
@@ -31,6 +32,7 @@
 .. _Andrew Quinn: https://github.com/ajquinn
 .. _Aniket Pradhan: https://github.com/Aniket-Pradhan
 .. _Aniket Singh Yadav: https://github.com/Aniketsy
+.. _Aniket Underiya: https://github.com/underiya-ai
 .. _Anna Padee: https://github.com/apadee/
 .. _Annalisa Pascarella: https://github.com/annapasca
 .. _Anne-Sophie Dubarry: https://github.com/annesodub
@@ -121,6 +123,7 @@
 .. _Dominik Welke: https://github.com/dominikwelke/
 .. _Dominik Wetzel: https://github.com/schmetzler
 .. _Dominique Makowski: https://dominiquemakowski.github.io/
+.. _Don Yin: https://github.com/Don-Yin
 .. _Eberhard Eich: https://github.com/ebeich
 .. _Eduard Ort: https://github.com/eort
 .. _Elizabeth DuPre: https://github.com/emdupre
@@ -139,6 +142,7 @@
 .. _Erik Hornberger: https://github.com/moppymopperson
 .. _Erkka Heinila: https://github.com/Teekuningas
 .. _Etienne de Montalivet: https://github.com/etiennedemontalivet
+.. _Eva B: https://github.com/evadiva3
 .. _Evan Hathaway: https://github.com/ephathaway
 .. _Evgenii Kalenkovich: https://github.com/kalenkovich
 .. _Evgeny Goldstein: https://github.com/evgenygoldstein
@@ -185,6 +189,7 @@
 .. _Ilias Machairas: https://github.com/JungleHippo
 .. _Isaac Kinley: https://kinleyid.github.io/
 .. _Ishaan Maheshwari: https://github.com/ishaaaan17
+.. _Ishita Singh: https://github.com/ish1416
 .. _Ivan Skelin: https://github.com/ivan-skelin
 .. _Ivan Zubarev: https://github.com/zubara
 .. _Ivana Kojcic: https://github.com/ikojcic
@@ -251,6 +256,7 @@
 .. _Kevin Schiesser: https://github.com/kevinjos
 .. _Konstantinos Tsilimparis: https://contsili.github.io/
 .. _Kostiantyn Maksymenko: https://github.com/makkostya
+.. _Krish Rathore: https://github.com/KrBeTect2025
 .. _Kristijan Armeni: https://github.com/kristijanarmeni
 .. _Kyle Mathewson: https://github.com/kylemath
 .. _Laetitia Grabot: https://github.com/LaetitiaG
@@ -277,6 +283,7 @@
 .. _Maggie Clarke: https://github.com/mdclarke
 .. _Mainak Jas: https://jasmainak.github.io
 .. _Maksym Balatsko: https://github.com/mbalatsko
+.. _Malhaar Phadtare: https://github.com/Mal-1702
 .. _manoj kumar: https://github.com/MechCoder
 .. _Manorama Kadwani: https://github.com/synapse-stream
 .. _Manu Sutela: https://github.com/MJAS1
@@ -285,6 +292,8 @@
 .. _Marian Dovgialo: https://github.com/mdovgialo
 .. _Marijn van Vliet: https://github.com/wmvanvliet
 .. _Mark Alexander Henney: https://github.com/henneysq
+.. _Mark Colley: https://github.com/M-Colley
+.. _Mark Kuang: https://github.com/iis-MarkKuang
 .. _Mark Wronkiewicz: https://github.com/wronk
 .. _Marmaduke Woodman: https://github.com/maedoc
 .. _Martin BaBer: https://github.com/MartinBaBer
@@ -338,6 +347,7 @@
 .. _Nicolas Legrand: https://github.com/LegrandNico
 .. _Nicole Proulx: https://github.com/nicproulx
 .. _Niels Focke: https://neurologie.umg.eu/forschung/arbeitsgruppen/epilepsie-und-bildgebungsforschung
+.. _Nikhil Sinha: https://github.com/Nikhil-sinhaa
 .. _Niklas Wilming: https://github.com/nwilming
 .. _Nikolai Chapochnikov: https://github.com/chapochn
 .. _Nikolai Kapralov: https://github.com/ctrltz
@@ -439,6 +449,8 @@
 .. _Simon M. Hofmann: https://github.com/SHEscher
 .. _Simon-Shlomo Poil: https://github.com/simon-shlomo
 .. _Sina Esmaeili: https://github.com/snesmaeili
+.. _Sohail Shaikh: https://github.com/sohailshk
+.. _Soham Mitra: https://github.com/SohamXYZDev
 .. _Sondre Foslien: https://github.com/sondrfos
 .. _Sophie Herbst: https://github.com/SophieHerbst
 .. _Sourav Singh: https://github.com/souravsingh
@@ -457,12 +469,14 @@
 .. _Susanna Aro: https://www.linkedin.com/in/susanna-aro
 .. _Svea Marie Meyer: https://github.com/SveaMeyer13
 .. _sviter: https://github.com/sviter
+.. _Syed Arzaan: https://github.com/arzaanxeng
 .. _T. Wang: https://github.com/twang5
 .. _Tal Linzen: https://tallinzen.net/
 .. _Tamas Fehervari: https://github.com/zEdS15B3GCwq
 .. _Tanay Gahlot: https://github.com/TanayGahlot
 .. _Teemu Taivainen: https://github.com/ttaiv
 .. _Teon Brooks: https://github.com/teonbrooks
+.. _Thais Marchetti: https://github.com/thaismarchetti
 .. _Tharupahan Jayawardana: https://github.com/tharu-jwd
 .. _Théo Castillo: https://github.com/theosorus
 .. _Théodore Papadopoulo: https://github.com/papadop
@@ -495,6 +509,7 @@
 .. _Victoria Peterson: https://github.com/vpeterson
 .. _Vincent Gao: https://github.com/binggao1230
 .. _Virginie van Wassenhove: https://brainthemind.com/virginie-van-wassenhove
+.. _Vivin Anitha Thambidurai: https://github.com/VivinAT04
 .. _Wei Xu: https://github.com/psyxw
 .. _Will Turner: https://bootstrapbill.github.io
 .. _Wouter Kroot: https://github.com/WouterKroot
@@ -509,5 +524,6 @@
 .. _Yu-Han Luo: https://github.com/yh-luo
 .. _Zahra M. Aghajan: https://github.com/Zahra-M-Aghajan
 .. _Zhi Zhang: https://github.com/tczhangzhi/
+.. _Ziqi Chen: https://github.com/ChenziqiAdam/
 .. _Ziyi ZENG: https://github.com/ZiyiTsang
 .. _Zvi Baratz: https://github.com/ZviBaratz

@@ -101,11 +101,14 @@ def test_estimate_ringing():
 @pytest.mark.parametrize("n_signal", (1, 2, 3, 5, 10, 20, 40))
 @pytest.mark.parametrize("n_filter", (1, 2, 3, 5, 10, 11, 20, 21, 40, 41, 100, 101))
 @pytest.mark.parametrize("filter_type", ("identity", "random"))
-def test_1d_filter(n_signal, n_filter, filter_type):
+@pytest.mark.parametrize("with_nan", (False, True))
+def test_1d_filter(n_signal, n_filter, filter_type, with_nan):
     """Test our private overlap-add filtering function."""
     # make some random signals and filters
     rng = np.random.default_rng(0)
     x = rng.standard_normal(n_signal)
+    if with_nan:  # NaN only spreads over the filter support (gh-12375)
+        x[n_signal // 2] = np.nan
     if filter_type == "random":
         h = rng.standard_normal(n_filter)
     else:  # filter_type == 'identity'
@@ -144,7 +147,7 @@ def test_1d_filter(n_signal, n_filter, filter_type):
             x_expected = x_expected[n_pad : len(x_expected) - n_pad]
         assert len(x_expected) == len(x)
         # make sure we actually set things up reasonably
-        if filter_type == "identity":
+        if filter_type == "identity" and not with_nan:
             out = x_pad.copy()
             out = out[shift + n_pad :]
             out = out[: len(x)]
@@ -363,8 +366,16 @@ def test_notch_filters(method, filter_length, line_freq, tol, offset):
         with pytest.raises(ValueError, match="freqs=None can only be used wi"):
             notch_filter(a, sfreq, None, kind)
     with catch_logging() as log_file:
+        # TODO VERSION: Remove in v1.15 when notch_widths=None no longer warns
+        notch_widths = np.atleast_1d(line_freq) / 200 if line_freq is not None else None
         b = notch_filter(
-            a, sfreq, line_freq, filter_length, method=method, verbose=True
+            a,
+            sfreq,
+            line_freq,
+            filter_length,
+            notch_widths=notch_widths,
+            method=method,
+            verbose=True,
         )
     if line_freq is None:
         # each line should be detected in all windows (a rare spurious
@@ -388,6 +399,15 @@ def test_notch_filters(method, filter_length, line_freq, tol, offset):
     # and other frequencies should be mostly untouched (FIR removes a band)
     err = np.sqrt(np.mean((b - noise) ** 2))
     assert err < (0.1 if method == "spectrum_fit" else 0.2), err
+
+
+# TODO VERSION: Remove in v1.15 when notch_widths=None no longer warns
+def test_notch_filter_width_warning():
+    """Test that notch_widths=None warns about change to freqs/100."""
+    rng = np.random.default_rng(0)
+    x = rng.normal(0, 1, (1, 200))
+    with pytest.warns(FutureWarning, match="`notch_widths=None` will change"):
+        notch_filter(x, 10, 2, notch_widths=None)
 
 
 @resample_method_parametrize
@@ -415,6 +435,18 @@ def test_resample(method):
 
     # make sure we cast to array if necessary
     assert_array_equal(resample([0.0, 0.0], 2, 1), [0.0, 0.0, 0.0, 0.0])
+
+    # NaN gaps stay local with FFT resampling, and are never lost (gh-14421)
+    if method == "fft":
+        x = np.sin(2 * np.pi * 5 * np.arange(2000) / 200.0)[np.newaxis].repeat(4, 0)
+        x[0, :20] = x[1, 500] = x[2, -30:] = x[3] = np.nan
+        y = resample(x, 1, 2, method=method)
+        assert np.isnan(x).sum() == 2051  # input not modified
+        want = np.zeros(y.shape, bool)
+        want[0, :11] = want[1, 250] = want[2, -15:] = want[3] = True
+        assert_array_equal(np.isnan(y), want)
+        sine = np.sin(2 * np.pi * 5 * np.arange(1000) / 100.0)
+        assert_allclose(y[1, 300:700], sine[300:700], atol=1e-3)
 
 
 def test_resample_scipy():
@@ -1135,6 +1167,10 @@ def test_filter_minimum_phase_bug():
     h_min = create_filter(phase="minimum", **kwargs)
     h_min_half = create_filter(phase="minimum-half", **kwargs)
     assert h_min.size == h.size
+    # even length with firwin2 and unit gain at Nyquist must be made odd (gh-14627)
+    kwargs["filter_length"] = n_taps - 1
+    h_even = create_filter(phase="minimum", fir_design="firwin2", **kwargs)
+    assert h_even.size == n_taps
     kwargs = dict(worN=10000, fs=sfreq)
     w, H = freqz(h, **kwargs)
     assert w[0] == 0

@@ -1,0 +1,24 @@
+{
+  "merge_commit_sha": "5ee65ac891418da219b12d0f9b0652d3a0894b49",
+  "authors": [
+    {
+      "n": "Payam",
+      "e": "payam.sadeghi74@gmail.com",
+      "l": "payamsash"
+    }
+  ],
+  "changes": {
+    "mne/viz/_brain/_brain.py": {
+      "a": 13,
+      "d": 6
+    },
+    "mne/viz/_brain/_scene.py": {
+      "a": 18,
+      "d": 7
+    },
+    "mne/viz/_brain/tests/test_brain.py": {
+      "a": 5,
+      "d": 4
+    }
+  }
+}

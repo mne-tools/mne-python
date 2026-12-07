@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   autobot:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     # Only auto-merge bot PRs that should not need human judgment: dependabot
     # updates and the weekly `prek update`. Others are left alone, e.g. the
     # spec_zero PR, which usually needs `mne/fixes.py` shim adjustments.

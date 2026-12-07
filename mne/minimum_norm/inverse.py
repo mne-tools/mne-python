@@ -52,11 +52,11 @@ from ..html_templates import _get_html_template
 from ..io import BaseRaw
 from ..source_estimate import _get_src_type, _make_stc
 from ..source_space._source_space import (
+    _fill_hemi_ids,
     _get_src_nn,
     _get_vertno,
     _read_source_spaces_from_tree,
     _write_source_spaces_to_fid,
-    find_source_space_hemi,
     label_src_vertno_sel,
 )
 from ..surface import _normal_orth
@@ -95,6 +95,30 @@ class InverseOperator(dict):
             The copied inverse operator.
         """
         return InverseOperator(deepcopy(self))
+
+    @verbose_static("overwrite")
+    def save(self, fname, *, overwrite=False, verbose=None):
+        """Save the inverse operator to a FIF file.
+
+        Parameters
+        ----------
+        fname : path-like
+            The name of the FIF file, which ends with ``-inv.fif`` or
+            ``-inv.fif.gz``.
+        overwrite : bool
+            If True (default False), overwrite the destination file if it
+            exists.
+        verbose : bool | str | int | None
+            Control verbosity of the logging output. If ``None``, use the default
+            verbosity level. See the :ref:`logging documentation <tut-logging>` and
+            :func:`mne.verbose` for details. Should only be passed as a keyword
+            argument.
+
+        Notes
+        -----
+        .. versionadded:: 1.14
+        """
+        write_inverse_operator(fname, self, overwrite=overwrite)
 
     @property
     def _is_surf_ori(self):
@@ -345,9 +369,7 @@ def read_inverse_operator(fname, *, verbose=None):
         #   Read the source spaces
         #
         inv["src"] = _read_source_spaces_from_tree(fid, tree, patch_stats=False)
-
-        for s in inv["src"]:
-            s["id"] = find_source_space_hemi(s)
+        _fill_hemi_ids(inv["src"])
 
         #
         #   Get the MRI <-> head coordinate transformation
@@ -962,7 +984,7 @@ def apply_inverse(
         Use minimum norm :footcite:`HamalainenIlmoniemi1994`,
         dSPM (default) :footcite:`DaleEtAl2000`,
         sLORETA :footcite:`Pascual-Marqui2002`, or
-        eLORETA :footcite:`Pascual-Marqui2011`.
+        eLORETA :footcite:`Pascual-Marqui2007,Pascual-Marqui2011`.
     pick_ori : None | "normal" | "vector"
 
         Options:
@@ -1034,31 +1056,17 @@ def apply_inverse(
             The maximum number of iterations (default 20).
             If less regularization is applied, more iterations may be
             necessary.
-        'force_equal' : bool
-            Force all eLORETA weights for each direction for a given
-            location equal. The default is None, which means ``True`` for
-            loose-orientation inverses and ``False`` for free- and
-            fixed-orientation inverses. See below.
+        'force_equal' : None
+            Deprecated and has no effect, will be removed in 1.15.
 
-    The eLORETA paper :footcite:`Pascual-Marqui2011` defines how to compute
-    inverses for fixed- and
-    free-orientation inverses. In the free orientation case, the X/Y/Z
-    orientation triplet for each location is effectively multiplied by a
-    3x3 weight matrix. This is the behavior obtained with
-    ``force_equal=False`` parameter.
-
-    However, other noise normalization methods (dSPM, sLORETA) multiply all
-    orientations for a given location by a single value.
-    Using ``force_equal=True`` mimics this behavior by modifying the iterative
-    algorithm to choose uniform weights (equivalent to a 3x3 diagonal matrix
-    with equal entries).
-
-    It is necessary to use ``force_equal=True``
-    with loose orientation inverses (e.g., ``loose=0.2``), otherwise the
-    solution resembles a free-orientation inverse (``loose=1.0``).
-    It is thus recommended to use ``force_equal=True`` for loose orientation
-    and ``force_equal=False`` for free orientation inverses. This is the
-    behavior used when the parameter ``force_equal=None`` (default behavior).
+    The eLORETA papers :footcite:`Pascual-Marqui2007,Pascual-Marqui2011`
+    define how to compute inverses for fixed- and free-orientation inverses.
+    In the free orientation case, the X/Y/Z orientation triplet for each
+    location is effectively multiplied by a 3x3 weight matrix. For
+    loose-orientation inverses (e.g., ``loose=0.2``), the eLORETA weights are
+    fit to the gain matrix with each orientation's columns scaled by its
+    orientation prior, so the solution varies smoothly from fixed
+    (``loose=0``) to free (``loose=1``) orientation.
 
     References
     ----------

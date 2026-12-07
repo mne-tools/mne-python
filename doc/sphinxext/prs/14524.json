@@ -1,0 +1,20 @@
+{
+  "merge_commit_sha": "639c5b3f47a03774e4bbebe17773ce0f80aadc93",
+  "authors": [
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com",
+      "l": "larsoner"
+    }
+  ],
+  "changes": {
+    "doc/install/advanced.rst": {
+      "a": 8,
+      "d": 53
+    },
+    "doc/install/installers.rst": {
+      "a": 3,
+      "d": 3
+    }
+  }
+}

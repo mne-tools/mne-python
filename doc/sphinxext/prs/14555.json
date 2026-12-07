@@ -1,0 +1,32 @@
+{
+  "merge_commit_sha": "6090d99940c53eeddcb2a7f602ee5e0e03954162",
+  "authors": [
+    {
+      "n": "Eva B",
+      "e": "250416784+evadiva3@users.noreply.github.com",
+      "l": "evadiva3"
+    },
+    {
+      "n": "Carina",
+      "e": "carinaforster0611@gmail.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14555.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/names.inc": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/preprocessing/_annotate_amplitude.py": {
+      "a": 7,
+      "d": 3
+    },
+    "mne/preprocessing/tests/test_annotate_amplitude.py": {
+      "a": 1,
+      "d": 1
+    }
+  }
+}

@@ -1,0 +1,108 @@
+{
+  "merge_commit_sha": "e3eba1952f471bcf3e3bd6a15f360580a3f406d7",
+  "authors": [
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com",
+      "l": "larsoner"
+    },
+    {
+      "n": "autofix-ci[bot]",
+      "e": "114827586+autofix-ci[bot]@users.noreply.github.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14333.newfeature.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/conf.py": {
+      "a": 2,
+      "d": 2
+    },
+    "mne/conftest.py": {
+      "a": 6,
+      "d": 3
+    },
+    "mne/gui/_coreg.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/gui/_dipolefit.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/viz/_3d.py": {
+      "a": 1,
+      "d": 4
+    },
+    "mne/viz/_brain/_brain.py": {
+      "a": 3,
+      "d": 6
+    },
+    "mne/viz/_brain/_time_viewer.py": {
+      "a": 10,
+      "d": 4
+    },
+    "mne/viz/_brain/tests/test_brain.py": {
+      "a": 10,
+      "d": 2
+    },
+    "mne/viz/backends/_jupyterlite.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/viz/backends/_lite.py": {
+      "a": 405,
+      "d": 140
+    },
+    "mne/viz/backends/_notebook.py": {
+      "a": 70,
+      "d": 105
+    },
+    "mne/viz/backends/_pyvista.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/viz/backends/_trame.py": {
+      "a": 163,
+      "d": 0
+    },
+    "mne/viz/backends/_utils.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/viz/backends/renderer.py": {
+      "a": 21,
+      "d": 8
+    },
+    "mne/viz/backends/tests/test_abstract.py": {
+      "a": 8,
+      "d": 4
+    },
+    "mne/viz/backends/tests/test_renderer.py": {
+      "a": 157,
+      "d": 48
+    },
+    "mne/viz/tests/test_3d.py": {
+      "a": 5,
+      "d": 10
+    },
+    "pyproject.toml": {
+      "a": 4,
+      "d": 1
+    },
+    "tools/ci/macos-intel/pixi.lock": {
+      "a": 13,
+      "d": 13
+    },
+    "tools/ci/macos-intel/pixi.toml": {
+      "a": 1,
+      "d": 1
+    },
+    "tools/vulture_allowlist.py": {
+      "a": 7,
+      "d": 0
+    }
+  }
+}

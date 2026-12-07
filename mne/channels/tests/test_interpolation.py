@@ -386,6 +386,17 @@ def test_interpolation_nirs():
     raw_haemo.interpolate_bads()
     assert raw_haemo.info["bads"] == []
 
+    # Single chromophore data copies the nearest good channel
+    raw_hbo = raw_haemo.copy().pick("hbo")
+    raw_hbo.info["bads"] = ["S14_D14 hbo"]
+    bad = raw_hbo.ch_names.index("S14_D14 hbo")
+    locs = np.array([ch["loc"][:3] for ch in raw_hbo.info["chs"]])
+    dists = np.linalg.norm(locs - locs[bad], axis=1)
+    dists[bad] = np.inf
+    donor = raw_hbo.get_data(picks=[np.argmin(dists)])
+    raw_hbo.interpolate_bads(method=dict(fnirs="nearest"))
+    assert_allclose(raw_hbo.get_data(picks=[bad]), donor)
+
 
 def _nirs_raw():
     """Build a small fNIRS raw with pairs at known distances along x."""
@@ -600,6 +611,15 @@ def test_nan_interpolation(raw):
     raw.drop_channels(ch_to_interp)
     good_chs = raw.get_data()
     assert np.isfinite(good_chs).all()
+
+    # no bad channels to interpolate (empty bads)
+    raw.info["bads"] = []
+    with pytest.warns(RuntimeWarning, match="No bad channels to interpolate"):
+        raw.interpolate_bads()
+    # non-interpolated channel types (IAS)
+    raw.info["bads"] = [raw.ch_names[0]]  # IAS channel
+    with pytest.warns(RuntimeWarning, match="No bad channels to interpolate"):
+        raw.interpolate_bads()
 
 
 @testing.requires_testing_data

@@ -195,6 +195,8 @@ def pytest_configure(config: pytest.Config):
     ignore:numpy\.core\.records is deprecated.*:DeprecationWarning
     # joblib
     ignore:process .* is multi-threaded, use of fork/exec.*:DeprecationWarning
+    # raising in loky's manager thread kills it and hangs Parallel
+    always::UserWarning:joblib\.
     # sklearn
     ignore:Python binding for RankQuantileOptions.*:RuntimeWarning
     ignore:.*The `disp` and `iprint` options of the L-BFGS-B solver.*:DeprecationWarning
@@ -733,7 +735,7 @@ def browser_backend(request, garbage_collect, monkeypatch):
 @pytest.fixture(
     params=[
         pytest.param("pyvistaqt", marks=pytest.mark.pvtest),
-        pytest.param("jupyterlite_notebook", marks=pytest.mark.pvtest),
+        pytest.param("notebook_js", marks=pytest.mark.pvtest),
     ]
 )
 def renderer(request, options_3d, garbage_collect):
@@ -756,7 +758,7 @@ def renderer_notebook(request, options_3d):
         yield renderer
 
 
-@pytest.fixture(params=[pytest.param("jupyterlite_notebook", marks=pytest.mark.pvtest)])
+@pytest.fixture(params=[pytest.param("notebook_js", marks=pytest.mark.pvtest)])
 def renderer_lite(request, options_3d):
     """Yield the JupyterLite (vtk.js) renderer alone, for its own tests."""
     with _use_backend(request.param, interactive=False) as renderer:
@@ -816,9 +818,12 @@ def _use_backend(backend_name, interactive):
 def _check_skip_backend(name):
     from mne.viz.backends._utils import _notebook_vtk_works
 
-    if name == "jupyterlite_notebook":
+    if name == "notebook_js":
         # draws with vtk.js in a browser: no VTK, no Qt, no ffmpeg
         pytest.importorskip("pyvista_js")
+        # ... but the same ipywidgets GUI as the notebook backend
+        pytest.importorskip("ipympl")
+        pytest.importorskip("ipyevents")
         return
     pytest.importorskip("pyvista")
     pytest.importorskip("imageio_ffmpeg")
@@ -1090,6 +1095,7 @@ def options_3d():
             "MNE_3D_OPTION_ANTIALIAS": "false",
             "MNE_3D_OPTION_DEPTH_PEELING": "false",
             "MNE_3D_OPTION_SMOOTH_SHADING": "false",
+            "MNE_3D_OPTION_SSAO": "false",
             "MNE_3D_OPTION_THEME": "light",  # unify colors across setups
         },
     ):
