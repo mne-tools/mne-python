@@ -4176,7 +4176,7 @@ def _add_timedelta_to_stamp(meas_date_stamp, delta_t):
     return meas_date_stamp
 
 
-def _anonymize_id(value, delta_t):
+def _anonymize_id(value, delta_t, *, overflow_none):
     if value is None:
         return
     assert "msecs" not in value
@@ -4185,6 +4185,8 @@ def _anonymize_id(value, delta_t):
         if delta_t is None or (value["secs"], value["usecs"]) == DATE_NONE
         else _add_timedelta_to_stamp((value["secs"], value["usecs"]), -delta_t)
     )
+    if overflow_none and not np.iinfo(">i4").min <= secs <= np.iinfo(">i4").max:
+        secs, usecs = DATE_NONE
     value["secs"], value["usecs"] = secs, usecs
     # The following copy is needed for a test CTF dataset
     # otherwise value['machid'][:] = 0 would suffice
@@ -4314,8 +4316,11 @@ def anonymize_info(
         with info._unlock():
             info["meas_date"] = info["meas_date"] - delta_t
 
-    for _, value in _iter_info_ids(info):
-        _anonymize_id(value, delta_t)
+    # IDs nested in hpi_meas and proc_history become DATE_NONE if shifting would
+    # overflow them, but file_id and meas_id overflowing is an error
+    for name, value in _iter_info_ids(info):
+        overflow_none = name not in ("['file_id']", "['meas_id']")
+        _anonymize_id(value, delta_t, overflow_none=overflow_none)
 
     # subject info
     subject_info = info.get("subject_info")

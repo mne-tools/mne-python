@@ -1167,6 +1167,29 @@ def test_anonymize_with_io(tmp_path, daysback, monkeypatch):
     assert d == "['file_id']['machid'] array mismatch\n"
 
 
+def test_anonymize_nested_id_overflow():
+    """Test that nested IDs that would overflow become DATE_NONE."""
+    info = read_info(raw_fname)
+    _complete_info(info)
+    i4_min = np.iinfo(">i4").min
+    nested = [
+        *(info["proc_history"][0][k] for k in ("block_id", "parent_block_id")),
+        *(hm["block_id"] for hm in info["hpi_meas"]),
+    ]
+    assert len(nested) > 2
+    for value in nested:
+        value["secs"] = i4_min + 10
+    file_secs = info["file_id"]["secs"]
+    anonymize_info(info, daysback=1)
+    for value in nested:
+        assert (value["secs"], value["usecs"]) == DATE_NONE
+    assert info["file_id"]["secs"] == file_secs - 86400
+    # top-level IDs still raise
+    info["file_id"]["secs"] = i4_min + 10
+    with pytest.raises(RuntimeError, match="daysback parameter was too large"):
+        anonymize_info(info, daysback=1)
+
+
 @testing.requires_testing_data
 def test_csr_csc(tmp_path):
     """Test CSR and CSC."""
