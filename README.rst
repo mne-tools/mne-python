@@ -142,3 +142,8 @@ MNE-Python is licensed under the BSD-3-Clause license.
 
 .. |MNE| image:: https://mne.tools/dev/_static/mne_logo_gray.svg
    :target: https://mne.tools/dev/
+
+Related biomedical tools
+------------------------
+
+- `ClinicalTrials.gov Biotech Studies MCP <https://mcpstamp.com/free-servers/clinicaltrials-gov-biotech-studies-mcp/>`_ for searching clinical study protocols, recruitment status, and trial outcomes with no API key.
