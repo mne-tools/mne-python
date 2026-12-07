@@ -405,8 +405,8 @@ def _append_commit_mailmap_entries(emails, logins, urls):
     committed from several addresses is likewise listed once per address until
     they all map to one, so those get routed to the address with the most
     commits. Only addresses we can tie to a credited name (the same address, the
-    login in a GitHub noreply address, or already the same name) are matched;
-    the rest need a human.
+    login in a GitHub noreply address, already the same name, or the author of
+    the squash commit of a PR they opened) are matched; the rest need a human.
     """
     by_email = {email: name for name, these in emails.items() for email in these}
     by_login = dict()
@@ -421,8 +421,44 @@ def _append_commit_mailmap_entries(emails, logins, urls):
         shortlog = subprocess.check_output(
             ["git", "shortlog", "-se", "HEAD"], cwd=repo_root, text=True
         )
+        # Since the last release, the same people as the changelog's author
+        # list (see tools/dev/finalize_changelog.py), which has to link them all
+        unreleased = subprocess.check_output(
+            ["git", "describe", "--tags", "--abbrev=0", "--match=v*"],
+            cwd=repo_root,
+            text=True,
+        )
+        unreleased = f"{unreleased.strip()}..HEAD"
+        shortlog += subprocess.check_output(
+            ["git", "shortlog", "-se", "--group=trailer:co-authored-by", unreleased],
+            cwd=repo_root,
+            text=True,
+        )
+        log = subprocess.check_output(
+            ["git", "log", "--format=%H%x09%aE%x09%s", unreleased],
+            cwd=repo_root,
+            text=True,
+        )
     except Exception:
         return entries  # best-effort, e.g. a shallow checkout with no history
+    # GitHub authors a squash commit, whose subject ends with the PR number, as
+    # whoever opened the PR, so it ties their commit address to their name
+    squashed = dict()  # sha -> (author address, subject)
+    # not splitlines, some subjects have other line breaks, and there can be none
+    for line in filter(None, log.split("\n")):
+        sha, email, subject = line.split("\t", maxsplit=2)
+        squashed[sha] = (email, subject)
+    opened = defaultdict(set)  # commit address -> credited names
+    for fname in (data_dir / "prs").glob("*.json"):
+        data = json.loads(fname.read_text("utf-8"))
+        email, subject = squashed.get(data.get("merge_commit_sha"), ("", ""))
+        opener = data["authors"][0].get("e") if data["authors"] else None
+        credited = by_email.get(opener)
+        if credited and subject.endswith(f"(#{fname.stem})"):
+            opened[email].add(credited)
+    for email, names in opened.items():
+        if len(names) == 1:
+            by_email.setdefault(email, *names)
     rows = defaultdict(list)  # credited name -> [(count, git name, email), ...]
     for line in shortlog.splitlines():
         count, identity = line.split("\t", maxsplit=1)

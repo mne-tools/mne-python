@@ -215,7 +215,7 @@ full-no-qt = [
   "neo",
   "nest-asyncio2",
   "nibabel >= 5.3",  # released 2024-10-08, will become 5.4 on 2028-03-01
-  "nilearn >= 0.10",  # released 2023-01-06, will become 0.11 on 2026-12-02
+  "nilearn >= 0.11",  # released 2024-12-02, will become 0.12 on 2027-06-21
   "numba >= 0.60",  # released 2024-06-13, will become 0.61 on 2027-01-20
   "openmeeg >= 2.5.7",
   "pandas >= 2.2, != 3.0.4",  # released 2024-01-20, will become 2.3 on 2027-06-05

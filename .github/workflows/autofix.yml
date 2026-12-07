@@ -33,12 +33,12 @@ jobs:
         with:
           project-root: ${{ github.workspace }}
       # Run this last, since it can fail the job if moved up
-      - uses: j178/prek-action@v3.1.1
+      - uses: j178/prek-action@v3.1.2
       - uses: autofix-ci/action@c5b2d67aa2274e7b5a18224e8171550871fc7e4a
         if: success() || failure()
   changed-files:
     name: Check for dependency-relevant changes
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     permissions:
       pull-requests: read
     outputs:

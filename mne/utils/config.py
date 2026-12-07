@@ -286,6 +286,8 @@ def _open_lock(path, *args, **kwargs):
                 f"if you know the corresponding file is usable:\n{lock_path}"
             )
             lock_context = contextlib.nullcontext()
+        except PermissionError:
+            lock_context = contextlib.nullcontext()
 
     with lock_context, open(path, *args, **kwargs) as fid:
         yield fid
@@ -293,7 +295,7 @@ def _open_lock(path, *args, **kwargs):
 
 def _load_config(config_path, raise_error=False):
     """Safely load a config file."""
-    with _open_lock(config_path, "r+") as fid:
+    with _open_lock(config_path, "r") as fid:
         try:
             config = json.load(fid)
         except ValueError:
