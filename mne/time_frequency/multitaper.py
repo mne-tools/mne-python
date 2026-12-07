@@ -10,6 +10,7 @@ from ..parallel import parallel_func
 from ..utils import (
     _check_option,
     _ensure_int,
+    _freq_mask,
     _verbose_control,
     logger,
     verbose_static,
@@ -499,9 +500,7 @@ def psd_array_multitaper(
 
     # decide which frequencies to keep
     freqs = rfftfreq(n_seg_samples, 1.0 / sfreq)
-    freq_mask = (freqs >= fmin) & (freqs <= fmax)
-    if not freq_mask.any():
-        raise ValueError(f"No frequencies found between fmin={fmin} and fmax={fmax}")
+    freq_mask = _freq_mask(freqs, sfreq, fmin, fmax)
     freqs = freqs[freq_mask]
     n_freqs = len(freqs)
 
