@@ -38,6 +38,8 @@ def test_compute_psd_errors(raw):
         raw.compute_psd(foo=None)
     with pytest.raises(TypeError, match="keyword arguments foo, bar for"):
         raw.compute_psd(foo=None, bar=None)
+    with pytest.raises(ValueError, match="`return_generator=True` is not supported"):
+        raw.compute_psd(return_generator=True)
     raw.set_annotations(Annotations(onset=0.01, duration=0.01, description="bad_foo"))
     with pytest.raises(NotImplementedError, match='Cannot use method="multitaper"'):
         raw.compute_psd(method="multitaper", reject_by_annotation=True)

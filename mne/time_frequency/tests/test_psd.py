@@ -2,6 +2,8 @@
 # License: BSD-3-Clause
 # Copyright the MNE-Python contributors.
 
+from types import GeneratorType
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_almost_equal, assert_array_equal
@@ -201,6 +203,20 @@ def test_complex_multitaper(normalization, n_per_seg):
         data[:4, :500], sfreq, output="power", normalization=normalization, **kwargs
     )
     assert_array_equal(freq_complex, freq)
+    gen, freq_gen, weights_gen = psd_array_multitaper(
+        data[:4, :500].reshape(2, 2, 500),
+        sfreq,
+        output="complex",
+        normalization=normalization,
+        return_generator=True,
+        **kwargs,
+    )
+    assert isinstance(gen, GeneratorType)
+    assert_array_equal(freq_gen, freq)
+    assert_array_equal(weights_gen, weights)
+    assert_array_equal(
+        np.stack(list(gen)), psd_complex.reshape((2, 2) + psd_complex.shape[1:])
+    )
     if n_per_seg is None:
         assert psd_complex.ndim == 3  # channels x tapers x freqs
         psd_from_complex = _psd_from_mt(psd_complex, weights)
@@ -282,6 +298,17 @@ def test_psd_array_welch_average_kwarg(func, crop):
     n_segs = np.ceil(n_times / n_per_seg).astype(int)
     assert n_segs % 2 == (1 if crop else 0)
     assert psds_unagg.shape == (n_chan, n_freq, n_segs)
+    # generator yields the same spectra, one per item of the first dimension
+    for average, want in zip(
+        ("mean", "median", None), (psds_mean, psds_median, psds_unagg)
+    ):
+        gen, freqs = func(data, sfreq, average=average, return_generator=True, **kwargs)
+        assert isinstance(gen, GeneratorType)
+        assert_array_equal(freqs, freqs_mean)
+        assert_array_equal(np.stack(list(gen)), want)
+    with pytest.warns(RuntimeWarning, match="no effect for 1-D"):
+        psd, _ = func(data[0], sfreq, return_generator=True, **kwargs)
+    assert_array_equal(psd, psds_mean[0])
 
 
 @pytest.mark.parametrize("n", (2, 3, 5, 8, 12, 13, 14, 15))
@@ -363,3 +390,9 @@ def test_psd_misaligned_nan_across_channels():
 
     # Good channel retains finite values
     assert np.isfinite(psds[1]).any()
+    # generator gives identical results (NaN alignment is checked across all items)
+    with pytest.warns(RuntimeWarning, match="Non-finite values"):
+        gen, _ = psd_array_welch(
+            x, float(n_fft), n_fft=n_fft, n_overlap=n_overlap, return_generator=True
+        )
+    assert_array_equal(np.stack(list(gen)), psds)
