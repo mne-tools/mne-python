@@ -1,1 +1,0 @@
-Warn in the cluster test docstrings that ``adjacency=None`` is rarely appropriate for sensor or source space data, by `Pragnya Khandelwal`_.

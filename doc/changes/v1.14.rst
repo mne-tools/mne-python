@@ -1,0 +1,263 @@
+.. _changes_1_14_0:
+
+Version 1.14.0 (2026-12-07)
+===========================
+
+Dependencies
+------------
+
+- Updated minimum for:
+
+  - Optional dependency ``nibabel >= 5.3``
+
+  Changes made automatically by mne[bot]. (`#14405 <https://github.com/mne-tools/mne-python/pull/14405>`__)
+- Updated minimum for optional dependency ``h5io >= 0.2.6``, which fixes arbitrary code execution when reading crafted HDF5 files with functions such as :func:`mne.read_bem_solution` and :func:`mne.time_frequency.read_tfrs` (`CVE-2026-120499 <https://github.com/h5io/h5io/security/advisories/GHSA-vwvw-f6v4-w737>`__), by `Eric Larson`_. (`#14499 <https://github.com/mne-tools/mne-python/pull/14499>`__)
+- Updated minimum for:
+
+  - Optional dependency ``nilearn >= 0.11``
+
+  Changes made automatically by mne[bot]. (`#14650 <https://github.com/mne-tools/mne-python/pull/14650>`__)
+
+
+Bugfixes
+--------
+
+- Fix bug where plotting covariance matrices created by :func:`mne.make_ad_hoc_cov` would raise an IndexError, by :newcontrib:`Arnav Kumar` and `Stefan Appelhoff`_. (`#13582 <https://github.com/mne-tools/mne-python/pull/13582>`__)
+- Fix :meth:`mne.Epochs.export` producing invalid EEGLAB event latencies and dummy events after epochs were dropped, by :newcontrib:`Daria Agafonova`. (`#14067 <https://github.com/mne-tools/mne-python/pull/14067>`__)
+- Fix bug where :class:`mne.io.RawArray` kept a reference to the original data array after operations like resampling or cropping, which wasted memory, by :newcontrib:`Aditya Pandey`. (`#14360 <https://github.com/mne-tools/mne-python/pull/14360>`__)
+- Fixed bug where :func:`mne.preprocessing.infomax` with ``extended=True`` and ``return_n_iter=True`` always returned ``max_iter``. It now reports the number of iterations it actually performed, and :class:`mne.preprocessing.ICA` stores this in the ``n_iter_`` attribute, by :newcontrib:`Aslan Satary Dizaji`. (`#14366 <https://github.com/mne-tools/mne-python/pull/14366>`__)
+- Fix merging of overlapping left- and right-eye events in :func:`mne.io.read_raw_eyelink` with ``find_overlaps=True`` when the events were not already sorted by time, by :newcontrib:`Judith Schepers` and `Scott Huberty`_. (`#14383 <https://github.com/mne-tools/mne-python/pull/14383>`__)
+- Fix bug where :meth:`mne.coreg.Coregistration.set_info` did not clear the omitted head shape points from a previous digitization, by :newcontrib:`Badri Vishal Pandey`. (`#14458 <https://github.com/mne-tools/mne-python/pull/14458>`__)
+- Fix bug where :func:`mne.preprocessing.compute_average_dev_head_t` averaged head rotation with squared time weights instead of linear ones, by :newcontrib:`Ziqi Chen`. (`#14496 <https://github.com/mne-tools/mne-python/pull/14496>`__)
+- Fix bug in :func:`mne.time_frequency.psd_array_multitaper` where ``normalization="full"`` incorrectly scaled results by ``1/sfreq`` when ``output="complex"``, by :newcontrib:`Mark Kuang`. (`#14497 <https://github.com/mne-tools/mne-python/pull/14497>`__)
+- Prevent ``average="mean"`` and ``average="median"`` being used with ``output="complex"`` in :func:`mne.time_frequency.psd_array_welch`, which incorrectly mixes phases across segments, by :newcontrib:`Mark Kuang`. (`#14498 <https://github.com/mne-tools/mne-python/pull/14498>`__)
+- Fix integer overflow and prevent negative F-statistics with integer inputs in :func:`mne.stats.f_oneway`, by :newcontrib:`Ishita Singh`. (`#14530 <https://github.com/mne-tools/mne-python/pull/14530>`__)
+- Fix bug where :func:`~mne.io.read_raw_fif` and :func:`~mne.read_epochs` failed to load BIDS datasets split across multiple files when passed a :class:`~mne_bids.BIDSPath` with ``split=None``, by :newcontrib:`Aditya Kumar Singh` and `Eric Larson`_. (`#14537 <https://github.com/mne-tools/mne-python/pull/14537>`__)
+- Fix bug in :func:`mne.stats.linear_regression_raw` where ``flat`` was silently ignored unless ``reject`` was also passed, by :newcontrib:`Eva B`. (`#14551 <https://github.com/mne-tools/mne-python/pull/14551>`__)
+- Return negative infinite t-statistics for negative perfect fits in :func:`mne.stats.linear_regression`, by :newcontrib:`Eva B`. (`#14553 <https://github.com/mne-tools/mne-python/pull/14553>`__)
+- Keep clean channels when :func:`mne.preprocessing.annotate_amplitude` uses ``bad_percent=0``, by :newcontrib:`Eva B`. (`#14555 <https://github.com/mne-tools/mne-python/pull/14555>`__)
+- Fix bug in :meth:`mne.io.Raw.plot` where ``scalings="auto"`` with ``remove_dc=True`` subtracted the across-segment average instead of each segment's mean, so periodic signals (e.g., sinusoids or regular analog triggers) got a near-zero scaling and were drawn as vertical lines, by :newcontrib:`Nikhil Sinha`. (`#14569 <https://github.com/mne-tools/mne-python/pull/14569>`__)
+- Fix bug where FFT-based resampling in :func:`mne.filter.resample` and :meth:`mne.io.Raw.resample` turned entire channels into ``NaN`` when any sample was ``NaN``, by `Clemens Brunner`_ and :newcontrib:`Aditya Kumar Singh`. (`#14580 <https://github.com/mne-tools/mne-python/pull/14580>`__)
+- Fix :func:`mne.read_forward_solution` and :func:`mne.minimum_norm.read_inverse_operator` incorrectly overwriting subcortical surface source space IDs, by :newcontrib:`Aditya Kumar Singh`. (`#14586 <https://github.com/mne-tools/mne-python/pull/14586>`__)
+- Limit NaN propagation during overlap-add FIR filtering in :func:`mne.filter.filter_data` and :meth:`mne.io.Raw.filter` to the filter support window, by :newcontrib:`Vivin Anitha Thambidurai`. (`#14614 <https://github.com/mne-tools/mne-python/pull/14614>`__)
+- Fix :func:`mne.filter.create_filter` and :meth:`mne.io.Raw.filter` raising a ``ValueError`` for high-pass and band-stop filters with ``phase="minimum"`` and ``fir_design="firwin2"`` when the filter length is even, by :newcontrib:`Sohail Shaikh`. (`#14627 <https://github.com/mne-tools/mne-python/pull/14627>`__)
+- Fix :func:`mne.get_config` failing with a ``PermissionError`` when the configuration file or its parent directory is read-only, by :newcontrib:`Aniket Underiya`. (`#14638 <https://github.com/mne-tools/mne-python/pull/14638>`__)
+- Fix :func:`mne.time_frequency.psd_array_welch` (and Welch-method ``compute_psd``) so that good data spans shorter than ``n_per_seg`` no longer raise ``noverlap must be less than nperseg``; such spans are now analyzed with a window shrunk to the span length (with a warning that their spectral resolution is reduced) instead of being lost, by `Cedric Conday`_. (`#14003 <https://github.com/mne-tools/mne-python/pull/14003>`__)
+- Make docstrings resolve properly in IDEs by fully writing them out in the Python code, by `Eric Larson`_. (`#14195 <https://github.com/mne-tools/mne-python/pull/14195>`__)
+- Exclude pre-existing bad channels that are not bridged from :func:`~mne.preprocessing.interpolate_bridged_electrodes` interpolation, by `Deepesh Sonar`_. (`#14287 <https://github.com/mne-tools/mne-python/pull/14287>`__)
+- Fix bug where :func:`mne.beamformer.make_lcmv` would create complex rather than real filters when using NumPy 2.5, by `Eric Larson`_. (`#14300 <https://github.com/mne-tools/mne-python/pull/14300>`__)
+- Fix bug where right-clicking a second component in :meth:`mne.preprocessing.ICA.plot_sources` raised an ``IndexError``, by `Johannes Herforth`_. (`#14303 <https://github.com/mne-tools/mne-python/pull/14303>`__)
+- Fix several problems with flat surfaces in :class:`mne.viz.Brain`: 1. They could rotate incorrectly with the arrow keys or :meth:`mne.viz.Brain.show_view`, 2. lose their 2D interaction mode when ``interaction`` was enabled, 3. orientation/silhouette options either did nothing or caused errors 4. triangle adjacency was calculated incorrectly, by `Payam Sadeghi-Shabestari`_. (`#14308 <https://github.com/mne-tools/mne-python/pull/14308>`__)
+- Fix bug where :func:`mne.filter.notch_filter` and :meth:`mne.io.Raw.notch_filter` with ``method="spectrum_fit"`` failed to detect and remove line noise whose frequency fell between FFT bins, and subtracted a beating artifact from neighboring bins, by `Eric Larson`_. (`#14310 <https://github.com/mne-tools/mne-python/pull/14310>`__)
+- Fix bug where :func:`mne.preprocessing.oversampled_temporal_projection` and :func:`mne.preprocessing.maxwell_filter` with ``st_overlap=True`` could fail the constant overlap-add (COLA) check when the window had an odd number of samples, and adjust non-COLA windows to the closest COLA window when SciPy 1.16+ is installed, by `Eric Larson`_. (`#14312 <https://github.com/mne-tools/mne-python/pull/14312>`__)
+- Fix bug with :func:`mne.preprocessing.interpolate_bridged_electrodes` where ``inst.info["bads"]`` was cleared and not restored when too many electrodes were bridged together and a :class:`RuntimeError` was raised, by `Carina Forster`_. (`#14320 <https://github.com/mne-tools/mne-python/pull/14320>`__)
+- Fixed a bug where :meth:`mne.Epochs.interpolate_bads` raised ``IndexError`` for fNIRS data, because the nearest-neighbour donor assignment assumed 2-D (channels, times) data, by `Kalle Mäkelä`_. (`#14323 <https://github.com/mne-tools/mne-python/pull/14323>`__)
+- Fix mixed-up feature and output axes in multi-output :class:`mne.decoding.ReceptiveField` inverse patterns, by `Daria Agafonova`_. (`#14327 <https://github.com/mne-tools/mne-python/pull/14327>`__)
+- Fix bug where :func:`mne.io.read_raw_snirf` divided landmark positions by the length unit scale instead of multiplying, placing fiducials far from the head for files not in meters, by `Kalle Mäkelä`_. (`#14354 <https://github.com/mne-tools/mne-python/pull/14354>`__)
+- Fix bug where Artemis123 axial gradiometers were treated as magnetometers when building SSS external bases, which made the head position estimated by :func:`mne.io.read_raw_artemis123` (``add_head_trans=True``) noisier, by `Eric Larson`_. (`#14358 <https://github.com/mne-tools/mne-python/pull/14358>`__)
+- Fix bug where hovering over a figure containing several butterfly plots, e.g. from repeated calls to :meth:`mne.Evoked.plot` or :meth:`mne.time_frequency.Spectrum.plot` with ``axes``, redrew the entire figure once per plot on every mouse movement, by `Eric Larson`_. (`#14368 <https://github.com/mne-tools/mne-python/pull/14368>`__)
+- Fix :func:`mne.read_evokeds` failing on files that store channel information in the evoked block (as written by MNE-C), by `Christoph Dinh`_. (`#14372 <https://github.com/mne-tools/mne-python/pull/14372>`__)
+- Fix bug where ``proj="reconstruct"`` in :meth:`mne.Evoked.plot`, :meth:`mne.Evoked.plot_topomap`, and :meth:`mne.Evoked.plot_joint` ignored the ``sphere`` origin, by `Eric Larson`_. (`#14378 <https://github.com/mne-tools/mne-python/pull/14378>`__)
+- Fix bug in covariance algebra where SSP projections were checked against the first covariance instead of the second covariance, by `Ishaan Maheshwari`_. (`#14387 <https://github.com/mne-tools/mne-python/pull/14387>`__)
+- Fix bug where :func:`mne.scale_mri` wrote an invalid ``n_params`` value to the ``MRI scaling parameters.cfg`` file when ``scale`` was a scalar, by `Christian Brodbeck`_. (`#14389 <https://github.com/mne-tools/mne-python/pull/14389>`__)
+- Include pupil channels in baseline correction in :class:`~mne.Epochs`, by `Aditya Pandey`_. (`#14390 <https://github.com/mne-tools/mne-python/pull/14390>`__)
+- Fix :meth:`mne.Label.split` dropping vertex 0 with ``parts="contiguous"`` and failing on labels without a name, by `Christoph Dinh`_. (`#14395 <https://github.com/mne-tools/mne-python/pull/14395>`__)
+- Fix bug where :func:`mne.io.read_raw_eeglab` and :func:`mne.read_epochs_eeglab` raised a false warning when setting montage with EOG channels, by `Stefan Appelhoff`_. (`#14396 <https://github.com/mne-tools/mne-python/pull/14396>`__)
+- :func:`mne.read_epochs` and :meth:`mne.Epochs.save` no longer warn about BIDS names such as ``sub-01_task-rest_meg.fif``, by `Hamza Abdelhedi`_. (`#14398 <https://github.com/mne-tools/mne-python/pull/14398>`__)
+- Fix bugs with :func:`mne.gui.coregistration` where typing in the scaled subject name field entered the text in reverse, and saving a scaled subject could crash the GUI, by `Eric Larson`_. (`#14412 <https://github.com/mne-tools/mne-python/pull/14412>`__)
+- Fix :class:`~mne.preprocessing.eyetracking.Calibration` to accept array-like inputs, by `Ishaan Maheshwari`_. (`#14413 <https://github.com/mne-tools/mne-python/pull/14413>`__)
+- Fix :meth:`mne.io.Raw.interpolate_bads` for fNIRS data copying an arbitrary channel into bad channels when channel positions are missing, by `Kalle Mäkelä`_. (`#14416 <https://github.com/mne-tools/mne-python/pull/14416>`__)
+- Fix bug with :func:`mne.preprocessing.annotate_muscle_zscore` where channels in ``raw.info["bads"]`` were included in the computation of the muscle artifact scores, by `Hamza Abdelhedi`_. (`#14418 <https://github.com/mne-tools/mne-python/pull/14418>`__)
+- Fix MNE-Python readers for Neuralynx recordings with gaps, following changes in  `Neo 0.14.6 <https://github.com/NeuralEnsemble/python-neo/blob/0.14.6/doc/source/releases/0.14.6.rst>`_ by `Scott Huberty`_ (`#14423 <https://github.com/mne-tools/mne-python/pull/14423>`__)
+- Handle non-UTF-8 output gracefully in ``mne.utils.run_subprocess``, by `Ishaan Maheshwari`_. (`#14425 <https://github.com/mne-tools/mne-python/pull/14425>`__)
+- Fix ``split_naming="bids"`` since  :meth:`mne.io.Raw.save` and :meth:`mne.Epochs.save` put ``split`` after ``desc``, but ``split`` should come before ``desc``,  by `Hamza Abdelhedi`_. (`#14434 <https://github.com/mne-tools/mne-python/pull/14434>`__)
+- Allow passing timezone-aware non-UTC :class:`datetime.datetime` objects to :meth:`mne.Info.set_meas_date` and automatically set ``info["utc_offset"]``, by `Tziona NessAiver`_ and `Ishaan Maheshwari`_. (`#14436 <https://github.com/mne-tools/mne-python/pull/14436>`__)
+- Fix :meth:`mne.io.Raw.crop` with ``reset_first_samp=True`` misaligning annotations with the data, reading wrong data from files not preloaded, and setting a wrong :term:`first_samp` on concatenated raws, by `Mathieu Scheltienne`_. (`#14439 <https://github.com/mne-tools/mne-python/pull/14439>`__)
+- Fix bug where :class:`mne.Epochs` and :class:`mne.EpochsArray` accepted an ``event_id`` mapping several names to the same event code and only raised an error on data loading or indexing, they now raise at construction, by `Stefan Appelhoff`_. (`#14445 <https://github.com/mne-tools/mne-python/pull/14445>`__)
+- Fix :meth:`mne.preprocessing.ICA.get_sources` assigning the wrong channel names and types to ``add_channels`` that are not in the order of the instance's channels, by `Stefan Appelhoff`_. (`#14452 <https://github.com/mne-tools/mne-python/pull/14452>`__)
+- Fix bug in :func:`mne.preprocessing.regress_artifact` where passing ``betas`` caused the ``picks_artifact`` value to be passed as ``exclude`` and the default ``picks_artifact="eog"`` to be used instead, by `Johannes Herforth`_. (`#14457 <https://github.com/mne-tools/mne-python/pull/14457>`__)
+- Fixed several issues with readers and interpolations, by `Eric Larson`_:
+
+  - :func:`mne.io.read_raw_eximia` now returns EEG and EOG data in V instead of µV (values are now 1e-6 times what they were before)
+  - :meth:`mne.io.Raw.interpolate_bads` with fNIRS channels no longer clear all of ``info["bads"]`` even with ``reset_bads=False``
+  - ``reset_bads=True`` now removes only the channels that were actually interpolated from ``info["bads"]`` instead of all non-excluded bads
+  - :meth:`mne.io.Raw.set_montage` stores EEG digitization points in channel order (with the reference first as ident 0) instead of montage order (`#14461 <https://github.com/mne-tools/mne-python/pull/14461>`__)
+- Use the smooth head surface packaged with MNE-Python as ``fsaverage-head.fif`` in :func:`mne.datasets.fetch_fsaverage` (and fix it for a ``subjects_dir`` given as a :class:`str` that does not exist yet), and prefer ``<subject>-head.fif`` over ``outer_skin.surf`` as the head surface in :func:`mne.viz.plot_alignment` and the coregistration GUI, by `Christian Brodbeck`_. (`#14462 <https://github.com/mne-tools/mne-python/pull/14462>`__)
+- Fix bugs in exact and one-tailed 1-sample permutation tests: ``n_permutations="all"`` in :func:`mne.stats.permutation_cluster_1samp_test`, :func:`mne.stats.spatio_temporal_cluster_1samp_test`, and :func:`mne.stats.permutation_t_test` omitted one sign flip, one-tailed 1-sample cluster tests could use the identity twice instead of the global sign flip, and one-tailed :func:`mne.stats.permutation_t_test` returned two-tailed p-values. One-tailed :func:`mne.stats.permutation_t_test` p-values are now typically about half as large, and other affected p-values can shift by one permutation, by `Eric Larson`_ and `Cora Kim`_. (`#14482 <https://github.com/mne-tools/mne-python/pull/14482>`__)
+- Fix bug where plotting functions (such as :meth:`mne.Evoked.plot`) raised a TypeError when plotting into a :class:`matplotlib.figure.SubFigure`, by `Ishaan Maheshwari`_. (`#14485 <https://github.com/mne-tools/mne-python/pull/14485>`__)
+- Avoid duplicate extension when saving source estimates with hemisphere tags, and support ``ftype='auto'`` to infer format in :meth:`mne.SourceEstimate.save` and :meth:`mne.VolSourceEstimate.save`, by `Shresth Keshari`_ and `Ishaan Maheshwari`_. (`#14491 <https://github.com/mne-tools/mne-python/pull/14491>`__)
+- Fix :func:`mne.transforms.rot_to_quat` returning wrong quaternions for some rotations near 180°, which made some MEG sensors appear rotated incorrectly in 3D plots, by `Eric Larson`_. (`#14492 <https://github.com/mne-tools/mne-python/pull/14492>`__)
+- Reduce memory consumption and improve execution speed in :func:`mne.stats.permutation_t_test` by chunking permutation evaluations, by `Ishaan Maheshwari`_. (`#14494 <https://github.com/mne-tools/mne-python/pull/14494>`__)
+- Fix bug where :meth:`mne.io.Raw.crop` retained annotations starting after the last data sample, by `Ishaan Maheshwari`_. (`#14500 <https://github.com/mne-tools/mne-python/pull/14500>`__)
+- Fix bug where saving annotations with ``orig_time=None`` to CSV files corrupted ``orig_time`` and shifted ``onset`` when loaded with :func:`mne.read_annotations`, by `Ishaan Maheshwari`_. (`#14503 <https://github.com/mne-tools/mne-python/pull/14503>`__)
+- Fix bug where :meth:`mne.io.Raw.plot` with ``show_first_samp=True`` drew event markers at the wrong times in the Matplotlib browser, by `Don Yin`_. (`#14505 <https://github.com/mne-tools/mne-python/pull/14505>`__)
+- Fix reading BrainVision files whose ``[Comment]`` section contains a ``Channels`` table without filter columns, by `Clemens Brunner`_. (`#14512 <https://github.com/mne-tools/mne-python/pull/14512>`__)
+- Fix :func:`mne.io.read_raw_brainvision` classifying channels as misc when their unit is written with a Greek mu (``μV``), by `Clemens Brunner`_. (`#14513 <https://github.com/mne-tools/mne-python/pull/14513>`__)
+- Fix :func:`mne.io.read_raw_ctf` failing with "Illegal date" on CTF headers that store the date as ``dd-mm-YYYY`` (for example OpenNeuro ds000247), by `Bruno Aristimunha`_. (`#14527 <https://github.com/mne-tools/mne-python/pull/14527>`__)
+- Fix bug where :func:`mne.read_evoked_fieldtrip` ignored the starting time (tmin) of the FieldTrip data and caused :class:`mne.Evoked` to fail when ``comment=None``, by `Ishaan Maheshwari`_. (`#14528 <https://github.com/mne-tools/mne-python/pull/14528>`__)
+- Allow :func:`mne.io.read_raw_snirf` to read data labeled ``A.U.`` without changing its scale, by `Daria Agafonova`_. (`#14532 <https://github.com/mne-tools/mne-python/pull/14532>`__)
+- Fix bug where :meth:`mne.io.Raw.get_montage` could return the position of the wrong fNIRS optode when the montage has 10 or more sources or detectors (e.g., ``D1`` and ``D13``), by `Kalle Mäkelä`_. (`#14560 <https://github.com/mne-tools/mne-python/pull/14560>`__)
+- Fix bug with ``method="eLORETA"`` in :func:`mne.minimum_norm.apply_inverse` and related functions where loose-orientation inverses (e.g., ``loose=0.2``) did not vary smoothly and consistently between fixed and free orientation, by `Eric Larson`_. (`#14568 <https://github.com/mne-tools/mne-python/pull/14568>`__)
+- Fix bug where :meth:`mne.viz.Brain.add_volume_labels` raised an ``AttributeError`` instead of warning for labels not present in the anatomical segmentation, by `Payam Sadeghi-Shabestari`_. (`#14572 <https://github.com/mne-tools/mne-python/pull/14572>`__)
+- Fix bug where :func:`mne.io.read_raw_nihon` silently read high-density EEG-1200A files (extended block layout) as a single channel with the wrong duration, and where reads crossing a block boundary of a multi-block file failed, by `Nikhil Sinha`_. (`#14592 <https://github.com/mne-tools/mne-python/pull/14592>`__)
+- Add validation to :class:`~mne.time_frequency.SpectrumArray` and :class:`~mne.time_frequency.EpochsSpectrumArray` to ensure frequencies are non-negative and do not exceed the Nyquist frequency, by `Ishaan Maheshwari`_. (`#14598 <https://github.com/mne-tools/mne-python/pull/14598>`__)
+- Fix :func:`mne.stats.combine_adjacency` modifying a sparse input adjacency matrix in place, by `Eric Larson`_. (`#14601 <https://github.com/mne-tools/mne-python/pull/14601>`__)
+- Add validation to :class:`~mne.time_frequency.AverageTFRArray`, :class:`~mne.time_frequency.EpochsTFRArray`, and :class:`~mne.time_frequency.RawTFRArray` to ensure frequencies are non-negative and do not exceed the Nyquist frequency, by `Ishaan Maheshwari`_. (`#14606 <https://github.com/mne-tools/mne-python/pull/14606>`__)
+- Fix bug where :class:`~mne.time_frequency.AverageTFR`, :class:`~mne.time_frequency.EpochsTFR`, and :class:`~mne.time_frequency.RawTFR` objects with decimated data could not be instantiated due to the Nyquist frequency being incorrectly calculated, by `Thomas Binns`_. (`#14618 <https://github.com/mne-tools/mne-python/pull/14618>`__)
+- Fix :func:`mne.io.anonymize_info` not anonymizing ``hpi_meas`` IDs and ``proc_history`` parent IDs, and fix machine IDs (``machid``) in newly written FIFF files encoding ASCII ``0x30333033`` instead of the machine ID, by `Ishaan Maheshwari`_. (`#14640 <https://github.com/mne-tools/mne-python/pull/14640>`__)
+
+
+API changes by deprecation
+--------------------------
+
+- :func:`mne.datasets.lite_data.data_path` is deprecated and will be removed in MNE 1.15; the documentation build now serves the browser notebooks from the regular datasets, by `Eric Larson`_. (`#14157 <https://github.com/mne-tools/mne-python/pull/14157>`__)
+- The ``method_params["force_equal"]`` option for ``method="eLORETA"`` in :func:`mne.minimum_norm.apply_inverse` and related functions is deprecated and has no effect, as it is no longer needed for loose-orientation inverses, by `Eric Larson`_. (`#14568 <https://github.com/mne-tools/mne-python/pull/14568>`__)
+- Prepare for ``notch_widths=None`` in :func:`mne.filter.notch_filter` to change from ``freqs / 200`` to ``freqs / 100`` in MNE 1.15, by `Thomas Binns`_. (`#14577 <https://github.com/mne-tools/mne-python/pull/14577>`__)
+
+
+New features
+------------
+
+- Add new API for cluster permutation statistics of sensor data: :func:`mne.stats.cluster_test`, see the tutorial :ref:`tut-new-cluster-test-api`, by `Carina Forster`_, `Sophie Herbst`_, :newcontrib:`Maximilien Chaumon`, and `Scott Huberty`_. (`#12663 <https://github.com/mne-tools/mne-python/pull/12663>`__)
+- Speed up :func:`mne.baseline.rescale` when channel ``picks`` are specified by computing baseline statistics only on the selected channels, by :newcontrib:`Ishaan Maheshwari`. (`#14377 <https://github.com/mne-tools/mne-python/pull/14377>`__)
+- Show rejection and flat thresholds in :meth:`mne.Report.add_epochs`, by :newcontrib:`Sruthi Sureshkumar`. (`#14448 <https://github.com/mne-tools/mne-python/pull/14448>`__)
+- Add :meth:`mne.channels.DigMontage.project_onto_scalp` to get the scalp-projected EEG positions used in forward modeling, by :newcontrib:`Nikhil Sinha`. (`#14570 <https://github.com/mne-tools/mne-python/pull/14570>`__)
+- Add :meth:`mne.bem.ConductorModel.save` and :meth:`mne.minimum_norm.InverseOperator.save` to save a BEM solution or an inverse operator like other MNE objects, by :newcontrib:`Krish Rathore`. (`#14612 <https://github.com/mne-tools/mne-python/pull/14612>`__)
+- Add :meth:`mne.Epochs.mark_bad_channels_per_epoch` and :attr:`mne.Epochs.nave_per_channel` for channel-specific epoch rejection (e.g., for ECoG), with :meth:`mne.Epochs.average` now warning when picked channels contain ``NaN``, by `Carina Forster`_. (`#12219 <https://github.com/mne-tools/mne-python/pull/12219>`__)
+- Add ``on_drop_all`` parameter to :meth:`mne.Epochs.drop` to control behavior when all epochs are dropped, by `Shruti Bhale`_ and `Stefan Appelhoff`_. (`#13556 <https://github.com/mne-tools/mne-python/pull/13556>`__)
+- Add :func:`mne.setup_subcortical_source_space` to build a :class:`~mne.SourceSpaces` from a triangulated surface mesh of a subcortical or cerebellar structure, either from a ``label`` or externally-produced mesh ``surface``, by `Payam Sadeghi-Shabestari`_. (`#14130 <https://github.com/mne-tools/mne-python/pull/14130>`__)
+- Add an "Open in JupyterLite" badge to the tutorials and examples that can run in the browser, by `Natneal B`_. (`#14157 <https://github.com/mne-tools/mne-python/pull/14157>`__)
+- The :class:`mne.viz.Brain` trace list now shows picked labels with a short name, their number of source vertices, and the extraction mode, and the traces plot now rescales its y-axis whenever a new trace is picked, by `Payam Sadeghi-Shabestari`_. (`#14270 <https://github.com/mne-tools/mne-python/pull/14270>`__)
+- :class:`mne.viz.Brain` now offers ``'flat'`` surf option for subjects that have the required patch files, by `Payam Sadeghi-Shabestari`_. (`#14308 <https://github.com/mne-tools/mne-python/pull/14308>`__)
+- Add :meth:`~mne.io.Raw.set_head_sphere` method to :class:`~mne.io.Raw`,
+  :class:`~mne.Epochs` and :class:`~mne.Evoked` to store the head sphere in the
+  ``.info`` dictionary instead of having to specify the ``sphere`` parameter for
+  every figure that draws some form of topomap, by `Marijn van Vliet`_ (`#14313 <https://github.com/mne-tools/mne-python/pull/14313>`__)
+- Add parameter ``source_cov`` for :func:`mne.minimum_norm.make_inverse_operator`, allowing use of a custom (diagonal) source covariance matrix for the inverse solution, by `Teemu Taivainen`_. (`#14315 <https://github.com/mne-tools/mne-python/pull/14315>`__)
+- IDEs that display docstrings through static analysis (e.g., VS Code) now show complete docstrings for MNE-Python functions, methods, and classes, by `Eric Larson`_. (`#14316 <https://github.com/mne-tools/mne-python/pull/14316>`__)
+- Add Array API support to :class:`mne.decoding.ReceptiveField` with compatible scikit-learn estimators, preserving the input backend for predictions, scores, and patterns, by `Daria Agafonova`_. (`#14327 <https://github.com/mne-tools/mne-python/pull/14327>`__)
+- The ``jupyterlite_notebook`` 3D backend was renamed ``notebook_js`` and now supports most 3D visualizations, by `Eric Larson`_. (`#14333 <https://github.com/mne-tools/mne-python/pull/14333>`__)
+- Exporting 2 GB or more of data to EEGLAB with :func:`mne.export.export_raw` or :func:`mne.export.export_epochs` now uses the MATLAB v7.3 (HDF5) format (requires eeglabio >= 0.1.4 and h5py), by `Eric Larson`_. (`#14338 <https://github.com/mne-tools/mne-python/pull/14338>`__)
+- Add a ``theme`` parameter to :func:`mne.gui.coregistration`, and use a dark default 3D background with readable dock titles, legend, and orientation axes, by `Payam Sadeghi-Shabestari`_. (`#14353 <https://github.com/mne-tools/mne-python/pull/14353>`__)
+- Speed up :func:`mne.preprocessing.maxwell_filter` with head movement compensation by avoiding repeated computations when computing the SSS basis, by `Eric Larson`_. (`#14358 <https://github.com/mne-tools/mne-python/pull/14358>`__)
+- Add timing metadata to GIFTI files written by
+  :meth:`mne.SourceEstimate.save_as_surface`, allowing readers to recover the
+  original time axis, by `Peter Molfese`_. (`#14361 <https://github.com/mne-tools/mne-python/pull/14361>`__)
+- Add ``selectable`` parameter to :meth:`mne.time_frequency.Spectrum.plot` and :meth:`mne.time_frequency.EpochsSpectrum.plot` to disable interactive features, by `Eric Larson`_. (`#14368 <https://github.com/mne-tools/mne-python/pull/14368>`__)
+- :class:`mne.preprocessing.ICA` gained a ``converged_`` attribute recording whether the decomposition converged or stopped at ``max_iter``, for all four backends. It is written to and read from ``-ica.fif`` files, so a truncated decomposition can be identified after the fact rather than only from a warning at fit time. :func:`mne.preprocessing.infomax` gained a matching ``return_converged`` parameter, by `Aslan Satary Dizaji`_. (`#14370 <https://github.com/mne-tools/mne-python/pull/14370>`__)
+- Add :meth:`mne.channels.DigMontage.drop_channels` to drop channels from a montage, by `Stefan Appelhoff`_. (`#14397 <https://github.com/mne-tools/mne-python/pull/14397>`__)
+- Add a toolbar (screenshot, show/hide controls, help) with keyboard shortcuts to :func:`mne.gui.coregistration`, and show ICP fitting progress with a button (or :kbd:`Esc`) to stop the fit early, by `Payam Sadeghi-Shabestari`_. (`#14412 <https://github.com/mne-tools/mne-python/pull/14412>`__)
+- Add component pagination and temporal sampling sliders for ICA source timecourses in :meth:`mne.Report.add_ica`, by `Stefan Appelhoff`_. (`#14422 <https://github.com/mne-tools/mne-python/pull/14422>`__)
+- Add support for higher-resolution image exports via a ``scale`` parameter in :meth:`mne.viz.Brain.screenshot` and :meth:`mne.viz.Brain.save_image`, by `Ishaan Maheshwari`_. (`#14447 <https://github.com/mne-tools/mne-python/pull/14447>`__)
+- :meth:`mne.MixedSourceEstimate.plot` now shows source spaces created by :func:`mne.setup_subcortical_source_space` as surface meshes alongside the cortex, with a new ``trans`` parameter for source spaces in head coordinates, by `Payam Sadeghi-Shabestari`_. (`#14450 <https://github.com/mne-tools/mne-python/pull/14450>`__)
+- Add :func:`mne.channels.compute_interpolation_data` and support for passing precomputed interpolation data in :meth:`~mne.io.Raw.interpolate_bads`, :meth:`~mne.Epochs.interpolate_bads`, and :meth:`~mne.Evoked.interpolate_bads`, by `Ishaan Maheshwari`_. (`#14455 <https://github.com/mne-tools/mne-python/pull/14455>`__)
+- Store parent-surface vertex numbers in the GIFTI files written by :meth:`mne.SourceEstimate.save_as_surface`, which now raises an error instead of writing misaligned data when the source estimate and source space vertices differ, by `Peter Molfese`_. (`#14510 <https://github.com/mne-tools/mne-python/pull/14510>`__)
+- Add support for binary file-like objects (such as :class:`io.BytesIO`) in :meth:`mne.io.BaseRaw.save`, by `Bruno Aristimunha`_. (`#14516 <https://github.com/mne-tools/mne-python/pull/14516>`__)
+- Speed up :meth:`mne.Annotations.copy`, :meth:`mne.Annotations.crop`, and :meth:`mne.io.Raw.set_annotations` by about 10x for thousands of annotations, by `Eric Larson`_. (`#14518 <https://github.com/mne-tools/mne-python/pull/14518>`__)
+- Add support for continuous data segmentation in :func:`mne.time_frequency.psd_array_multitaper` and :meth:`mne.io.Raw.compute_psd` via ``n_per_seg``, ``n_overlap``, and ``average`` parameters, by `Ishaan Maheshwari`_. (`#14519 <https://github.com/mne-tools/mne-python/pull/14519>`__)
+- Add :func:`mne.io.read_raw_nwb` for lazy reading of a single NWB voltage series using h5py, by `Bruno Aristimunha`_. (`#14526 <https://github.com/mne-tools/mne-python/pull/14526>`__)
+- Add ``unfold`` to :class:`mne.viz.Brain` and :meth:`mne.viz.Brain.set_unfold` to partially inflate or flatten the cortex, with a matching GUI slider and animated surface switching, by `Payam Sadeghi-Shabestari`_. (`#14531 <https://github.com/mne-tools/mne-python/pull/14531>`__)
+- Add ``scalings`` and ``units`` parameters to :func:`mne.viz.plot_compare_evokeds`, by `Ishaan Maheshwari`_. (`#14534 <https://github.com/mne-tools/mne-python/pull/14534>`__)
+- Enable screen-space ambient occlusion (SSAO) by default in 3D plots when VTK 9.7 or newer is installed, which can be controlled with :func:`mne.viz.set_3d_options` or the ``MNE_3D_OPTION_SSAO`` config variable, by `Eric Larson`_. (`#14541 <https://github.com/mne-tools/mne-python/pull/14541>`__)
+- Add support for fNIRS haemoglobin data with a single chromophore (e.g., HbO only), by `Kalle Mäkelä`_. (`#14562 <https://github.com/mne-tools/mne-python/pull/14562>`__)
+- Speed up :meth:`mne.io.Raw.interpolate_bads` by early-exiting on clean/empty bads and optimizing channel type checks, by `Ishaan Maheshwari`_. (`#14578 <https://github.com/mne-tools/mne-python/pull/14578>`__)
+- :func:`mne.extract_label_time_course` now returns one time course per structure of :func:`mne.setup_subcortical_source_space` source spaces, extracted using ``mode`` (e.g., with sign flips), by `Payam Sadeghi-Shabestari`_. (`#14581 <https://github.com/mne-tools/mne-python/pull/14581>`__)
+- :meth:`mne.Report.add_trans` now warns when the median distance between the digitized head shape points and the MRI scalp is above 5 mm, by `Malhaar Phadtare`_. (`#14599 <https://github.com/mne-tools/mne-python/pull/14599>`__)
+- Add ``min_adjacent_channels`` to :func:`mne.stats.cluster_test` to require a minimum number of adjacent supra-threshold channels for a location to be part of a cluster, by `Maximilien Chaumon`_. (`#14601 <https://github.com/mne-tools/mne-python/pull/14601>`__)
+- Add support for reading processed SNIRF data that has no MNE channel type (e.g., ``HbT`` or ``StO2``) as ``misc`` channels in :func:`mne.io.read_raw_snirf`, and stop requiring wavelengths for processed data that does not use them, by `Bruno Aristimunha`_. (`#14608 <https://github.com/mne-tools/mne-python/pull/14608>`__)
+- Add ``spacing`` to :func:`mne.setup_subcortical_source_space` to use only some mesh vertices as sources, as in :func:`mne.setup_source_space`, by `Payam Sadeghi-Shabestari`_. (`#14617 <https://github.com/mne-tools/mne-python/pull/14617>`__)
+- Clicking a structure created by :func:`mne.setup_subcortical_source_space` in :class:`mne.viz.Brain` now shows the time course of the picked vertex, as on the cortex, by `Payam Sadeghi-Shabestari`_. (`#14636 <https://github.com/mne-tools/mne-python/pull/14636>`__)
+
+
+Other changes
+-------------
+
+- Added a relevant reference to :ref:`tut-sensors-time-freq`, by :newcontrib:`Isaac Kinley`. (`#14304 <https://github.com/mne-tools/mne-python/pull/14304>`__)
+- Optimize time slicing order in :meth:`mne.Epochs.get_data` to avoid temporary full-array copies when subsetting, by :newcontrib:`Ishaan Maheshwari`. (`#14384 <https://github.com/mne-tools/mne-python/pull/14384>`__)
+- Optimize multidimensional indexing in :meth:`mne.Epochs.get_data` to eliminate intermediate 3D array allocations when subsetting both epochs and channels, by :newcontrib:`Ishaan Maheshwari`. (`#14391 <https://github.com/mne-tools/mne-python/pull/14391>`__)
+- Optimize multidimensional indexing in :meth:`mne.time_frequency.Spectrum.get_data` and :meth:`mne.time_frequency.EpochsTFR.get_data` to eliminate intermediate array allocations, by :newcontrib:`Ishaan Maheshwari`. (`#14402 <https://github.com/mne-tools/mne-python/pull/14402>`__)
+- Fixed a typo in the filtering background tutorial, by :newcontrib:`Xuzhou Qin`. (`#14487 <https://github.com/mne-tools/mne-python/pull/14487>`__)
+- Clarify the layout of the MEG coil orientation matrix in ``info["chs"][i]["loc"]`` for multi-axis OPMs in :class:`mne.Info`, by :newcontrib:`Thais Marchetti`. (`#14522 <https://github.com/mne-tools/mne-python/pull/14522>`__)
+- Raise an informative error when importing from :mod:`mne.decoding` without ``scikit-learn`` installed, by :newcontrib:`Soham Mitra` and `Ishaan Maheshwari`_. (`#14558 <https://github.com/mne-tools/mne-python/pull/14558>`__)
+- Clarify the ``NO_DATA`` and ``TOO_SHORT`` reasons in the ``drop_log`` documentation of :class:`mne.Epochs`, by :newcontrib:`Malhaar Phadtare`. (`#14594 <https://github.com/mne-tools/mne-python/pull/14594>`__)
+- Clarify the physical units (``S/m``) and three-layer compartment order of ``conductivity`` in :func:`mne.make_bem_model`, by :newcontrib:`Mark Colley`. (`#14604 <https://github.com/mne-tools/mne-python/pull/14604>`__)
+- Clarify in the cluster permutation test docstrings that a single supra-threshold sample with no supra-threshold neighbors forms its own cluster, by `Athish M`_. (`#13774 <https://github.com/mne-tools/mne-python/pull/13774>`__)
+- Add the setup cell that installs MNE into the browser kernel for the JupyterLite documentation, by `Natneal B`_. (`#14150 <https://github.com/mne-tools/mne-python/pull/14150>`__)
+- Several usability improvements to :func:`mne.gui.coregistration`: icons on more action buttons and polished tooltip text, a color-coded fit-quality indicator next to the HSP/MRI distance summary, by `Payam Sadeghi-Shabestari`_. (`#14285 <https://github.com/mne-tools/mne-python/pull/14285>`__)
+- Lock the JupyterLite browser kernel's extra packages at build time instead of installing them from the first notebook cell, by `Teon Brooks`_. (`#14314 <https://github.com/mne-tools/mne-python/pull/14314>`__)
+- Name the offending channels in warnings from :func:`mne.preprocessing.nirs.optical_density` and :func:`mne.preprocessing.nirs.temporal_derivative_distribution_repair`, by `Kalle Mäkelä`_. (`#14326 <https://github.com/mne-tools/mne-python/pull/14326>`__)
+- Move the interactive time-viewer code of :class:`mne.viz.Brain` into a separate private module by `Payam Sadeghi-Shabestari`_. (`#14359 <https://github.com/mne-tools/mne-python/pull/14359>`__)
+- Vectorize blink interval masking in :func:`mne.preprocessing.eyetracking.interpolate_blinks`, by `Ishaan Maheshwari`_. (`#14406 <https://github.com/mne-tools/mne-python/pull/14406>`__)
+- Document how :func:`mne.preprocessing.annotate_muscle_zscore` combines channels into its score and why artifacts on only a few channels can be missed, by `Hamza Abdelhedi`_. (`#14419 <https://github.com/mne-tools/mne-python/pull/14419>`__)
+- Accelerate Morlet cross-spectral density calculation across channel pairs in :func:`mne.time_frequency.csd_morlet` and :func:`mne.time_frequency.csd_array_morlet` via batched matrix multiplication, by `Ishaan Maheshwari`_. (`#14449 <https://github.com/mne-tools/mne-python/pull/14449>`__)
+- Accelerate electrical distance computation in :func:`mne.preprocessing.compute_bridged_electrodes` via vectorized sample covariance, by `Ishaan Maheshwari`_. (`#14451 <https://github.com/mne-tools/mne-python/pull/14451>`__)
+- Internal refactoring of fNIRS channel name parsing, by `Kalle Mäkelä`_. (`#14561 <https://github.com/mne-tools/mne-python/pull/14561>`__)
+- Clarify in :func:`mne.extract_label_time_course` and :meth:`mne.SourceEstimate.extract_label_time_course` when ``mode='mean_flip'`` should not be used, by `Pragnya Khandelwal`_. (`#14621 <https://github.com/mne-tools/mne-python/pull/14621>`__)
+- Note in the template-MRI tutorial that cap montages do not line up with the fsaverage head, by `Pragnya Khandelwal`_. (`#14628 <https://github.com/mne-tools/mne-python/pull/14628>`__)
+- Warn in the cluster test docstrings that ``adjacency=None`` is rarely appropriate for sensor or source space data, by `Pragnya Khandelwal`_. (`#14629 <https://github.com/mne-tools/mne-python/pull/14629>`__)
+
+
+Authors
+-------
+
+- ANIKET UNDERIYA
+- Aditya Kumar Singh+
+- Aditya Pandey+
+- Arnav Kumar+
+- Aslan Satary Dizaji+
+- Athish M
+- Badri Vishal Pandey+
+- Bruno Aristimunha
+- Carina Forster
+- Cedric Conday
+- Christian Brodbeck
+- Christoph Dinh
+- Clemens Brunner
+- Cora Kim
+- Daniel McCloy
+- Daria Agafonova+
+- Deepesh Sonar
+- Devesh Bervar
+- Dominik Welke
+- Don Yin
+- Eric Larson
+- Erica Peterson
+- Eva B+
+- Hamza Abdelhedi
+- Isaac Kinley+
+- Ishaan Maheshwari+
+- Ishita Singh+
+- Johannes Herforth
+- Judith Schepers+
+- Kalle Mäkelä
+- Krish Rathore+
+- Lau Møller Andersen
+- Malhaar Phadtare+
+- Marijn van Vliet
+- Mark Colley+
+- Mark Kuang+
+- Mathieu Scheltienne
+- Maximilien Chaumon+
+- Natneal B
+- Nikhil Sinha+
+- Payam Sadeghi-Shabestari
+- Peter Molfese
+- Pragnya Khandelwal
+- Scott Huberty
+- Shresth Keshari
+- Shruti Bhale
+- Sohail Shaikh+
+- Soham Mitra+
+- Sophie Herbst
+- Sruthi Sureshkumar+
+- Stefan Appelhoff
+- Syed Arzaan
+- Teemu Taivainen
+- Teon Brooks
+- Thais Marchetti+
+- Thomas Binns
+- Vivin Anitha Thambidurai+
+- Xuzhou Qin+
+- Ziqi Chen+
+
+.. include:: names.inc

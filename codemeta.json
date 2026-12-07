@@ -5,11 +5,11 @@
     "codeRepository": "git+https://github.com/mne-tools/mne-python.git",
     "dateCreated": "2010-12-26",
     "datePublished": "2014-08-04",
-    "dateModified": "2026-09-09",
-    "downloadUrl": "https://github.com/mne-tools/mne-python/archive/v1.13.0.zip",
+    "dateModified": "2026-12-07",
+    "downloadUrl": "https://github.com/mne-tools/mne-python/archive/v1.14.0.zip",
     "issueTracker": "https://github.com/mne-tools/mne-python/issues",
     "name": "MNE-Python",
-    "version": "1.13.0",
+    "version": "1.14.0",
     "description": "MNE-Python is an open-source Python package for exploring, visualizing, and analyzing human neurophysiological data. It provides methods for data input/output, preprocessing, visualization, source estimation, time-frequency analysis, machine learning, and statistics.",
     "applicationCategory": "Neuroscience",
     "developmentStatus": "active",
@@ -240,6 +240,12 @@
         },
         {
             "@type": "Person",
+            "email": "t.s.binns@outlook.com",
+            "givenName": "Thomas",
+            "familyName": "Binns"
+        },
+        {
+            "@type": "Person",
             "email": "dgwakeman@gmail.com",
             "givenName": "Dan",
             "familyName": "Wakeman"
@@ -258,15 +264,15 @@
         },
         {
             "@type": "Person",
-            "email": "tal.linzen@gmail.com",
-            "givenName": "Tal",
-            "familyName": "Linzen"
+            "email": "",
+            "givenName": "Scott",
+            "familyName": "Huberty"
         },
         {
             "@type": "Person",
-            "email": "t.s.binns@outlook.com",
-            "givenName": "Thomas",
-            "familyName": "Binns"
+            "email": "tal.linzen@gmail.com",
+            "givenName": "Tal",
+            "familyName": "Linzen"
         },
         {
             "@type": "Person",
@@ -282,15 +288,21 @@
         },
         {
             "@type": "Person",
-            "email": "",
-            "givenName": "Scott",
-            "familyName": "Huberty"
+            "email": "flKazemakase@gmail.com",
+            "givenName": "Martin",
+            "familyName": "Billinger"
         },
         {
             "@type": "Person",
             "email": "bailey.cj@gmail.com",
             "givenName": "Chris",
             "familyName": "Bailey"
+        },
+        {
+            "@type": "Person",
+            "email": "payam.sadeghi74@gmail.com",
+            "givenName": "Payam",
+            "familyName": "Sadeghi-Shabestari"
         },
         {
             "@type": "Person",
@@ -324,9 +336,9 @@
         },
         {
             "@type": "Person",
-            "email": "flKazemakase@gmail.com",
-            "givenName": "Martin",
-            "familyName": "Billinger"
+            "email": "",
+            "givenName": "Ishaan",
+            "familyName": "Maheshwari"
         },
         {
             "@type": "Person",
@@ -342,6 +354,18 @@
         },
         {
             "@type": "Person",
+            "email": "prag1704@gmail.com",
+            "givenName": "Pragnya",
+            "familyName": "Khandelwal"
+        },
+        {
+            "@type": "Person",
+            "email": "b.aristimunha@gmail.com",
+            "givenName": "Bruno",
+            "familyName": "Aristimunha"
+        },
+        {
+            "@type": "Person",
             "email": "dlsrnsladlek@naver.com",
             "givenName": "Ingoo",
             "familyName": "Lee"
@@ -354,21 +378,9 @@
         },
         {
             "@type": "Person",
-            "email": "prag1704@gmail.com",
-            "givenName": "Pragnya",
-            "familyName": "Khandelwal"
-        },
-        {
-            "@type": "Person",
             "email": "nfoti01@gmail.com",
             "givenName": "Nick",
             "familyName": "Foti"
-        },
-        {
-            "@type": "Person",
-            "email": "b.aristimunha@gmail.com",
-            "givenName": "Bruno",
-            "familyName": "Aristimunha"
         },
         {
             "@type": "Person",
@@ -390,6 +402,12 @@
         },
         {
             "@type": "Person",
+            "email": "christoph.dinh@mne-cpp.org",
+            "givenName": "Christoph",
+            "familyName": "Dinh"
+        },
+        {
+            "@type": "Person",
             "email": "olaf.hauk@mrc-cbu.cam.ac.uk",
             "givenName": "Olaf",
             "familyName": "Hauk"
@@ -399,12 +417,6 @@
             "email": "ross.maddox@rochester.edu",
             "givenName": "Ross",
             "familyName": "Maddox"
-        },
-        {
-            "@type": "Person",
-            "email": "payam.sadeghi74@gmail.com",
-            "givenName": "Payam",
-            "familyName": "Sadeghi-Shabestari"
         },
         {
             "@type": "Person",
@@ -420,6 +432,18 @@
         },
         {
             "@type": "Person",
+            "email": "anaradanovica@gmail.com",
+            "givenName": "Ana",
+            "familyName": "Radanovic"
+        },
+        {
+            "@type": "Person",
+            "email": "carinaforster0611@gmail.com",
+            "givenName": "Carina",
+            "familyName": "Forster"
+        },
+        {
+            "@type": "Person",
             "email": "deep@introspection.eu",
             "givenName": "Guillaume",
             "familyName": "Dumas"
@@ -429,6 +453,12 @@
             "email": "martin.billinger@tugraz.at",
             "givenName": "",
             "familyName": "Martin"
+        },
+        {
+            "@type": "Person",
+            "email": "hamza.abdelhedii@gmail.com",
+            "givenName": "Hamza",
+            "familyName": "Abdelhedi"
         },
         {
             "@type": "Person",
@@ -444,21 +474,9 @@
         },
         {
             "@type": "Person",
-            "email": "christoph.dinh@mne-cpp.org",
-            "givenName": "Christoph",
-            "familyName": "Dinh"
-        },
-        {
-            "@type": "Person",
             "email": "eduardxort@gmail.com",
             "givenName": "Eduard",
             "familyName": "Ort"
-        },
-        {
-            "@type": "Person",
-            "email": "flkazemakase@gmail.com",
-            "givenName": "Martin",
-            "familyName": "Billinger"
         },
         {
             "@type": "Person",
@@ -480,12 +498,6 @@
         },
         {
             "@type": "Person",
-            "email": "anaradanovica@gmail.com",
-            "givenName": "Ana",
-            "familyName": "Radanovic"
-        },
-        {
-            "@type": "Person",
             "email": "",
             "givenName": "Aniket Singh",
             "familyName": "Yadav"
@@ -498,6 +510,12 @@
         },
         {
             "@type": "Person",
+            "email": "dominik.welke@ae.mpg.de",
+            "givenName": "Dominik",
+            "familyName": "Welke"
+        },
+        {
+            "@type": "Person",
             "email": "",
             "givenName": "Himanshu",
             "familyName": "Mahor"
@@ -507,6 +525,12 @@
             "email": "Woessner.jacob@gmail.com",
             "givenName": "Jacob",
             "familyName": "Woessner"
+        },
+        {
+            "@type": "Person",
+            "email": "",
+            "givenName": "Kalle",
+            "familyName": "M\u00e4kel\u00e4"
         },
         {
             "@type": "Person",
@@ -537,12 +561,6 @@
             "email": "vagechirkov@gmail.com",
             "givenName": "Valerii",
             "familyName": "Chirkov"
-        },
-        {
-            "@type": "Person",
-            "email": "carinaforster0611@gmail.com",
-            "givenName": "Carina",
-            "familyName": "Forster"
         },
         {
             "@type": "Person",
@@ -600,15 +618,15 @@
         },
         {
             "@type": "Person",
-            "email": "famousrajbhatt@gmail.com",
-            "givenName": "Famous Raj",
-            "familyName": "Bhat"
+            "email": "",
+            "givenName": "Daria",
+            "familyName": "Agafonova"
         },
         {
             "@type": "Person",
-            "email": "hamza.abdelhedii@gmail.com",
-            "givenName": "Hamza",
-            "familyName": "Abdelhedi"
+            "email": "famousrajbhatt@gmail.com",
+            "givenName": "Famous Raj",
+            "familyName": "Bhat"
         },
         {
             "@type": "Person",
@@ -648,9 +666,21 @@
         },
         {
             "@type": "Person",
+            "email": "cedric@conday.digital",
+            "givenName": "Cedric",
+            "familyName": "Conday"
+        },
+        {
+            "@type": "Person",
             "email": "",
             "givenName": "Dirk",
             "familyName": "G\u00fctlin"
+        },
+        {
+            "@type": "Person",
+            "email": "nordme@uw.edu",
+            "givenName": "Erica",
+            "familyName": "Peterson"
         },
         {
             "@type": "Person",
@@ -708,12 +738,6 @@
         },
         {
             "@type": "Person",
-            "email": "nordme@uw.edu",
-            "givenName": "Erica",
-            "familyName": "Peterson"
-        },
-        {
-            "@type": "Person",
             "email": "jevri.hanna@gmail.com",
             "givenName": "Jevri",
             "familyName": "Hanna"
@@ -738,9 +762,21 @@
         },
         {
             "@type": "Person",
+            "email": "nati.new77@gmail.com",
+            "givenName": "Natneal",
+            "familyName": "B"
+        },
+        {
+            "@type": "Person",
             "email": "paul@roujansky.eu",
             "givenName": "Paul",
             "familyName": "Roujansky"
+        },
+        {
+            "@type": "Person",
+            "email": "pmolfese@gmail.com",
+            "givenName": "Peter",
+            "familyName": "Molfese"
         },
         {
             "@type": "Person",
@@ -768,18 +804,6 @@
         },
         {
             "@type": "Person",
-            "email": "dominik.welke@ae.mpg.de",
-            "givenName": "Dominik",
-            "familyName": "Welke"
-        },
-        {
-            "@type": "Person",
-            "email": "dominik.welke@web.de",
-            "givenName": "Dominik",
-            "familyName": "Welke"
-        },
-        {
-            "@type": "Person",
             "email": "hansujaigdtuwcseai@gmail.com",
             "givenName": "Hansuja",
             "familyName": "Budhiraja"
@@ -801,6 +825,12 @@
             "email": "zhangmengyu10@gmail.com",
             "givenName": "Jack",
             "familyName": "Zhang"
+        },
+        {
+            "@type": "Person",
+            "email": "johannes@herforth.net",
+            "givenName": "Johannes",
+            "familyName": "Herforth"
         },
         {
             "@type": "Person",
@@ -858,12 +888,6 @@
         },
         {
             "@type": "Person",
-            "email": "",
-            "givenName": "Cedric",
-            "familyName": "Conday"
-        },
-        {
-            "@type": "Person",
             "email": "kimjico@gmail.com",
             "givenName": "Cora",
             "familyName": "Kim"
@@ -871,8 +895,8 @@
         {
             "@type": "Person",
             "email": "",
-            "givenName": "Daria",
-            "familyName": "Agafonova"
+            "givenName": "Fahimeh",
+            "familyName": "Mamashli"
         },
         {
             "@type": "Person",
@@ -885,6 +909,12 @@
             "email": "zuxfoucault@gmail.com",
             "givenName": "Fu-Te",
             "familyName": "Wong"
+        },
+        {
+            "@type": "Person",
+            "email": "g.o'neill@ucl.ac.uk",
+            "givenName": "George",
+            "familyName": "O'Neill"
         },
         {
             "@type": "Person",
@@ -908,7 +938,7 @@
             "@type": "Person",
             "email": "ktavabi@gmail.com",
             "givenName": "Kambiz",
-            "familyName": "Tabavi"
+            "familyName": "Tavabi"
         },
         {
             "@type": "Person",
@@ -942,12 +972,6 @@
         },
         {
             "@type": "Person",
-            "email": "nati.new77@gmail.com",
-            "givenName": "Natneal",
-            "familyName": "B"
-        },
-        {
-            "@type": "Person",
             "email": "ward.nickjames@gmail.com",
             "givenName": "Nick",
             "familyName": "Ward"
@@ -960,21 +984,15 @@
         },
         {
             "@type": "Person",
-            "email": "pmolfese@gmail.com",
-            "givenName": "Peter",
-            "familyName": "Molfese"
-        },
-        {
-            "@type": "Person",
             "email": "ksherbst@gmail.com",
             "givenName": "Sophie",
             "familyName": "Herbst"
         },
         {
             "@type": "Person",
-            "email": "",
-            "givenName": "Ana",
-            "familyName": "Radanovic"
+            "email": "simghaditya21@gmail.com",
+            "givenName": "Aditya Kumar",
+            "familyName": "Singh"
         },
         {
             "@type": "Person",
@@ -987,6 +1005,12 @@
             "email": "antoine.gauthier@ensta.fr",
             "givenName": "Antoine",
             "familyName": "Gauthier"
+        },
+        {
+            "@type": "Person",
+            "email": "athishdresu@gmail.com",
+            "givenName": "Athish",
+            "familyName": "M"
         },
         {
             "@type": "Person",
@@ -1020,6 +1044,12 @@
         },
         {
             "@type": "Person",
+            "email": "eva.bangsil@gmail.com",
+            "givenName": "Eva",
+            "familyName": "B"
+        },
+        {
+            "@type": "Person",
             "email": "",
             "givenName": "Evan",
             "familyName": "Hathaway"
@@ -1029,18 +1059,6 @@
             "email": "e.kalenkovich@gmail.com",
             "givenName": "Evgenii",
             "familyName": "Kalenkovich"
-        },
-        {
-            "@type": "Person",
-            "email": "",
-            "givenName": "Fahimeh",
-            "familyName": "Mamashli"
-        },
-        {
-            "@type": "Person",
-            "email": "g.o'neill@ucl.ac.uk",
-            "givenName": "George",
-            "familyName": "O'Neill"
         },
         {
             "@type": "Person",
@@ -1065,12 +1083,6 @@
             "email": "stoutjd@nih.gov",
             "givenName": "Jeff",
             "familyName": "Stout"
-        },
-        {
-            "@type": "Person",
-            "email": "johannes@herforth.net",
-            "givenName": "Johannes",
-            "familyName": "Herforth"
         },
         {
             "@type": "Person",
@@ -1119,6 +1131,12 @@
             "email": "legrand@cyceron.fr",
             "givenName": "Nicolas",
             "familyName": "Legrand"
+        },
+        {
+            "@type": "Person",
+            "email": "nikhilsinha11042005@gmail.com",
+            "givenName": "Nikhil",
+            "familyName": "Sinha"
         },
         {
             "@type": "Person",
@@ -1182,6 +1200,12 @@
         },
         {
             "@type": "Person",
+            "email": "personalworkadi@gmail.com",
+            "givenName": "Aditya",
+            "familyName": "Pandey"
+        },
+        {
+            "@type": "Person",
             "email": "alessandro.tonin@wysscenter.ch",
             "givenName": "Alessandro",
             "familyName": "Tonin"
@@ -1212,21 +1236,21 @@
         },
         {
             "@type": "Person",
-            "email": "athishdresu@gmail.com",
-            "givenName": "Athish",
-            "familyName": "M"
-        },
-        {
-            "@type": "Person",
-            "email": "neumann.alpha@gmail.com",
-            "givenName": "Cedric",
-            "familyName": "Conday"
+            "email": "",
+            "givenName": "Aslan Satary",
+            "familyName": "Dizaji"
         },
         {
             "@type": "Person",
             "email": "zhaotc@uw.edu",
             "givenName": "Christina",
             "familyName": "Zhao"
+        },
+        {
+            "@type": "Person",
+            "email": "18deepnar@gmail.com",
+            "givenName": "Deepesh",
+            "familyName": "Sonar"
         },
         {
             "@type": "Person",
@@ -1296,15 +1320,15 @@
         },
         {
             "@type": "Person",
-            "email": "",
-            "givenName": "Kalle",
-            "familyName": "M\u00e4kel\u00e4"
-        },
-        {
-            "@type": "Person",
             "email": "kylemath@gmail.com",
             "givenName": "Kyle",
             "familyName": "Mathewson"
+        },
+        {
+            "@type": "Person",
+            "email": "ualsbombe@protonmail.com",
+            "givenName": "Lau M\u00f8ller",
+            "familyName": "Andersen"
         },
         {
             "@type": "Person",
@@ -1347,6 +1371,18 @@
             "email": "capmanip@DESKTOP-TLIFEG1.localdomain",
             "givenName": "",
             "familyName": "Lx37"
+        },
+        {
+            "@type": "Person",
+            "email": "Malhaarphadtare17@gmail.com",
+            "givenName": "Malhaar",
+            "familyName": "Phadtare"
+        },
+        {
+            "@type": "Person",
+            "email": "1140387970@qq.com",
+            "givenName": "Mark",
+            "familyName": "Kuang"
         },
         {
             "@type": "Person",
@@ -1470,9 +1506,33 @@
         },
         {
             "@type": "Person",
+            "email": "shristi.baral@aalto.fi",
+            "givenName": "Shristi",
+            "familyName": "Baral"
+        },
+        {
+            "@type": "Person",
+            "email": "shrutibhale2@gmail.com",
+            "givenName": "Shruti",
+            "familyName": "Bhale"
+        },
+        {
+            "@type": "Person",
+            "email": "",
+            "givenName": "Simeon",
+            "familyName": "Wong"
+        },
+        {
+            "@type": "Person",
             "email": "",
             "givenName": "Sumalyo",
             "familyName": "Datta"
+        },
+        {
+            "@type": "Person",
+            "email": "teemu.taivainen@hotmail.fi",
+            "givenName": "Teemu",
+            "familyName": "Taivainen"
         },
         {
             "@type": "Person",
@@ -1521,6 +1581,12 @@
             "email": "sviter33@gmail.com",
             "givenName": "",
             "familyName": "sviter"
+        },
+        {
+            "@type": "Person",
+            "email": "aniketunderiya20@gmail.com",
+            "givenName": "ANIKET",
+            "familyName": "UNDERIYA"
         },
         {
             "@type": "Person",
@@ -1644,6 +1710,12 @@
         },
         {
             "@type": "Person",
+            "email": "",
+            "givenName": "Arnav",
+            "familyName": "Kumar"
+        },
+        {
+            "@type": "Person",
             "email": "arne.pelzer@idmt.fraunhofer.de",
             "givenName": "Arne",
             "familyName": "Pelzer"
@@ -1659,6 +1731,12 @@
             "email": "ayushisatodiya2411@gmail.com",
             "givenName": "Ayushi",
             "familyName": "Satodiya"
+        },
+        {
+            "@type": "Person",
+            "email": "badrisatyam1@gmail.com",
+            "givenName": "Badri Vishal",
+            "familyName": "Pandey"
         },
         {
             "@type": "Person",
@@ -1794,15 +1872,15 @@
         },
         {
             "@type": "Person",
-            "email": "18deepnar@gmail.com",
-            "givenName": "Deepesh",
-            "familyName": "Sonar"
-        },
-        {
-            "@type": "Person",
             "email": "desislavka@gmail.com",
             "givenName": "Desislava",
             "familyName": "Petkova"
+        },
+        {
+            "@type": "Person",
+            "email": "dvsshbrvr@gmail.com",
+            "givenName": "Devesh",
+            "familyName": "Bervar"
         },
         {
             "@type": "Person",
@@ -1821,6 +1899,12 @@
             "email": "dimonok@web.de",
             "givenName": "Dominik",
             "familyName": "Wetzel"
+        },
+        {
+            "@type": "Person",
+            "email": "",
+            "givenName": "Don",
+            "familyName": "Yin"
         },
         {
             "@type": "Person",
@@ -1891,12 +1975,6 @@
         {
             "@type": "Person",
             "email": "",
-            "givenName": "Erica",
-            "familyName": "Peterson"
-        },
-        {
-            "@type": "Person",
-            "email": "",
             "givenName": "Etienne",
             "familyName": "de Montalivet"
         },
@@ -1905,12 +1983,6 @@
             "email": "",
             "givenName": "Evgeny",
             "familyName": "Goldstein"
-        },
-        {
-            "@type": "Person",
-            "email": "fmamashli@gmail.com",
-            "givenName": "Fahimeh",
-            "familyName": "Mamashli"
         },
         {
             "@type": "Person",
@@ -1947,12 +2019,6 @@
             "email": "Geoff.Brookshire@gmail.com",
             "givenName": "Geoff",
             "familyName": "Brookshire"
-        },
-        {
-            "@type": "Person",
-            "email": "george.oneill.90@gmail.com",
-            "givenName": "George",
-            "familyName": "O'Neill"
         },
         {
             "@type": "Person",
@@ -2019,6 +2085,18 @@
             "email": "",
             "givenName": "Ilias",
             "familyName": "Machairas"
+        },
+        {
+            "@type": "Person",
+            "email": "isaac.kinley@gmail.com",
+            "givenName": "Isaac",
+            "familyName": "Kinley"
+        },
+        {
+            "@type": "Person",
+            "email": "ish1442006@gmail.com",
+            "givenName": "Ishita",
+            "familyName": "Singh"
         },
         {
             "@type": "Person",
@@ -2094,6 +2172,12 @@
         },
         {
             "@type": "Person",
+            "email": "judith.schepers@vis.uni-stuttgart.de",
+            "givenName": "Judith",
+            "familyName": "Schepers"
+        },
+        {
+            "@type": "Person",
             "email": "j.dammers@fz-juelich.de",
             "givenName": "Juergen",
             "familyName": "Dammers"
@@ -2115,12 +2199,6 @@
             "email": "",
             "givenName": "Julius",
             "familyName": "Welzel"
-        },
-        {
-            "@type": "Person",
-            "email": "",
-            "givenName": "Kalle",
-            "familyName": "M\u00e4kel\u00e4"
         },
         {
             "@type": "Person",
@@ -2154,9 +2232,9 @@
         },
         {
             "@type": "Person",
-            "email": "ualsbombe@protonmail.com",
-            "givenName": "Lau M\u00f8ller",
-            "familyName": "Andersen"
+            "email": "krishrathore1319@gmail.com",
+            "givenName": "Krish",
+            "familyName": "Rathore"
         },
         {
             "@type": "Person",
@@ -2238,6 +2316,12 @@
         },
         {
             "@type": "Person",
+            "email": "",
+            "givenName": "Mark",
+            "familyName": "Colley"
+        },
+        {
+            "@type": "Person",
             "email": "Martinb.nmb@gmail.com",
             "givenName": "Martin",
             "familyName": "BaBer"
@@ -2253,12 +2337,6 @@
             "email": "mat-git@s-m.ac",
             "givenName": "Mathias",
             "familyName": "Sabl\u00e9-Meyer"
-        },
-        {
-            "@type": "Person",
-            "email": "mathieu.scheltienne@dandelion.science",
-            "givenName": "Mathieu",
-            "familyName": "Scheltienne"
         },
         {
             "@type": "Person",
@@ -2301,6 +2379,12 @@
             "email": "",
             "givenName": "Mauricio",
             "familyName": "Cespedes Tenorio"
+        },
+        {
+            "@type": "Person",
+            "email": "maximilien.chaumon@protonmail.com",
+            "givenName": "Maximilien",
+            "familyName": "Chaumon"
         },
         {
             "@type": "Person",
@@ -2461,8 +2545,8 @@
         {
             "@type": "Person",
             "email": "richard.koehler@outlook.de",
-            "givenName": "Richard",
-            "familyName": "Koehler"
+            "givenName": "Richard M",
+            "familyName": "K\u00f6hler"
         },
         {
             "@type": "Person",
@@ -2604,36 +2688,6 @@
         },
         {
             "@type": "Person",
-            "email": "baral.shristi@gmail.com",
-            "givenName": "Shristi",
-            "familyName": "Baral"
-        },
-        {
-            "@type": "Person",
-            "email": "baralshristi@gmail.com",
-            "givenName": "Shristi",
-            "familyName": "Baral"
-        },
-        {
-            "@type": "Person",
-            "email": "shrutibhale2@gmail.com",
-            "givenName": "Shruti",
-            "familyName": "Bhale"
-        },
-        {
-            "@type": "Person",
-            "email": "",
-            "givenName": "Simeon",
-            "familyName": "Wong"
-        },
-        {
-            "@type": "Person",
-            "email": "",
-            "givenName": "Simeon",
-            "familyName": "Wong"
-        },
-        {
-            "@type": "Person",
             "email": "",
             "givenName": "Simon M",
             "familyName": "Hofmann"
@@ -2652,6 +2706,12 @@
         },
         {
             "@type": "Person",
+            "email": "",
+            "givenName": "Sohail",
+            "familyName": "Shaikh"
+        },
+        {
+            "@type": "Person",
             "email": "sondre.foslien@gmail.com",
             "givenName": "Sondre",
             "familyName": "Foslien"
@@ -2667,6 +2727,12 @@
             "email": "varshaa.1616@gmail.com",
             "givenName": "Srivarsha",
             "familyName": "Chivukula"
+        },
+        {
+            "@type": "Person",
+            "email": "sruthisureshkumar@gmail.com",
+            "givenName": "Sruthi",
+            "familyName": "Sureshkumar"
         },
         {
             "@type": "Person",
@@ -2700,6 +2766,12 @@
         },
         {
             "@type": "Person",
+            "email": "25bee110@nith.ac.in",
+            "givenName": "Syed",
+            "familyName": "Arzaan"
+        },
+        {
+            "@type": "Person",
             "email": "twang5@swarthmore.edu",
             "givenName": "T",
             "familyName": "Wang"
@@ -2718,9 +2790,9 @@
         },
         {
             "@type": "Person",
-            "email": "teemu.taivainen@hotmail.fi",
-            "givenName": "Teemu",
-            "familyName": "Taivainen"
+            "email": "",
+            "givenName": "Thais",
+            "familyName": "Marchetti"
         },
         {
             "@type": "Person",
@@ -2796,6 +2868,12 @@
         },
         {
             "@type": "Person",
+            "email": "vivinanithathambidurai@gmail.com",
+            "givenName": "Vivin Anitha",
+            "familyName": "Thambidurai"
+        },
+        {
+            "@type": "Person",
             "email": "weixu@mail.bnu.edu.cn",
             "givenName": "Wei",
             "familyName": "Xu"
@@ -2820,6 +2898,12 @@
         },
         {
             "@type": "Person",
+            "email": "",
+            "givenName": "Xuzhou",
+            "familyName": "Qin"
+        },
+        {
+            "@type": "Person",
             "email": "frostime@foxmail.com",
             "givenName": "Yiping",
             "familyName": "Zuo"
@@ -2841,6 +2925,12 @@
             "email": "850734033@qq.com",
             "givenName": "Zhi",
             "familyName": "Zhang"
+        },
+        {
+            "@type": "Person",
+            "email": "",
+            "givenName": "Ziqi",
+            "familyName": "Chen"
         },
         {
             "@type": "Person",

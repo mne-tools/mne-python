@@ -1,1 +1,0 @@
-Clarify in :func:`mne.extract_label_time_course` and :meth:`mne.SourceEstimate.extract_label_time_course` when ``mode='mean_flip'`` should not be used, by `Pragnya Khandelwal`_.

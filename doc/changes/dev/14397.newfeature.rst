@@ -1,1 +1,0 @@
-Add :meth:`mne.channels.DigMontage.drop_channels` to drop channels from a montage, by `Stefan Appelhoff`_.

@@ -1,1 +1,0 @@
-Add :meth:`mne.Epochs.mark_bad_channels_per_epoch` and :attr:`mne.Epochs.nave_per_channel` for channel-specific epoch rejection (e.g., for ECoG), with :meth:`mne.Epochs.average` now warning when picked channels contain ``NaN``, by `Carina Forster`_.

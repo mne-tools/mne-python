@@ -1,1 +1,0 @@
-Fix bug where :class:`~mne.time_frequency.AverageTFR`, :class:`~mne.time_frequency.EpochsTFR`, and :class:`~mne.time_frequency.RawTFR` objects with decimated data could not be instantiated due to the Nyquist frequency being incorrectly calculated, by `Thomas Binns`_.

@@ -1,1 +1,0 @@
-Add ``spacing`` to :func:`mne.setup_subcortical_source_space` to use only some mesh vertices as sources, as in :func:`mne.setup_source_space`, by `Payam Sadeghi-Shabestari`_.

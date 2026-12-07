@@ -1,1 +1,0 @@
-Limit NaN propagation during overlap-add FIR filtering in :func:`mne.filter.filter_data` and :meth:`mne.io.Raw.filter` to the filter support window, by :newcontrib:`Vivin Anitha Thambidurai`.

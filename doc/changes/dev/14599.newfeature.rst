@@ -1,1 +1,0 @@
-:meth:`mne.Report.add_trans` now warns when the median distance between the digitized head shape points and the MRI scalp is above 5 mm, by `Malhaar Phadtare`_.

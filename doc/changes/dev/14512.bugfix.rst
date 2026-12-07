@@ -1,1 +1,0 @@
-Fix reading BrainVision files whose ``[Comment]`` section contains a ``Channels`` table without filter columns, by `Clemens Brunner`_.

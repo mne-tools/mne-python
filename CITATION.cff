@@ -1,9 +1,9 @@
 cff-version: 1.2.0
 title: MNE-Python
 message: If you use this software, please cite both the software itself, and the paper listed in the preferred-citation field.
-version: 1.13.0
-date-released: '2026-09-09'
-commit: b9c0bc2abff89c4cf8064534ba459d7440262564
+version: 1.14.0
+date-released: '2026-12-07'
+commit: 01343b02d99eccc2e8d8b1ca0325730d59c68ef5
 doi: 10.5281/zenodo.592483
 keywords:
 - brain
@@ -84,24 +84,28 @@ authors:
   given-names: Mikołaj
 - family-names: Westner
   given-names: Britta
+- family-names: Binns
+  given-names: Thomas
 - family-names: Wakeman
   given-names: Dan
 - family-names: Strohmeier
   given-names: Daniel
 - family-names: Bharadwaj
   given-names: Hari
+- family-names: Huberty
+  given-names: Scott
 - family-names: Linzen
   given-names: Tal
-- family-names: Binns
-  given-names: Thomas
 - family-names: Barachant
   given-names: Alexandre
 - family-names: Ruzich
   given-names: Emily
-- family-names: Huberty
-  given-names: Scott
+- family-names: Billinger
+  given-names: Martin
 - family-names: Bailey
   given-names: Chris
+- family-names: Sadeghi-Shabestari
+  given-names: Payam
 - family-names: Li
   given-names: Adam
 - family-names: Moutard
@@ -112,67 +116,71 @@ authors:
   given-names: Federico
 - family-names: Nurminen
   given-names: Jussi
-- family-names: Billinger
-  given-names: Martin
+- family-names: Maheshwari
+  given-names: Ishaan
 - family-names: Montoya Martinez
   given-names: Jair
 - family-names: Woodman
   given-names: Marmaduke
+- family-names: Khandelwal
+  given-names: Pragnya
+- family-names: Aristimunha
+  given-names: Bruno
 - family-names: Lee
   given-names: Ingoo
 - family-names: Schulz
   given-names: Martin
-- family-names: Khandelwal
-  given-names: Pragnya
 - family-names: Foti
   given-names: Nick
-- family-names: Aristimunha
-  given-names: Bruno
 - family-names: Nangini
   given-names: Cathy
 - family-names: García Alanis
   given-names: José C
 - family-names: Orfanos
   given-names: Dimitri Papadopoulos
+- family-names: Dinh
+  given-names: Christoph
 - family-names: Hauk
   given-names: Olaf
 - family-names: Maddox
   given-names: Ross
-- family-names: Sadeghi-Shabestari
-  given-names: Payam
 - family-names: LaPlante
   given-names: Roan
 - family-names: Drew
   given-names: Ashley
+- family-names: Radanovic
+  given-names: Ana
+- family-names: Forster
+  given-names: Carina
 - family-names: Dumas
   given-names: Guillaume
 - name: Martin
+- family-names: Abdelhedi
+  given-names: Hamza
 - family-names: Benerradi
   given-names: Johann
 - family-names: Hartmann
   given-names: Thomas
-- family-names: Dinh
-  given-names: Christoph
 - family-names: Ort
   given-names: Eduard
-- family-names: Billinger
-  given-names: Martin
 - family-names: Pasler
   given-names: Paul
 - family-names: Repplinger
   given-names: Stefan
 - family-names: Rudiuk
   given-names: Alexander
-- family-names: Radanovic
-  given-names: Ana
 - family-names: Yadav
   given-names: Aniket Singh
 - family-names: Buran
   given-names: Brad
+- family-names: Welke
+  given-names: Dominik
 - family-names: Mahor
   given-names: Himanshu
 - family-names: Woessner
   given-names: Jacob
+- family-names: Mäkelä
+  given-names: Kalle
 - family-names: Massias
   given-names: Mathurin
 - family-names: Hämäläinen
@@ -183,8 +191,6 @@ authors:
   given-names: Simon
 - family-names: Chirkov
   given-names: Valerii
-- family-names: Forster
-  given-names: Carina
 - family-names: Mullins
   given-names: Christopher
 - family-names: Raimundo
@@ -203,10 +209,10 @@ authors:
   given-names: Yaroslav
 - family-names: Luo
   given-names: Yu-Han
+- family-names: Agafonova
+  given-names: Daria
 - family-names: Bhat
   given-names: Famous Raj
-- family-names: Abdelhedi
-  given-names: Hamza
 - family-names: Kasper
   given-names: Johannes
 - family-names: Doelling
@@ -219,8 +225,12 @@ authors:
   given-names: Tanay
 - family-names: Nunes
   given-names: Adonay
+- family-names: Conday
+  given-names: Cedric
 - family-names: Gütlin
   given-names: Dirk
+- family-names: Peterson
+  given-names: Erica
 - family-names: Heinila
   given-names: Erkka
 - family-names: Armeni
@@ -238,8 +248,6 @@ authors:
   given-names: Cristóbal
 - family-names: Altukhov
   given-names: Dmitrii
-- family-names: Peterson
-  given-names: Erica
 - family-names: Hanna
   given-names: Jevri
 - family-names: Houck
@@ -248,8 +256,12 @@ authors:
   given-names: Lifeng Qiu
 - family-names: Klein
   given-names: Natalie
+- family-names: B
+  given-names: Natneal
 - family-names: Roujansky
   given-names: Paul
+- family-names: Molfese
+  given-names: Peter
 - family-names: Férat
   given-names: Victor
 - family-names: Rantala
@@ -258,10 +270,6 @@ authors:
   given-names: Burkhard
 - family-names: O'Reilly
   given-names: Christian
-- family-names: Welke
-  given-names: Dominik
-- family-names: Welke
-  given-names: Dominik
 - family-names: Budhiraja
   given-names: Hansuja
 - family-names: Kolkhorst
@@ -270,6 +278,8 @@ authors:
   given-names: Hubert
 - family-names: Zhang
   given-names: Jack
+- family-names: Herforth
+  given-names: Johannes
 - family-names: Maksymenko
   given-names: Kostiantyn
 - family-names: Clarke
@@ -288,23 +298,23 @@ authors:
   given-names: Tom
 - family-names: Srivastava
   given-names: Aman
-- family-names: Conday
-  given-names: Cedric
 - family-names: Kim
   given-names: Cora
-- family-names: Agafonova
-  given-names: Daria
+- family-names: Mamashli
+  given-names: Fahimeh
 - family-names: Klotzsche
   given-names: Felix
 - family-names: Wong
   given-names: Fu-Te
+- family-names: O'Neill
+  given-names: George
 - family-names: Kojcic
   given-names: Ivana
 - family-names: Nielsen
   given-names: Jesper Duemose
 - family-names: Lankinen
   given-names: Kaisu
-- family-names: Tabavi
+- family-names: Tavabi
   given-names: Kambiz
 - family-names: Thibault
   given-names: Louis
@@ -316,22 +326,20 @@ authors:
   given-names: Nabil
 - family-names: Gayraud
   given-names: Nathalie
-- family-names: B
-  given-names: Natneal
 - family-names: Ward
   given-names: Nick
 - family-names: Kapralov
   given-names: Nikolai
-- family-names: Molfese
-  given-names: Peter
 - family-names: Herbst
   given-names: Sophie
-- family-names: Radanovic
-  given-names: Ana
+- family-names: Singh
+  given-names: Aditya Kumar
 - family-names: Quinn
   given-names: Andrew
 - family-names: Gauthier
   given-names: Antoine
+- family-names: M
+  given-names: Athish
 - family-names: Pinsard
   given-names: Basile
 - family-names: de la Torre-Ortiz
@@ -342,14 +350,12 @@ authors:
   given-names: Emily
 - family-names: Hornberger
   given-names: Erik
+- family-names: B
+  given-names: Eva
 - family-names: Hathaway
   given-names: Evan
 - family-names: Kalenkovich
   given-names: Evgenii
-- family-names: Mamashli
-  given-names: Fahimeh
-- family-names: O'Neill
-  given-names: George
 - family-names: Marinato
   given-names: Giorgio
 - family-names: Anevar
@@ -358,8 +364,6 @@ authors:
   given-names: Jan
 - family-names: Stout
   given-names: Jeff
-- family-names: Herforth
-  given-names: Johannes
 - family-names: Calder-Travis
   given-names: Joshua
 - family-names: Zhu
@@ -376,6 +380,8 @@ authors:
   given-names: Nicolas
 - family-names: Legrand
   given-names: Nicolas
+- family-names: Sinha
+  given-names: Nikhil
 - family-names: Falach
   given-names: Rotem
 - family-names: Deslauriers-Gauthier
@@ -396,6 +402,8 @@ authors:
   given-names: Victoria
 - family-names: Baratz
   given-names: Zvi
+- family-names: Pandey
+  given-names: Aditya
 - family-names: Tonin
   given-names: Alessandro
 - family-names: Kovrig
@@ -406,12 +414,12 @@ authors:
   given-names: Anton
 - family-names: Karekal
   given-names: Apoorva
-- family-names: M
-  given-names: Athish
-- family-names: Conday
-  given-names: Cedric
+- family-names: Dizaji
+  given-names: Aslan Satary
 - family-names: Zhao
   given-names: Christina
+- family-names: Sonar
+  given-names: Deepesh
 - family-names: Krzemiński
   given-names: Dominik
 - family-names: Makowski
@@ -434,10 +442,10 @@ authors:
   given-names: Jordan
 - family-names: Teves
   given-names: Joshua
-- family-names: Mäkelä
-  given-names: Kalle
 - family-names: Mathewson
   given-names: Kyle
+- family-names: Andersen
+  given-names: Lau Møller
 - family-names: Gwilliams
   given-names: Laura
 - family-names: Le Mentec
@@ -451,6 +459,10 @@ authors:
 - family-names: Hecker
   given-names: Lukas
 - name: Lx37
+- family-names: Phadtare
+  given-names: Malhaar
+- family-names: Kuang
+  given-names: Mark
 - family-names: Oberg
   given-names: Martin
 - family-names: van Es
@@ -491,8 +503,16 @@ authors:
   given-names: Seyed Yahya
 - family-names: Khan
   given-names: Sheraz
+- family-names: Baral
+  given-names: Shristi
+- family-names: Bhale
+  given-names: Shruti
+- family-names: Wong
+  given-names: Simeon
 - family-names: Datta
   given-names: Sumalyo
+- family-names: Taivainen
+  given-names: Teemu
 - family-names: Donoghue
   given-names: Thomas
 - family-names: Jochmann
@@ -507,6 +527,8 @@ authors:
   given-names: Tziona
 - name: akshay0724
 - name: sviter
+- family-names: UNDERIYA
+  given-names: ANIKET
 - family-names: Earle-Richardson
   given-names: Aaron
 - family-names: Hindle
@@ -547,12 +569,16 @@ authors:
   given-names: Archit
 - family-names: Rokem
   given-names: Ariel
+- family-names: Kumar
+  given-names: Arnav
 - family-names: Pelzer
   given-names: Arne
 - family-names: Hurst
   given-names: Austin
 - family-names: Satodiya
   given-names: Ayushi
+- family-names: Pandey
+  given-names: Badri Vishal
 - family-names: Talar
   given-names: Baris
 - family-names: Jin
@@ -597,16 +623,18 @@ authors:
   given-names: David
 - family-names: Kaur
   given-names: Deep
-- family-names: Sonar
-  given-names: Deepesh
 - family-names: Petkova
   given-names: Desislava
+- family-names: Bervar
+  given-names: Devesh
 - family-names: Issagaliyeva
   given-names: Dinara
 - family-names: Das
   given-names: Diptyajit
 - family-names: Wetzel
   given-names: Dominik
+- family-names: Yin
+  given-names: Don
 - family-names: Eich
   given-names: Eberhard
 - family-names: DuPre
@@ -629,14 +657,10 @@ authors:
   given-names: Enzo
 - family-names: Brayet
   given-names: Eric
-- family-names: Peterson
-  given-names: Erica
 - family-names: de Montalivet
   given-names: Etienne
 - family-names: Goldstein
   given-names: Evgeny
-- family-names: Mamashli
-  given-names: Fahimeh
 - family-names: Negahbani
   given-names: Farzin
 - family-names: Zamberlan
@@ -649,8 +673,6 @@ authors:
   given-names: Gansheng
 - family-names: Brookshire
   given-names: Geoff
-- family-names: O'Neill
-  given-names: George
 - name: Giulio
 - family-names: Lopinti
   given-names: Gnaneswar
@@ -672,6 +694,10 @@ authors:
   given-names: Ilian
 - family-names: Machairas
   given-names: Ilias
+- family-names: Kinley
+  given-names: Isaac
+- family-names: Singh
+  given-names: Ishita
 - family-names: Zubarev
   given-names: Ivan
 - family-names: de Jong
@@ -696,6 +722,8 @@ authors:
   given-names: Josh
 - family-names: Bear
   given-names: Joshua J
+- family-names: Schepers
+  given-names: Judith
 - family-names: Dammers
   given-names: Juergen
 - family-names: Niso Galán
@@ -704,8 +732,6 @@ authors:
   given-names: Julien
 - family-names: Welzel
   given-names: Julius
-- family-names: Mäkelä
-  given-names: Kalle
 - family-names: Slama
   given-names: Katarina
 - family-names: Al-Amir
@@ -716,8 +742,8 @@ authors:
   given-names: Kay
 - family-names: Tsilimparis
   given-names: Konstantinos
-- family-names: Andersen
-  given-names: Lau Møller
+- family-names: Rathore
+  given-names: Krish
 - family-names: Almeida
   given-names: Leonardo Rochael
 - family-names: Barbosa
@@ -744,14 +770,14 @@ authors:
   given-names: Marcus
 - family-names: Henney
   given-names: Mark Alexander
+- family-names: Colley
+  given-names: Mark
 - family-names: BaBer
   given-names: Martin
 - family-names: van Harmelen
   given-names: Martin
 - family-names: Sablé-Meyer
   given-names: Mathias
-- family-names: Scheltienne
-  given-names: Mathieu
 - family-names: Courtemanche
   given-names: Matt
 - family-names: Visconti di Oleggio Castello
@@ -766,6 +792,8 @@ authors:
   given-names: Maureen
 - family-names: Cespedes Tenorio
   given-names: Mauricio
+- family-names: Chaumon
+  given-names: Maximilien
 - family-names: Yayli
   given-names: Melih
 - family-names: Krause
@@ -817,8 +845,8 @@ authors:
   given-names: Rasmus
 - family-names: Nasri
   given-names: Reza
-- family-names: Koehler
-  given-names: Richard
+- family-names: Köhler
+  given-names: Richard M
 - family-names: Stargardsky
   given-names: Riessarius
 - family-names: Oostenveld
@@ -865,28 +893,22 @@ authors:
   given-names: Sharif
 - family-names: Keshari
   given-names: Shresth
-- family-names: Baral
-  given-names: Shristi
-- family-names: Baral
-  given-names: Shristi
-- family-names: Bhale
-  given-names: Shruti
-- family-names: Wong
-  given-names: Simeon
-- family-names: Wong
-  given-names: Simeon
 - family-names: Hofmann
   given-names: Simon M
 - family-names: Poil
   given-names: Simon-Shlomo
 - family-names: Esmaeili
   given-names: Sina
+- family-names: Shaikh
+  given-names: Sohail
 - family-names: Foslien
   given-names: Sondre
 - family-names: Singh
   given-names: Sourav
 - family-names: Chivukula
   given-names: Srivarsha
+- family-names: Sureshkumar
+  given-names: Sruthi
 - family-names: Chambon
   given-names: Stanislas
 - family-names: Magnússon
@@ -897,14 +919,16 @@ authors:
   given-names: Steven M
 - family-names: Meyer
   given-names: Svea Marie
+- family-names: Arzaan
+  given-names: Syed
 - family-names: Wang
   given-names: T
 - family-names: ANDERSON
   given-names: TIM
 - family-names: Fehervari
   given-names: Tamas
-- family-names: Taivainen
-  given-names: Teemu
+- family-names: Marchetti
+  given-names: Thais
 - family-names: Jayawardana
   given-names: Tharupahan
 - family-names: Caswell
@@ -929,6 +953,8 @@ authors:
   given-names: Vincent
 - family-names: Wassenhove
   given-names: Virginie van
+- family-names: Thambidurai
+  given-names: Vivin Anitha
 - family-names: Xu
   given-names: Wei
 - family-names: Turner
@@ -937,6 +963,8 @@ authors:
   given-names: Xabier
 - family-names: Xia
   given-names: Xiaokai
+- family-names: Qin
+  given-names: Xuzhou
 - family-names: Zuo
   given-names: Yiping
 - family-names: Shen
@@ -945,6 +973,8 @@ authors:
   given-names: Young
 - family-names: Zhang
   given-names: Zhi
+- family-names: Chen
+  given-names: Ziqi
 - family-names: ZENG
   given-names: Ziyi
 - name: btkcodedev
