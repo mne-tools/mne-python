@@ -8,7 +8,9 @@ otherwise fails the (much slower) documentation build, so check it here.
 
 With ``--pr``, also check that the people GitHub will credit when that pull
 request is squash-merged have a link, which the release changelog's author list
-needs. This uses the GitHub API, with ``GITHUB_TOKEN`` if it is set.
+needs. This uses the GitHub API, with ``GITHUB_TOKEN`` if it is set. With
+``--fix`` as well, add the ``.mailmap`` line for an opener who is in names.inc
+under a full name other than the one in their GitHub profile.
 """
 
 # Authors: The MNE-Python contributors.
@@ -94,6 +96,11 @@ def main():
     """Check changelog fragments against names.inc."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pr", type=int, help="pull request to check the authors of")
+    parser.add_argument(
+        "--fix",
+        action="store_true",
+        help="add the .mailmap lines that need no decision, and always succeed",
+    )
     args = parser.parse_args()
     problems = []
 
@@ -201,6 +208,18 @@ def main():
                 else "doc/changes/names.inc does not seem to link you yet. Add this "
                 f"line {SORTED}, and use the same name in your changelog entry"
             ) + f":\n\n    .. _{full[0]}: https://github.com/{opener[2]}\n\n"
+        elif args.fix and full[0] != opener[0]:  # nothing to decide here
+            lines = [
+                f"{full[0]} <{email}>\n"
+                for email in opener_emails
+                if email not in mailmap.names
+            ]
+            with open(
+                changes_dir.parents[1] / ".mailmap", "a", encoding="utf-8"
+            ) as fid:
+                fid.writelines(lines)
+            print("Added to .mailmap (to be sorted):\n" + "".join(lines))
+            return 0
         else:
             problem += f"doc/changes/names.inc links you as {full[0]!r}. "
         if full[0] != opener[0]:
@@ -213,6 +232,8 @@ def main():
             )
         problems.append(problem.rstrip())
 
+    if args.fix:
+        return 0
     if problems:
         print(
             f"Found {len(problems)} changelog name problem(s):\n\n"
