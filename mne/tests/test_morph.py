@@ -1092,18 +1092,23 @@ def test_subcortical_source_morph(tmp_path):
     with pytest.raises(ValueError, match="src_to must be provided"):
         compute_source_morph(src, subjects_dir=subjects_dir)
 
-    # different meshes: volumetric registration, then the nearest vertex
+    # different meshes: volumetric registration, then the nearest vertex (affine
+    # only, applying SDR to points is tested with apply_volume_registration_points)
     morph = compute_source_morph(
         src,
         src_to=src_fs,
         subjects_dir=subjects_dir,
         niter_affine=[1, 0, 0],
-        niter_sdr=[1, 0, 0],
+        niter_sdr=(),
     )
-    stc = VolSourceEstimate(np.ones((src[0]["nuse"], 2)), [src[0]["vertno"]], 0, 1)
+    # the morphed source positions (as data) match those of src_to
+    rr = src[0]["rr"][src[0]["vertno"]]
+    stc = VolSourceEstimate(rr, [src[0]["vertno"]], 0, 1)
     stc_fs = morph.apply(stc)
     assert_array_equal(stc_fs.vertices[0], src_fs[0]["vertno"])
-    assert_allclose(stc_fs.data, 1.0)
+    rr_fs = src_fs[0]["rr"][src_fs[0]["vertno"]]
+    for ax in range(3):  # without the registration, Y and Z are below 0.65
+        assert np.corrcoef(stc_fs.data[:, ax], rr_fs[:, ax])[0, 1] > 0.8
     with pytest.raises(ValueError, match="'output'"):
         morph.apply(stc, output="nifti1")
     morph.save(tmp_path / "subcortical-morph.h5")
