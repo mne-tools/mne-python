@@ -26,6 +26,7 @@ from .source_space._source_space import (
     _ensure_src_subject,
     _get_morph_src_reordering,
     _get_src_nn,
+    _is_subcortical,
     get_decimated_surfaces,
 )
 from .surface import _get_ico_surface, _project_onto_surface, mesh_edges, read_surface
@@ -5196,7 +5197,7 @@ def _gen_extract_label_time_course(
     if kind in ("mixed", "subcortical_surf"):
         # "mixed" need not start with cortex, e.g. subcortical + volume
         for s in src[:2]:
-            if s["type"] != "surf" or s["id"] >= FIFF.FIFFV_MNE_SURF_SUBCORTICAL_OFFSET:
+            if s["type"] != "surf" or _is_subcortical(s):
                 break
             n_cortex += 1
     if kind in ("surface", "mixed", "subcortical_surf"):

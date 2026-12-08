@@ -8,7 +8,6 @@ import warnings
 
 import numpy as np
 
-from ._fiff.constants import FIFF
 from .fixes import _get_img_fdata
 from .morph_map import read_morph_map
 from .parallel import parallel_func
@@ -18,7 +17,12 @@ from .source_estimate import (
     _BaseVolSourceEstimate,
     _get_ico_tris,
 )
-from .source_space._source_space import SourceSpaces, _ensure_src, _grid_interp
+from .source_space._source_space import (
+    SourceSpaces,
+    _ensure_src,
+    _grid_interp,
+    _is_subcortical,
+)
 from .surface import _compute_nearest, mesh_edges, read_surface
 from .utils import (
     BunchConst,
@@ -1096,13 +1100,6 @@ def _get_src_data(src, mri_resolution=True):
 
     # delete copy
     return src_data, src_kind, src_subject, src_sub
-
-
-def _is_subcortical(s):
-    return (
-        s.get("type") == "surf"
-        and s.get("id", -1) >= FIFF.FIFFV_MNE_SURF_SUBCORTICAL_OFFSET
-    )
 
 
 def _same_mesh(s1, s2):
