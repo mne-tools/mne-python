@@ -1020,7 +1020,8 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             Alpha value to apply globally to the overlay.
         time_viewer : bool | str
             Display time viewer GUI. Can also be 'auto', which will mean True
-            for the PyVista backend and False otherwise.
+            for the PyVista backend and False otherwise (including the
+            ``offscreen`` backend, which has no window).
 
             .. versionchanged:: 0.20.0
                "auto" mode added.
@@ -2957,7 +2958,8 @@ class _BaseVectorSourceEstimate(_BaseSourceEstimate):
             automatically determine a sane value.
         time_viewer : bool | str
             Display time viewer GUI. Can be "auto", which is True for the PyVista
-            backend and False otherwise.
+            backend and False otherwise (including the ``offscreen`` backend, which
+            has no window).
 
             .. versionchanged:: 0.20
                Added "auto" option and default.
@@ -3205,7 +3207,8 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             Alpha value to apply globally to the overlay.
         time_viewer : bool | str
             Display time viewer GUI. Can also be 'auto', which will mean True
-            for the PyVista backend and False otherwise.
+            for the PyVista backend and False otherwise (including the
+            ``offscreen`` backend, which has no window).
 
             .. versionchanged:: 0.20.0
                "auto" mode added.
@@ -4105,7 +4108,8 @@ class VolVectorSourceEstimate(_BaseVolSourceEstimate, _BaseVectorSourceEstimate)
             automatically determine a sane value.
         time_viewer : bool | str
             Display time viewer GUI. Can be "auto", which is True for the PyVista
-            backend and False otherwise.
+            backend and False otherwise (including the ``offscreen`` backend, which
+            has no window).
 
             .. versionchanged:: 0.20
                Added "auto" option and default.

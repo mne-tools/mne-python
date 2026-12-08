@@ -18,6 +18,7 @@ windows_like_datetime
 garbage_collect
 renderer_notebook
 renderer_lite
+renderer_offscreen
 qt_windows_closed
 download_is_error
 exitstatus

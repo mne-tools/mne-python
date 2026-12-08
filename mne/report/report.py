@@ -72,6 +72,7 @@ from ..viz import (
     Figure3D,
     _get_plot_ch_type,
     create_3d_figure,
+    get_3d_backend,
     plot_alignment,
     plot_compare_evokeds,
     plot_cov,
@@ -5178,6 +5179,9 @@ class Report:
             )
         t_zero_idx = np.abs(times).argmin()  # index of time closest to zero
 
+        # the default backend is pyvistaqt, which the offscreen backend exists to avoid
+        if get_3d_backend() == "offscreen" and "backend" not in (stc_plot_kwargs or {}):
+            stc_plot_kwargs = dict(stc_plot_kwargs or {}, backend="auto")
         stc_plot_kwargs = _handle_default("report_stc_plot_kwargs", stc_plot_kwargs)
         stc_plot_kwargs.update(subject=subject, subjects_dir=subjects_dir)
         # we need to set the size based on the min (img_max_width can be None)
