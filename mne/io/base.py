@@ -2382,10 +2382,15 @@ class BaseRaw(
             Large raw files are automatically split into multiple pieces. This
             parameter specifies the maximum size of each piece. If the
             parameter is an integer, it specifies the size in Bytes. It is
-            also possible to pass a human-readable string, e.g., 100MB.
+            also possible to pass a human-readable string ending with ``"MB"``,
+            ``"GB"``, ``"MiB"``, or ``"GiB"`` (all parsed as binary powers of
+            two, e.g., ``"100MiB"`` or ``"100MB"``).
 
-            .. note:: Due to FIFF file limitations, the maximum split
-                      size is 2GB.
+            .. note:: Due to 32-bit FIFF file limitations, the maximum split
+                      size is 2 GiB (``"2GB"`` or ``"2GiB"``, ~2.15 GB in base
+                      10). Near this limit, MaxFilter may reject the resulting
+                      raw FIF file; pass a smaller value such as ``"1900MiB"``,
+                      ``"1.9GiB"``, or ``int(2e9)`` to leave headroom.
         split_naming : 'neuromag' | 'bids'
             When splitting files, append a filename partition with the appropriate
             naming schema. For ``'neuromag'``, a split file ``fname.fif`` will be named

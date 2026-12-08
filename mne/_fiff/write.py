@@ -49,13 +49,16 @@ def _write(fid, data, kind, data_size, FIFFT_TYPE, dtype):
 def _get_split_size(split_size):
     """Convert human-readable bytes to machine-readable bytes."""
     if isinstance(split_size, str):
-        exp = dict(MB=20, GB=30).get(split_size[-2:], None)
-        if exp is None:
-            raise ValueError('split_size has to end with either "MB" or "GB"')
-        split_size = int(float(split_size[:-2]) * 2**exp)
+        # Keep MB/GB binary for backward compatibility alongside MiB/GiB.
+        for suffix, exp in (("MiB", 20), ("GiB", 30), ("MB", 20), ("GB", 30)):
+            if split_size.endswith(suffix):
+                split_size = int(float(split_size[: -len(suffix)]) * 2**exp)
+                break
+        else:
+            raise ValueError('split_size has to end with "MB", "GB", "MiB", or "GiB"')
 
     if split_size > 2147483648:
-        raise ValueError("split_size cannot be larger than 2GB")
+        raise ValueError("split_size cannot be larger than 2GB (2 GiB)")
     return split_size
 
 

@@ -2094,7 +2094,7 @@ def test_count_annotations():
     assert count_annotations(annotations) == {"T0": 2, "T1": 1}
 
 
-@pytest.mark.parametrize("split_size", ["1GB", "5MB"])
+@pytest.mark.parametrize("split_size", ["1GB", "5MiB"])
 def test_append_splits_boundary(tmp_path, split_size):
     """Test that split files don't break bad boundary annotations."""
     fname = tmp_path / "test_append_raw.fif"
