@@ -6264,7 +6264,9 @@ class EpochsFIF(BaseEpochs):
         for fname in fnames:
             logger.info(f"Reading {fname_rep} ...")
             fid, tree, _ = fiff_open(fname, preload=preload)
-            next_fname = _get_next_fname(fid, fname, tree)
+            next_fname = (
+                _get_next_fname(fid, fname, tree) if _path_like(fname) else None
+            )
             (
                 info,
                 data,
@@ -6391,7 +6393,7 @@ class EpochsFIF(BaseEpochs):
             on_missing="ignore",
             selection=selection,
             drop_log=drop_log,
-            filename=fname_rep,
+            filename=fnames[0] if _path_like(fnames[0]) else None,
             metadata=metadata,
             verbose=verbose,
             raw_sfreq=raw_sfreq,

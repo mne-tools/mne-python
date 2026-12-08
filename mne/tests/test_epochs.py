@@ -5492,3 +5492,19 @@ def test_drop_all_epochs():
 
     # 8. Test internal equalization does not warn when all epochs dropped
     epochs.copy().drop([0, 1], reason="EQUALIZED_COUNT")
+
+
+def test_read_epochs_bytesio(tmp_path):
+    """Test reading epochs from a BytesIO buffer."""
+    info = create_info(2, 100.0, "eeg")
+    epochs = mne.EpochsArray(np.ones((2, 2, 10)), info)
+    fname = tmp_path / "test-epo.fif"
+    epochs.save(fname)
+
+    raw_bytes = fname.read_bytes()
+    epochs_read = mne.read_epochs(BytesIO(raw_bytes), preload=True)
+    assert_allclose(epochs.get_data(), epochs_read.get_data())
+    assert epochs_read.filename is None
+
+    with pytest.raises(ValueError, match="preload must be used with file-like objects"):
+        mne.read_epochs(BytesIO(raw_bytes), preload=False)
