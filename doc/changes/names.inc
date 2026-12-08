@@ -33,7 +33,7 @@
 .. _Aniket Pradhan: https://github.com/Aniket-Pradhan
 .. _Aniket Singh Yadav: https://github.com/Aniketsy
 .. _Aniket Underiya: https://github.com/underiya-ai
-.. _ANIRUDDH-001: https://github.com/ANIRUDDH-001
+.. _Aniruddh Vijayvargia: https://github.com/ANIRUDDH-001
 .. _Anna Padee: https://github.com/apadee/
 .. _Annalisa Pascarella: https://github.com/annapasca
 .. _Anne-Sophie Dubarry: https://github.com/annesodub
