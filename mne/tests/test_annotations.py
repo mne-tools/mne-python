@@ -1341,6 +1341,15 @@ def test_read_annotation_txt_empty(tmp_path):
     _assert_annotations_equal(annot, Annotations([], [], []))
 
 
+@pytest.mark.parametrize("description", ["café", "µV", "刺激"])
+def test_io_annotation_txt_non_ascii(tmp_path, description):
+    """Test that non-ASCII descriptions survive a TXT write/read round trip."""
+    annot = Annotations([1.0, 2.0], [0.5, 0.0], ["ascii", description])
+    fname = tmp_path / "non-ascii-annotations.txt"
+    annot.save(fname)
+    _assert_annotations_equal(read_annotations(fname), annot)
+
+
 def test_annotations_simple_iteration():
     """Test indexing Annotations."""
     NUM_ANNOT = 5
