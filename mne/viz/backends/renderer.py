@@ -120,7 +120,9 @@ def set_3d_backend(backend_name, verbose=None):
     off-screen mode, with no window and no Qt or notebook widgets. Everything
     that draws works, including :class:`mne.viz.Brain`, and the result is read
     back with :meth:`mne.viz.Brain.screenshot` or
-    :meth:`mne.viz.Brain.save_movie`; the time viewer and the other interactive
+    :meth:`mne.viz.Brain.save_movie`, or, for a :class:`mne.viz.Figure3D` such
+    as the one :func:`plot_alignment` returns, with
+    ``fig.plotter.screenshot()``; the time viewer and the other interactive
     controls are not available. Use it for reports and documentation builds, on
     headless servers, or in notebooks that embed static images. There is no
     window to close, so a figure stays in memory until it is closed with
