@@ -253,12 +253,21 @@ class GetEpochsMixin:
                 if reason == ("IGNORED",):
                     # Epochs dropped before this selection are not in
                     # `selection` anymore, so they were not marked above.
-                    # Append the reason so they are ignored in this
-                    # subset as well (gh-12953).
-                    for idx in np.setdiff1d(np.arange(len(drop_log)), inst.selection):
-                        drop_log[idx] = drop_log[idx] + tuple(
-                            r for r in reason if r not in drop_log[idx]
-                        )
+                    # Only mark the ones whose original event is not part
+                    # of this subset, so that e.g. a dropped "stim" epoch
+                    # is not marked IGNORED in epochs["stim"] (gh-12953).
+                    # If the original events are unknown (e.g., an old
+                    # file), keep the previous behavior and mark none.
+                    orig_events = getattr(inst, "_orig_events", None)
+                    if orig_events is not None and len(orig_events) == len(drop_log):
+                        subset_codes = np.unique(inst.events[select][:, 2])
+                        for idx in np.setdiff1d(
+                            np.arange(len(drop_log)), inst.selection
+                        ):
+                            if orig_events[idx, 2] not in subset_codes:
+                                drop_log[idx] = drop_log[idx] + tuple(
+                                    r for r in reason if r not in drop_log[idx]
+                                )
             inst.drop_log = tuple(drop_log)
             inst.selection = key_selection
             del drop_log
