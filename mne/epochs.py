@@ -3357,10 +3357,7 @@ class BaseEpochs(
 
             .. note:: Due to 32-bit FIFF file limitations, the maximum split
                       size is 2 GiB (``"2GB"`` or ``"2GiB"``, ~2.15 GB in base
-                      10). External tools that append data or tags without
-                      re-splitting (such as MaxFilter) may fail near this limit;
-                      pass e.g. ``"1.9GiB"``, ``"1900MiB"``, or ``int(2e9)`` to
-                      leave headroom.
+                      10).
 
             .. versionadded:: 0.10.0
         fmt : str

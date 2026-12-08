@@ -1911,8 +1911,9 @@ def test_split_many_reset(tmp_path):
     # reset, then it should work
     fname = tmp_path / "temp-reset-epo.fif"
     epochs.reset_drop_log_selection()
-    epochs.save(fname, split_size="2MiB", verbose="debug")
-    _assert_splits(fname, 4, mb)
+    saved_fnames = epochs.save(fname, split_size="2MiB", verbose="debug")
+    assert len(saved_fnames) == 4
+    assert all(0 < f.stat().st_size <= 2**21 for f in saved_fnames)
     epochs_read = read_epochs(fname)
     assert_allclose(epochs.get_data(), epochs_read.get_data())
 
