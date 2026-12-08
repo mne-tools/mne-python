@@ -102,6 +102,15 @@ _src_kind_dict = {
 }
 
 
+def _is_subcortical(s):
+    """Check if a source space is a subcortical surface one."""
+    return (
+        s.get("type") == "surf"
+        and s.get("id", FIFF.FIFFV_MNE_SURF_UNKNOWN)
+        >= FIFF.FIFFV_MNE_SURF_SUBCORTICAL_OFFSET
+    )
+
+
 class SourceSpaces(list):
     """Represent a list of source space.
 
@@ -301,7 +310,6 @@ class SourceSpaces(list):
     @property
     def kind(self):
         types = list()
-        ids = list()
         for si, s in enumerate(self):
             _validate_type(s, dict, f"source_spaces[{si}]")
             types.append(s.get("type", None))
@@ -310,12 +318,8 @@ class SourceSpaces(list):
                 types[-1],
                 ("surf", "discrete", "vol"),
             )
-            ids.append(s.get("id", FIFF.FIFFV_MNE_SURF_UNKNOWN))
         n = len(types)
-        is_subcortical = [
-            t == "surf" and i >= FIFF.FIFFV_MNE_SURF_SUBCORTICAL_OFFSET
-            for t, i in zip(types, ids)
-        ]
+        is_subcortical = [_is_subcortical(s) for s in self]
         leading_surf_pair = n >= 2 and types[0] == "surf" and types[1] == "surf"
         leading_subcortical_pair = (
             leading_surf_pair and is_subcortical[0] and is_subcortical[1]
@@ -2167,13 +2171,9 @@ def setup_subcortical_source_space(
     provided.
 
     .. warning::
-        This is **experimental** functionality. :class:`~mne.SourceSpaces`
-        created by this function are not (yet) compatible with morphing
-        (:class:`~mne.SourceMorph`), :func:`mne.extract_label_time_course`
-        gives one time course per structure but cannot yet select vertices
-        within one, and plotting support is limited (for example,
-        :meth:`~mne.MixedSourceEstimate.plot` shows these source spaces, but
-        picking time courses on them is not supported).
+        This is experimental functionality.
+        :func:`mne.extract_label_time_course` gives one time course per structure
+        but cannot yet select vertices within one.
 
     Parameters
     ----------
@@ -3272,7 +3272,7 @@ def _get_hemi(s):
         return "lh", 0, s["id"]
     elif s["id"] == FIFF.FIFFV_MNE_SURF_RIGHT_HEMI:
         return "rh", 1, s["id"]
-    elif s["id"] >= FIFF.FIFFV_MNE_SURF_SUBCORTICAL_OFFSET:
+    elif _is_subcortical(s):
         return s.get("seg_name", "subcortical"), None, s["id"]
     else:
         raise ValueError(f"unknown surface ID {s['id']}")
