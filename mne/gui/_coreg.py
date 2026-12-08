@@ -65,7 +65,7 @@ from ..viz._3d import (
     _plot_mri_fiducials,
     _plot_sensors_3d,
 )
-from ..viz.backends._utils import _qt_block, _qt_safe_window
+from ..viz.backends._utils import _check_window_backend, _qt_block, _qt_safe_window
 from ..viz.utils import safe_event
 
 
@@ -290,7 +290,9 @@ class CoregistrationUI(HasTraits):
     ):
         from matplotlib.colors import to_rgb
 
-        from ..viz.backends.renderer import _get_renderer
+        from ..viz.backends.renderer import _get_3d_backend, _get_renderer
+
+        _check_window_backend(_get_3d_backend(), "The coregistration GUI")
 
         def _get_default(var, val):
             return var if var is not None else val

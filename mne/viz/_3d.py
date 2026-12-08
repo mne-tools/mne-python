@@ -2370,7 +2370,8 @@ def plot_source_estimates(
         Alpha value to apply globally to the overlay.
     time_viewer : bool | str
         Display time viewer GUI. Can also be 'auto', which will mean True
-        for the PyVista backend and False otherwise.
+        for the PyVista backend and False otherwise (including the
+        ``offscreen`` backend, which has no window).
 
         .. versionchanged:: 0.20.0
            "auto" mode added.
@@ -2763,7 +2764,7 @@ def _check_st_tv(show_traces, time_viewer, times):
             ("auto", "separate", "vertex", "label"),
             extra="when a string",
         )
-    from .backends._utils import _check_time_viewer_backend
+    from .backends._utils import _check_window_backend
     from .backends.renderer import _get_3d_backend
 
     backend = _get_3d_backend()
@@ -2774,7 +2775,7 @@ def _check_st_tv(show_traces, time_viewer, times):
     else:
         asked = time_viewer
     if asked:  # before a figure exists that the error would leave open
-        _check_time_viewer_backend(backend)
+        _check_window_backend(backend)
     if show_traces == "auto":
         show_traces = time_viewer and times is not None and len(times) > 1
     if show_traces and not time_viewer:
@@ -3428,7 +3429,8 @@ def plot_vector_source_estimates(
         automatically determine a sane value.
     time_viewer : bool | str
         Display time viewer GUI. Can be "auto", which is True for the PyVista
-        backend and False otherwise.
+        backend and False otherwise (including the ``offscreen`` backend, which
+        has no window).
 
         .. versionchanged:: 0.20
            Added "auto" option and default.

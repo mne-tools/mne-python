@@ -41,11 +41,11 @@ VALID_3D_BACKENDS = (
 _AUTO_3D_BACKENDS = ("pyvistaqt", "notebook")
 
 
-def _check_time_viewer_backend(name):
-    """Raise if the 3D backend ``name`` has no window for the time viewer."""
+def _check_window_backend(name, what="The time viewer"):
+    """Raise if the 3D backend ``name`` has no window to put ``what`` in."""
     if name == "offscreen":
         raise RuntimeError(
-            "The time viewer is not available with the offscreen 3D backend; use "
+            f"{what} is not available with the offscreen 3D backend; use "
             'mne.viz.set_3d_backend("pyvistaqt") or ("notebook") instead'
         )
 
@@ -60,9 +60,8 @@ class _CloseCallbackMixin:
     _close_callbacks: dict[bool, list]  # provided by the host class
 
     def _window_close_connect(self, func, *, after=True):
-        # weak for bound methods (Brain._clean): a strong reference would keep a
-        # Brain that is dropped without close() alive, in a reference cycle or for
-        # as long as the figure stays open
+        # weak for bound methods (Brain._clean), so that the figure does not own
+        # the Brain through its close callbacks
         if inspect.ismethod(func):
             func = weakref.WeakMethod(func)
         self._close_callbacks[after].append(func)

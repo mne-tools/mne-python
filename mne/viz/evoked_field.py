@@ -165,7 +165,7 @@ class EvokedField:
         foreground=None,
         verbose=None,
     ):
-        from .backends._utils import _check_time_viewer_backend
+        from .backends._utils import _check_window_backend
         from .backends.renderer import _get_3d_backend, _get_renderer
 
         # Setup figure parameters
@@ -239,7 +239,7 @@ class EvokedField:
             # the offscreen backend has no window to put the slider in
             time_viewer = len(evoked.times) > 1 and _get_3d_backend() != "offscreen"
         elif time_viewer:
-            _check_time_viewer_backend(_get_3d_backend())
+            _check_window_backend(_get_3d_backend())
         self.time_viewer = time_viewer
 
         from ._brain import Brain

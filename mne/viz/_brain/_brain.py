@@ -1651,7 +1651,7 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
                 )
 
         # only a Qt plotter is an interactor that delivers mouse events
-        if hover and hasattr(self.plotter, "AddObserver"):
+        if hover and self._renderer._kind == "qt":
 
             @_auto_weakref
             def on_annotation_hover(iren, event):

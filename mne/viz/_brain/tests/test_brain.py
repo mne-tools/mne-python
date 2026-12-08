@@ -32,9 +32,11 @@ from mne import (
 )
 from mne.channels import make_dig_montage
 from mne.datasets import testing
+from mne.gui import coregistration, dipolefit
 from mne.io import read_info
 from mne.label import read_label
 from mne.minimum_norm import apply_inverse, make_inverse_operator
+from mne.report import Report
 from mne.source_estimate import _BaseSourceEstimate
 from mne.source_space import read_source_spaces, setup_volume_source_space
 from mne.utils import catch_logging, check_version
@@ -223,8 +225,12 @@ def test_brain_data_gc(renderer_interactive_pyvistaqt, brain_gc):
     brain.close()
 
 
+def _reload_fail(name):
+    raise RuntimeError(f"Should not load another 3D backend, got {name}")
+
+
 @testing.requires_testing_data
-def test_brain_offscreen(renderer_offscreen, brain_gc):
+def test_brain_offscreen(renderer_offscreen, brain_gc, monkeypatch):
     """Test what is specific to the offscreen backend: no window, no time viewer."""
     stc = read_source_estimate(fname_stc, subject=subject)
     kwargs = dict(subjects_dir=subjects_dir, hemi="lh", size=(300, 250))
@@ -243,6 +249,13 @@ def test_brain_offscreen(renderer_offscreen, brain_gc):
     # closing the figure rather than the Brain cleans up the Brain too
     close_3d_figure(brain._renderer.figure)
     assert brain._cleaned
+    # a report does not fall back to its default of pyvistaqt
+    monkeypatch.setattr(renderer_offscreen, "_reload_backend", _reload_fail)
+    Report().add_stc(stc, "stc", subjects_dir=subjects_dir, n_time_points=1)
+    monkeypatch.undo()
+    for gui, kwargs_gui in ((coregistration, {}), (dipolefit, dict(evoked=None))):
+        with pytest.raises(RuntimeError, match="GUI is not available"):
+            gui(**kwargs_gui)
     stc.subject = "fsaverage"  # wrong, but it has the patch files a flat map needs
     stc.plot(surface="flat", **kwargs).close()
 

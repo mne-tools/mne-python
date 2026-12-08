@@ -80,6 +80,8 @@ the notebook 3d backend:
 The notebook 3d backend requires PyVista to be installed along with other packages,
 please follow :ref:`standard-instructions`.
 
+.. _headless_linux_server:
+
 Installing to a headless Linux server
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -190,6 +192,10 @@ To render 3D figures without any window, for example to save
 
    In [1]: import mne
    In [2]: mne.viz.set_3d_backend("offscreen")
+
+It still renders with OpenGL, so on a machine without a display it needs
+VTK 9.4 or newer and an EGL implementation, see :ref:`headless_linux_server`.
+With older VTK, a virtual display such as Xvfb is needed.
 
 Off-screen rendering with MESA
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
