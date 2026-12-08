@@ -182,9 +182,9 @@ def test_psd_array_welch_nperseg_kwarg():
     # test bad fmin/fmax
     with pytest.raises(ValueError, match="No frequencies found"):
         psd_array_welch(data, sfreq, fmin=10, fmax=1)
-    with pytest.raises(ValueError, match="must be less than or equal to fmax"):
+    with pytest.raises(ValueError, match="No frequencies found"):
         psd_array_multitaper(data, sfreq, fmin=10, fmax=1)
-    with pytest.raises(ValueError, match="No frequencies remain"):
+    with pytest.raises(ValueError, match="No frequencies found"):
         psd_array_multitaper(data, sfreq, fmin=10.01, fmax=10.02)
 
 
