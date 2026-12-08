@@ -3348,11 +3348,19 @@ class BaseEpochs(
             The name of the file, which should end with ``-epo.fif`` or
             ``-epo.fif.gz``.
         split_size : str | int
-            Large raw files are automatically split into multiple pieces. This
+            Large epochs files are automatically split into multiple pieces. This
             parameter specifies the maximum size of each piece. If the
             parameter is an integer, it specifies the size in Bytes. It is
-            also possible to pass a human-readable string, e.g., 100MB.
-            Note: Due to FIFF file limitations, the maximum split size is 2GB.
+            also possible to pass a human-readable string ending with ``"MB"``,
+            ``"GB"``, ``"MiB"``, or ``"GiB"`` (all parsed as binary powers of
+            two, e.g., ``"100MiB"`` or ``"100MB"``).
+
+            .. note:: Due to 32-bit FIFF file limitations, the maximum split
+                      size is 2 GiB (``"2GB"`` or ``"2GiB"``, ~2.15 GB in base
+                      10). External tools that append data or tags without
+                      re-splitting (such as MaxFilter) may fail near this limit;
+                      pass e.g. ``"1.9GiB"``, ``"1900MiB"``, or ``int(2e9)`` to
+                      leave headroom.
 
             .. versionadded:: 0.10.0
         fmt : str
