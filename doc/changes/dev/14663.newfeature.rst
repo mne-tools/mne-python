@@ -1,1 +1,0 @@
-Support ``"MiB"`` and ``"GiB"`` binary unit suffixes for ``split_size`` in :meth:`mne.io.Raw.save` and :meth:`mne.Epochs.save` and document the 2 GiB FIFF split limit, by `Ishaan Maheshwari`_.
