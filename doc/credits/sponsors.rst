@@ -12,7 +12,7 @@ Maintenance and development of MNE-Python is currently supported by the followin
 - |nih| **National Institutes of Health:**
   `R01-NS104585 <https://reporter.nih.gov/project-details/10175064>`_
 - |nsf| **US National Science Foundation:**
-  `2449064 <https://www.nsf.gov/awardsearch/showAward?AWD_ID=2449064>`_
+  `2449064 <https://www.nsf.gov/awardsearch/show-award/?AWD_ID=2449064>`_
 
 
 Past sponsors
@@ -29,8 +29,8 @@ Past sponsors
   `P41-EB015896 <https://reporter.nih.gov/project-details/9518908>`_,
   `P41-RR014075 <https://reporter.nih.gov/project-details/8098820>`_
 - |nsf| US National Science Foundation:
-  `0958669 <https://www.nsf.gov/awardsearch/showAward?AWD_ID=0958669>`_,
-  `1042134 <https://www.nsf.gov/awardsearch/showAward?AWD_ID=1042134>`_
+  `0958669 <https://www.nsf.gov/awardsearch/show-award/?AWD_ID=0958669>`_,
+  `1042134 <https://www.nsf.gov/awardsearch/show-award/?AWD_ID=1042134>`_
 - |erc| |erc_dk| European Research Council:
   `YStG-263584 <https://erc.easme-web.eu/?p=263584>`_,
   `YStG-676943 <https://erc.easme-web.eu/?p=676943>`_
