@@ -4,20 +4,8 @@
 
 """Read DICOM EEG files (the neurophysiology waveforms of DICOM Supplement 217).
 
-A DICOM waveform file holds a single dataset. The parts read here, and where:
-
-- the Patient and Acquisition attributes → :func:`_create_info`;
-- the Waveform Sequence, with one item per multiplex group (channels sampled together,
-  at one rate) → :func:`_read_dataset`, :func:`_parse_group`:
-
-  - its Channel Definition Sequence, one item per channel → :func:`_parse_channel`;
-  - its Waveform Data, the integer samples, interleaved (the first sample of every
-    channel, then the second...) → :func:`_read_samples`;
-
-- the Waveform Annotation Sequence → :func:`_read_annotations`.
-
-References: PS3.3 A.34 (the EEG, EMG, EOG and respiratory objects), C.10.9 (Waveform
-module) and C.10.10 (Waveform Annotation module); PS3.5 (encoding); PS3.16 (codes).
+References: PS3.3 A.34 (the IODs), C.10.9 (Waveform module), C.10.10 (Waveform
+Annotation module); PS3.5 (encoding); PS3.16 (codes).
 """
 
 import contextlib
@@ -146,32 +134,18 @@ def read_raw_dicom(
 
     Notes
     -----
-    A DICOM waveform stores integer samples, in one or several multiplex groups. The
-    channels of all the groups are read, scaled by their Channel Sensitivity, Channel
-    Sensitivity Correction Factor and Channel Baseline, in volts for the electrical
-    channels. When the groups have different sampling rates (e.g. a polysomnography),
-    the channels sampled at a lower rate are upsampled to the highest one, as
-    :func:`mne.io.read_raw_edf` does. The samples are read on demand (``preload=False``)
-    unless the transfer syntax requires decoding the whole file (e.g. Deflate).
+    The channels of all the multiplex groups are read, in volts for the electrical
+    channels; the channels sampled at a lower rate are upsampled as
+    :func:`mne.io.read_raw_edf` does. The samples are read on demand, unless the
+    transfer syntax requires decoding the whole file (e.g. Deflate).
 
-    The channel types come from the Modality of the object (EEG, EOG, EMG, RESP) or,
-    for the other channels of an EEG object, from a Channel Source Modifier of CID 34
-    (e.g. ``EOG``, ``ECG``) or a Channel Source of CID 3033 (EOG electrode). Channels in
-    a unit that is not a voltage are ``temperature`` (degree Celsius) or ``misc``
-    channels. The channels with a Channel Status ``QUESTIONABLE``, ``INVALID`` or
-    ``DISCONNECTED`` are marked as bad.
+    The channel types come from the Modality, a Channel Source Modifier (CID 34) or an
+    EOG lead (CID 3033); a Channel Status ``QUESTIONABLE``, ``INVALID`` or
+    ``DISCONNECTED`` marks a channel as bad. The annotations get the ``ch_names`` of
+    the channels they refer to, and the values of their Annotation Group in ``extras``.
 
-    The Waveform Annotation Sequence gives the annotations, at their sample positions,
-    time offsets or date times, with their Temporal Range Type (point, segment, several,
-    begin, end). An annotation that refers to some channels only gets their
-    ``ch_names``. The values attached to an annotation by an Annotation Group Number
-    (Numeric Value or Concept Code Sequence) are stored in its ``extras``.
-
-    Each object of a recording is a separate file (e.g. the EEG and the EMG of a
-    polysomnography): read them one at a time. The positions of the electrodes are not
-    stored in these objects (only the codes of the EEG leads); a standard montage can be
-    set with :meth:`mne.io.Raw.set_montage`. DICOM Waveform Annotation Structured
-    Reports (separate files) are not read.
+    Each object of a recording (e.g. the EEG and the EMG of a polysomnography) is a
+    separate file. The positions of the electrodes are not stored in these objects.
 
     .. versionadded:: 1.14
     """
@@ -290,11 +264,7 @@ class _Channel:
 
 @dataclass(frozen=True)
 class _Group:
-    """A multiplex group: an item of the Waveform Sequence (PS3.3 C.10.9.1).
-
-    Its samples are either read from the file, at ``offset``, or kept in ``data``
-    (when the whole file had to be decoded): exactly one of the two is set.
-    """
+    """A multiplex group (PS3.3 C.10.9.1): its samples at ``offset``, or in ``data``."""
 
     sfreq: float
     n_samples: int
@@ -310,14 +280,8 @@ class _Group:
         return len(self.channels)
 
 
-# --- Samples --------------------------------------------------------------------------
-
-
 def _read_samples(source, group, start, stop):
-    """Read the stored samples ``start:stop`` of a group, as (n_samples, n_channels).
-
-    ``source`` is the path of the file, or a file-like object.
-    """
+    """Read the stored samples ``start:stop`` of a group, (n_samples, n_channels)."""
     if group.data is not None:
         values = np.frombuffer(
             group.data, group.dtype, group.n_samples * group.n_channels
@@ -331,25 +295,16 @@ def _read_samples(source, group, start, stop):
 
 
 def _upsample(fname, group, n_times):
-    """Return the stored channels of a low-rate group, upsampled to ``n_times``.
-
-    As :func:`mne.io.read_raw_edf` does: whole channels, without padding.
-    """
+    """Upsample a low-rate group as read_raw_edf: whole channels, no padding."""
     stored = _read_samples(fname, group, 0, group.n_samples).T.astype(np.float64)
     return resample(stored, n_times, group.n_samples, npad=0, axis=-1, verbose=False)
 
 
-# --- Dataset and multiplex groups -----------------------------------------------------
-
-
 def _read_dataset(fname):
-    """Read the dataset and its multiplex groups, if possible without their samples.
+    """Read the dataset and its multiplex groups, without their samples if possible.
 
-    pydicom reads the dataset up to the Waveform Sequence. In Explicit VR Little Endian
-    (the usual transfer syntax), the items of the sequence are then read without their
-    samples, of which only the position in the file is kept (see
-    :func:`_locate_waveform_data`). Otherwise (Implicit VR, Deflate), pydicom decodes
-    the whole file and the samples are kept in memory.
+    In Explicit VR Little Endian, only the position of the samples is kept (see
+    :func:`_locate_waveform_data`); otherwise, pydicom decodes the whole file.
     """
     import pydicom
     from pydicom.charset import convert_encodings
@@ -409,9 +364,9 @@ def _check_sop_class(ds, name):
 def _locate_waveform_data(fid, encodings):
     """Read the items of the Waveform Sequence, without their samples.
 
-    pydicom cannot skip the samples by itself: it reads every value of a sequence, even
-    a large one. ``fid`` is just after the dataset read by pydicom, at the Waveform
-    Sequence of an Explicit VR Little Endian file, encoded as (PS3.5 7.1.2, 7.5)::
+    pydicom reads every value of a sequence: here, it reads the elements of each item
+    and stops at its Waveform Data, of which only the position is kept (PS3.5 7.1.2,
+    7.5)::
 
         5400,0100 | "SQ" | 0000 | length              the Waveform Sequence
           FFFE,E000 | length                          an item (a multiplex group)
@@ -420,10 +375,8 @@ def _locate_waveform_data(fid, encodings):
             samples                                   skipped, their position kept
           FFFE,E000 | length                          the next item...
 
-    Only these headers are read here; pydicom reads the elements of each item, and
-    stops at its Waveform Data. Returns ``[(item, position of its samples)]``, or
-    ``None`` if a length is undefined or an item has no Waveform Data: the whole file
-    then has to be decoded.
+    Returns ``[(item, position of its samples)]``, or ``None`` (undefined length, no
+    Waveform Data) when the whole file has to be decoded.
     """
     from pydicom.filereader import read_dataset
 
@@ -453,11 +406,9 @@ def _locate_waveform_data(fid, encodings):
 
 
 def _read_header(fid, explicit_vr):
-    """Read the tag and the 4-byte value length of an item or of an element.
+    """Read the tag and 4-byte length of an item, or of an explicit VR element.
 
-    An item header is a tag and a length; the header of an explicit VR element whose
-    length takes 4 bytes (e.g. SQ, OB, OW) has its VR and 2 reserved bytes in between.
-    Returns ``(None, None)`` at the end of the file.
+    The header of an element has its VR and 2 reserved bytes between them.
     """
     header = struct.Struct("<HH4xI" if explicit_vr else "<HHI")
     data = fid.read(header.size)
@@ -468,10 +419,7 @@ def _read_header(fid, explicit_vr):
 
 
 def _check_groups(groups, name):
-    """Return the sampling rate and the number of samples of the Raw.
-
-    They are those of the groups with the highest rate (the others are upsampled).
-    """
+    """Return the sampling rate and number of samples of the fastest groups."""
     if not groups:
         raise ValueError(f"{name} has no waveform (its Waveform Sequence is empty)")
     sfreq = max(group.sfreq for group in groups)
@@ -514,9 +462,6 @@ def _parse_group(item, first, offset, default_type):
     )
 
 
-# --- Channels -------------------------------------------------------------------------
-
-
 def _parse_channel(item, default_type, index):
     """Return the channel of an item of the Channel Definition Sequence."""
     source = _first_item(item, "ChannelSourceSequence")
@@ -549,12 +494,9 @@ def _channel_name(item, source, index):
 
 
 def _channel_type(item, source, default_type, unit, fiff_unit):
-    """Return the MNE type of a channel.
+    """Return the MNE type of a channel: Modality, CID 34 modifier, CID 3033 source.
 
-    It is the type of the object (its Modality), unless a Channel Source Modifier of
-    CID 34 gives another one, or the Channel Source is an EOG electrode (CID 3033). A
-    channel whose unit is not a voltage cannot be an electrical channel: it is then a
-    ``temperature`` (``Cel``) or a ``misc`` channel.
+    A channel whose unit is not a voltage is a ``temperature`` or ``misc`` channel.
     """
     ch_type = default_type
     for modifier in item.get("ChannelSourceModifiersSequence") or []:
@@ -579,9 +521,7 @@ def _is_eog_lead(source):
 def _channel_unit(item):
     """Return the UCUM unit of a channel, its factor to SI units and its FIFF unit.
 
-    Voltages are converted to volts. A channel without units is assumed to be in µV
-    (the usual unit of EEG; :func:`_warn_missing_units` warns about it). Other units
-    (e.g. ``Cel``) are kept as they are.
+    Voltages are converted to volts; a channel without units is assumed to be in µV.
     """
     code = _first_item(item, "ChannelSensitivityUnitsSequence")
     unit = str(code.get("CodeValue", "")).strip() if code is not None else ""
@@ -591,9 +531,6 @@ def _channel_unit(item):
     if unit in _VOLTS:
         return unit, _VOLTS[unit], FIFF.FIFF_UNIT_V
     return unit, 1.0, FIFF.FIFF_UNIT_CEL if unit == "Cel" else FIFF.FIFF_UNIT_NONE
-
-
-# --- Measurement info -----------------------------------------------------------------
 
 
 def _create_info(ds, groups, channels, sfreq, acquisition):
@@ -657,9 +594,6 @@ def _subject_info(ds):
     return subject_info
 
 
-# --- Dates ----------------------------------------------------------------------------
-
-
 def _timezone(ds):
     """Return the Timezone Offset From UTC of the dataset (PS3.3 C.12.1.1.8), or UTC."""
     value = str(ds.get("TimezoneOffsetFromUTC", "") or "").strip()
@@ -702,17 +636,11 @@ def _parse_date(value):
     return None if date is None else dt.date(date.year, date.month, date.day)
 
 
-# --- Annotations ----------------------------------------------------------------------
-
-
 def _read_annotations(ds, groups, ch_names, duration, acquisition, orig_time):
     """Read the Waveform Annotation Sequence (PS3.3 C.10.10), or return ``None``.
 
-    An item with a text (Unformatted Text Value) or a coded concept (Concept Name Code
-    Sequence) is an annotation. An item without text that gives the value of a concept
-    (Numeric Value or Concept Code Sequence) and has an Annotation Group Number is a
-    value of its group: it goes to the ``extras`` of the first annotation of the group,
-    under the name of the concept.
+    The items without text that give the value of a concept of an Annotation Group go
+    to the ``extras`` of the first annotation of the group.
     """
     items = ds.get("WaveformAnnotationSequence") or []
     if not items:
@@ -777,11 +705,9 @@ def _annotation_description(item):
 
 
 def _temporal_ranges(item, groups, referenced, duration, acquisition):
-    """Return the ``[(onset, duration)]`` of an annotation, in s (PS3.3 C.10.10.1.2).
+    """Return the ``[(onset, duration)]`` of an annotation (PS3.3 C.10.10.1.2).
 
-    The positions are samples (of the first referenced group), time offsets or date
-    times; the Temporal Range Type says how to read them. An annotation without any
-    position is about the whole recording.
+    No position (samples, time offsets or date times): the whole recording.
     """
     number = referenced[0] if referenced and 1 <= referenced[0] <= len(groups) else 1
     sfreq = groups[number - 1].sfreq
@@ -820,8 +746,7 @@ def _temporal_ranges(item, groups, referenced, duration, acquisition):
 def _referenced_names(referenced, groups, ch_names):
     """Return the channels of an annotation (empty: all), from (group, channel) pairs.
 
-    Group and channel numbers start at 1; channel 0 means all the channels of the
-    group. An annotation that only refers to whole groups is about all the channels.
+    The numbers start at 1; channel 0 means all the channels of the group.
     """
     pairs = list(zip(referenced[0::2], referenced[1::2]))
     if all(channel == 0 for _, channel in pairs):
@@ -834,9 +759,6 @@ def _referenced_names(referenced, groups, ch_names):
         indices = range(group.n_channels) if channel == 0 else [channel - 1]
         names += [ch_names[group.first + i] for i in indices if i < group.n_channels]
     return tuple(dict.fromkeys(names))
-
-
-# --- pydicom helpers ------------------------------------------------------------------
 
 
 def _first_item(item, keyword):
