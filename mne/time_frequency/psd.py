@@ -329,7 +329,7 @@ def psd_array_welch(
                 "per-channel contamination."
             )
         x_splits = [arr for arr in np.array_split(x, n_jobs) if arr.size != 0]
-        agg_func = np.concatenate
+        agg_func = partial(np.concatenate, axis=0)
         funcs = [_func] * len(x_splits)
     f_spect = parallel(
         my_spect_func(d, func=fn, freq_sl=freq_sl, average=average, output=output)
