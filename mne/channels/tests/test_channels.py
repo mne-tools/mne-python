@@ -266,6 +266,14 @@ def test_read_builtin_ch_adjacency_picks(name, picks):
     assert_array_equal(ch_subset_names, subset_names)
 
 
+def test_read_easycap_m1_adjacency():
+    """Test that the standard montage name resolves to the same adjacency."""
+    expected_adjacency, expected_names = read_ch_adjacency("easycapM1")
+    adjacency, names = read_ch_adjacency("easycap-M1")
+    assert names == expected_names
+    assert (adjacency != expected_adjacency).nnz == 0
+
+
 def test_read_ch_adjacency(tmp_path):
     """Test reading channel adjacency templates."""
     a = partial(np.array, dtype="<U7")
