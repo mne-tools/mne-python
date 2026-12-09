@@ -1,0 +1,1 @@
+Fix :meth:`mne.Annotations.save` and :func:`mne.read_annotations` for ``.txt`` files, which raised a ``UnicodeEncodeError`` or ``UnicodeDecodeError`` (or wrote a file that could not be read back) for annotation descriptions with non-ASCII characters, by :newcontrib:`Aniruddh Vijayvargia`.
