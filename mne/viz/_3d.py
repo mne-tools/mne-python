@@ -2333,8 +2333,15 @@ def plot_source_estimates(
 ):
     """Plot SourceEstimate.
 
+    .. note::
+       This function is not guaranteed to give the correct output for every
+       input type. For optimal behavior, prefer :meth:`mne.SourceEstimate.plot`
+       for surface source estimates and :meth:`mne.VolSourceEstimate.plot_3d`
+       for volume source estimates.
+
     Parameters
     ----------
+
     stc : SourceEstimate
         The source estimates to plot.
     subject : str | None
