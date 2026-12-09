@@ -6,7 +6,6 @@
 
 from copy import deepcopy
 from functools import partial
-from inspect import signature
 
 import numpy as np
 
@@ -53,7 +52,7 @@ from ..utils.spectrum import (
     _split_psd_kwargs,
 )
 from .multitaper import _psd_from_mt, psd_array_multitaper
-from .psd import _check_nfft, psd_array_welch
+from .psd import psd_array_welch
 
 
 class SpectrumMixin:
@@ -918,12 +917,19 @@ class BaseSpectrum(ContainsMixin, UpdateChannelsMixin):
         # this is *expected* shape, it gets asserted later in _check_values()
         # (and then deleted afterwards)
         self._shape = (len(self.ch_names), len(self.freqs))
-        # append n_welch_segments (use "" as .get() default since None considered valid)
+        # Append the segment count (None is a valid value for average).
         is_unagged = (
             self.method == "welch" or method_kw.get("n_per_seg") is not None
         ) and method_kw.get("average", "") in (None, False)
         if is_unagged:
-            n_segments = _compute_n_segments(data.shape[-1], self.method, method_kw)
+            if self.method == "welch":
+                # Welch counts windows separately within each good data span.
+                n_segments = self._data.shape[-1]
+            else:  # mirror the clipping in psd_array_multitaper
+                n_times = data.shape[-1]
+                n_per_seg = min(method_kw["n_per_seg"], n_times)
+                n_overlap = method_kw.get("n_overlap", 0)
+                n_segments = (n_times - n_overlap) // (n_per_seg - n_overlap)
             self._shape += (n_segments,)
         # insert n_tapers
         if self._returns_complex_tapers(**method_kw):
@@ -2822,25 +2828,6 @@ def _check_ci(ci):
     else:
         _check_option("ci", ci, [None, "sd", "range"])
     return ci
-
-
-def _compute_n_segments(n_times, method, method_kw):
-    if method == "multitaper":  # mirror the clipping in psd_array_multitaper
-        n_per_seg = min(method_kw["n_per_seg"], n_times)
-        n_overlap = method_kw.get("n_overlap", 0)
-        return (n_times - n_overlap) // (n_per_seg - n_overlap)
-    # get default values from psd_array_welch
-    _defaults = dict()
-    for param in ("n_fft", "n_per_seg", "n_overlap"):
-        _defaults[param] = signature(psd_array_welch).parameters[param].default
-    # override defaults with user-specified values
-    for key, val in _defaults.items():
-        _defaults.update({key: method_kw.get(key, val)})
-    # sanity check values / replace `None`s with real numbers
-    n_fft, n_per_seg, n_overlap = _check_nfft(n_times, **_defaults)
-    # compute expected number of segments
-    step = n_per_seg - n_overlap
-    return (n_times - n_overlap) // step
 
 
 def _validate_method(method, instance_type):

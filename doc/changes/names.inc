@@ -158,6 +158,7 @@
 .. _Florian Hofer: https://github.com/hofaflo
 .. _Florin Pop: https://github.com/florin-pop
 .. _Frankie Robertson: https://github.com/frankier
+.. _Franklin: https://github.com/lrgthu
 .. _Frederik D. Weber: https://github.com/Frederik-D-Weber
 .. _Fu-Te Wong: https://github.com/zuxfoucault
 .. _Gansheng Tan: https://github.com/GanshengT
