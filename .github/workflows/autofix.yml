@@ -26,7 +26,6 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v7.1.0
       - run: |
-          python -m pip install --upgrade "pip>=25.1"
           pip install --group tools
       - run: python ./tools/dev/ensure_headers.py
       - run: vulture
