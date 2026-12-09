@@ -66,10 +66,13 @@ Compute ``adjacency`` matrices for cluster-level statistics:
 .. currentmodule:: mne
 
 .. autosummary::
-   :toctree: ../generated/
 
    channels.find_ch_adjacency
    channels.read_ch_adjacency
+
+.. autosummary::
+   :toctree: ../generated/
+
    label_adjacency
    spatial_dist_adjacency
    spatial_src_adjacency
