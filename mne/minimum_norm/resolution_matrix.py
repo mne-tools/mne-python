@@ -191,6 +191,7 @@ def _get_psf_ctf(
             subject=subject,
             vector=vector,
             source_nn=nn,
+            is_signed=vector or n_verts == n_r,
         )
         stcs.append(stc)
         pca_vars.append(pca_var)

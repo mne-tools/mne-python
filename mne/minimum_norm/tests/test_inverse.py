@@ -1195,6 +1195,10 @@ def test_apply_inverse_cov(method, pick_ori):
         prepared=True,
         lambda2=lambda2,
     )
+    assert stc_raw.method == method
+    assert stc_raw.is_signed is True
+    assert stc_cov.method == method
+    assert stc_cov.is_signed is False
     n_sources = np.prod(stc_cov.data.shape[:-1])
     raw_data = stc_raw.data.reshape(n_sources, -1)
     exp_res = np.diag(np.cov(raw_data, ddof=1)).copy()

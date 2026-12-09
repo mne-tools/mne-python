@@ -85,7 +85,9 @@ def test_sparse_morph():
         np.sort(rng.permutation(np.arange(10242))[:6]),
     ]
     data = rng.standard_normal((10, 1))
-    stc_fs = SourceEstimate(data, vertices_fs, 1, 1, "fsaverage")
+    stc_fs = SourceEstimate(
+        data, vertices_fs, 1, 1, "fsaverage", method="dSPM", is_signed=False
+    )
     spheres_fs = [
         mne.read_surface(subjects_dir / "fsaverage" / "surf" / f"{hemi}.sphere.reg")[0]
         for hemi in ("lh", "rh")
@@ -103,6 +105,8 @@ def test_sparse_morph():
         subjects_dir=subjects_dir,
     )
     stc_sample = morph_fs_sample.apply(stc_fs)
+    assert stc_sample.method == "dSPM"
+    assert stc_sample.is_signed is False
     offset = 0
     orders = list()
     for v1, s1, v2, s2 in zip(

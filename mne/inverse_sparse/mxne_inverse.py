@@ -141,6 +141,7 @@ def _make_sparse_stc(
     tstep,
     active_is_idx=False,
     pick_ori=None,
+    method=None,
     verbose=None,
 ):
     source_nn = forward["source_nn"]
@@ -184,6 +185,8 @@ def _make_sparse_stc(
         src[0]["subject_his_id"],
         vector=vector,
         source_nn=source_nn,
+        method=method,
+        is_signed=is_fixed_orient(forward) or vector,
     )
 
 
@@ -726,7 +729,13 @@ def mixed_norm(
             )
         else:
             out = _make_sparse_stc(
-                Xe, active_set, forward, tmin, tstep, pick_ori=pick_ori
+                Xe,
+                active_set,
+                forward,
+                tmin,
+                tstep,
+                pick_ori=pick_ori,
+                method="MxNE",
             )
         outs.append(out)
         cnt += len(e.times)
@@ -1083,6 +1092,7 @@ def tf_mixed_norm(
             evoked.times[0],
             1.0 / info["sfreq"],
             pick_ori=pick_ori,
+            method="TF-MxNE",
         )
 
     logger.info("[done]")

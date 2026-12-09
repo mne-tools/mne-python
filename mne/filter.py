@@ -3435,6 +3435,12 @@ class FilterMixin:
             )
             for pp, p in enumerate(picks):
                 self._data[..., p, :] = data_picks_new[pp]
+        if (
+            isinstance(self, _BaseSourceEstimate)
+            and envelope
+            and len(picks) == len(self._data)
+        ):
+            self.is_signed = False
         return self
 
 

@@ -1184,6 +1184,8 @@ def _apply_inverse(
         vector=(pick_ori == "vector"),
         source_nn=source_nn,
         src_type=src_type,
+        method=method,
+        is_signed=not (is_free_ori and pick_ori != "vector"),
     )
 
     return (stc, residual) if return_residual else stc
@@ -1367,6 +1369,8 @@ def apply_inverse_raw(
         vector=(pick_ori == "vector"),
         source_nn=source_nn,
         src_type=src_type,
+        method=method,
+        is_signed=not (is_free_ori and pick_ori != "vector"),
     )
     logger.info("[done]")
 
@@ -1456,6 +1460,8 @@ def _apply_inverse_epochs_gen(
             vector=(pick_ori == "vector"),
             source_nn=source_nn,
             src_type=src_type,
+            method=method,
+            is_signed=not (is_free_ori and pick_ori != "vector"),
         )
 
         yield stc
@@ -1835,7 +1841,15 @@ def apply_inverse_cov(
     sol = np.sum(K * sol.T, axis=1, keepdims=True)
     # Reshape back to (n_src, ..., 1)
     sol = sol.reshape(stc.data.shape[:-1] + (1,), copy=False)
-    stc = stc.__class__(sol, stc.vertices, stc.tmin, stc.tstep, stc.subject)
+    stc = stc.__class__(
+        sol,
+        stc.vertices,
+        stc.tmin,
+        stc.tstep,
+        stc.subject,
+        method=method,
+        is_signed=False,
+    )
     if combine:  # combine the three directions
         logger.info("    Combining the current components...")
         np.sqrt(stc.data, out=stc.data)

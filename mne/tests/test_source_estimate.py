@@ -554,13 +554,31 @@ def test_stc_attributes():
         SourceEstimate(data, stc.vertices, 0, 1)
     stc = SourceEstimate(data[:, 0, 0], stc.vertices, 0, 1)
     assert stc.data.shape == (len(data), 1)
+    assert stc.method is None
+    assert stc.is_signed is None
+    stc_prov = SourceEstimate(
+        stc.data, stc.vertices, 0, 1, method="dSPM", is_signed=False
+    )
+    assert stc_prov.method == "dSPM"
+    assert stc_prov.is_signed is False
+    assert "method : dSPM, unsigned" in repr(stc_prov)
+    with pytest.raises(TypeError, match="method"):
+        SourceEstimate(stc.data, stc.vertices, 0, 1, method=123)
+    with pytest.raises(TypeError, match="is_signed"):
+        SourceEstimate(stc.data, stc.vertices, 0, 1, is_signed="no")
+    with pytest.raises(TypeError, match="is_signed"):
+        SourceEstimate(stc.data, stc.vertices, 0, 1, is_signed=1)
 
 
 def test_io_stc(tmp_path):
     """Test IO for STC files."""
     stc = _fake_stc()
+    stc.method = "dSPM"
+    stc.is_signed = False
     stc.save(tmp_path / "tmp.stc")
     stc2 = read_source_estimate(tmp_path / "tmp.stc")
+    assert stc2.method is None
+    assert stc2.is_signed is None
 
     assert_array_almost_equal(stc.data, stc2.data)
     assert_array_almost_equal(stc.tmin, stc2.tmin)
@@ -591,8 +609,12 @@ def test_io_stc_h5(tmp_path, is_complex, vector):
     pytest.importorskip("h5io")
     if vector:
         stc = _fake_vec_stc(is_complex=is_complex)
+        stc.method = "LCMV"
+        stc.is_signed = True
     else:
         stc = _fake_stc(is_complex=is_complex)
+        stc.method = "dSPM"
+        stc.is_signed = False
     match = "can only be written" if vector else "Invalid value for the 'ftype"
     with pytest.raises(ValueError, match=match):
         stc.save(tmp_path / "tmp.h5", ftype="foo")
@@ -611,12 +633,34 @@ def test_io_stc_h5(tmp_path, is_complex, vector):
     pytest.raises(RuntimeError, read_source_estimate, out_name, subject="bar")
     for stc_new in stc3, stc4, stc5:
         assert_equal(stc_new.subject, stc.subject)
+        assert stc_new.method == stc.method
+        assert stc_new.is_signed is stc.is_signed
         assert_array_equal(stc_new.data, stc.data)
         assert_array_equal(stc_new.tmin, stc.tmin)
         assert_array_equal(stc_new.tstep, stc.tstep)
         assert_equal(len(stc_new.vertices), len(stc.vertices))
         for v1, v2 in zip(stc_new.vertices, stc.vertices):
             assert_array_equal(v1, v2)
+    # Legacy .h5 files without provenance keys default to None
+    import h5io
+
+    legacy_fname = tmp_path / "legacy-stc.h5"
+    h5io.write_hdf5(
+        legacy_fname,
+        dict(
+            vertices=stc.vertices,
+            data=stc.data,
+            tmin=stc.tmin,
+            tstep=stc.tstep,
+            subject=stc.subject,
+            src_type=stc._src_type,
+        ),
+        title="mnepython",
+        overwrite=True,
+    )
+    stc_legacy = read_source_estimate(legacy_fname)
+    assert stc_legacy.method is None
+    assert stc_legacy.is_signed is None
 
 
 def test_io_w(tmp_path):
@@ -677,6 +721,29 @@ def test_stc_arithmetic():
     assert_array_equal(stc_mean.data, stc.data.mean(1, keepdims=True))
     vec_stc_mean = vec_stc.mean()
     assert_array_equal(vec_stc_mean.data, vec_stc.data.mean(2, keepdims=True))
+
+    # Provenance propagation across arithmetic and signal operations
+    stc_signed = SourceEstimate(
+        stc.data.copy(), stc.vertices, 0, 0.1, method="MNE", is_signed=True
+    )
+    stc_mag = SourceEstimate(
+        np.abs(stc.data), stc.vertices, 0, 0.1, method="dSPM", is_signed=False
+    )
+    assert abs(stc_signed).method == "MNE"
+    assert abs(stc_signed).is_signed is False
+    assert (stc_signed**2).is_signed is False
+    assert stc_signed.sqrt().is_signed is False
+    assert (stc_mag - stc_mag).method == "dSPM"
+    assert (stc_mag - stc_mag).is_signed is False
+    assert (-stc_mag).is_signed is False
+    assert (stc_mag * 2).is_signed is False
+    mixed = stc_signed + stc_mag
+    assert mixed.method is None
+    assert mixed.is_signed is None
+    assert (stc_signed * stc_signed).is_signed is None
+    assert stc_mag.mean().method == "dSPM"
+    assert stc_mag.mean().is_signed is False
+    assert stc_signed.copy().apply_hilbert(envelope=True).is_signed is False
 
 
 @pytest.mark.slowtest
@@ -882,6 +949,12 @@ def test_extract_label_time_course(kind, vector):
 
     # test the different modes
     modes = ["mean", "mean_flip", "pca_flip", "max", "auto", None]
+    stc_unsigned = stcs[0].copy()
+    stc_unsigned.is_signed = False
+    assert_allclose(
+        extract_label_time_course(stc_unsigned, labels, src, mode="auto"),
+        extract_label_time_course(stc_unsigned, labels, src, mode="mean"),
+    )
 
     for mode in modes:
         if vector and mode not in ("mean", "max", "auto"):
@@ -1487,12 +1560,15 @@ def test_vec_stc_basic(tmp_path, klass, kind, dtype):
         magnitudes = np.tile(magnitudes, 2)
         normals = np.tile(normals, 2)
         directions = np.tile(directions, (2, 1))
-    stc = klass(data, verts, 0, 1, "foo")
+    stc = klass(data, verts, 0, 1, "foo", method="LCMV", is_signed=True)
     amplitudes = amplitudes[:, np.newaxis]
     magnitudes = magnitudes[:, np.newaxis]
 
     # Magnitude of the vectors
-    assert_array_equal(stc.magnitude().data, magnitudes)
+    stc_mag = stc.magnitude()
+    assert_array_equal(stc_mag.data, magnitudes)
+    assert stc_mag.method == "LCMV"
+    assert stc_mag.is_signed is False
 
     # Vector components projected onto the vertex normals
     if kind in ("vol", "mixed"):
@@ -1501,11 +1577,15 @@ def test_vec_stc_basic(tmp_path, klass, kind, dtype):
     else:
         normal = stc.project("normal", src)[0]
         assert_allclose(normal.data[:, 0], normals)
+        assert normal.method == "LCMV"
+        assert normal.is_signed is True
 
     # Maximal-variance component, either to keep amps pos or to align to src-nn
     projected, got_directions = stc.project("pca")
     assert_allclose(got_directions, directions)
     assert_allclose(projected.data, amplitudes)
+    assert projected.method == "LCMV"
+    assert projected.is_signed is True
     projected, got_directions = stc.project("pca", src)
     flips = np.array([[1], [1], [-1.0], [1]])
     if klass is MixedVectorSourceEstimate:
@@ -1516,6 +1596,8 @@ def test_vec_stc_basic(tmp_path, klass, kind, dtype):
     out_name = tmp_path / "temp.h5"
     stc.save(out_name)
     stc_read = read_source_estimate(out_name)
+    assert stc_read.method == "LCMV"
+    assert stc_read.is_signed is True
     assert_allclose(stc.data, stc_read.data)
     assert len(stc.vertices) == len(stc_read.vertices)
     for v1, v2 in zip(stc.vertices, stc_read.vertices):
@@ -1623,6 +1705,8 @@ def test_vec_stc_inv_free(invs, pick_ori):
     """Test vector STC behavior with two free-orientation inverses."""
     evoked, free, free_surf, _, _, _ = invs
     stc_free = apply_inverse(evoked, free, pick_ori=pick_ori)
+    assert stc_free.method == "dSPM"
+    assert stc_free.is_signed is (pick_ori is not None)
     stc_free_surf = apply_inverse(evoked, free_surf, pick_ori=pick_ori)
     assert_allclose(stc_free.data, stc_free_surf.data, atol=1e-5)
 
@@ -1641,6 +1725,8 @@ def test_vec_stc_inv_fixed(invs, pick_ori):
     """Test vector STC behavior with fixed-orientation inverses."""
     evoked, _, _, _, fixed, fixedish = invs
     stc_fixed = apply_inverse(evoked, fixed)
+    assert stc_fixed.method == "dSPM"
+    assert stc_fixed.is_signed is True
     stc_fixed_vector = apply_inverse(evoked, fixed, pick_ori="vector")
     assert_allclose(
         stc_fixed.data, stc_fixed_vector.project("normal", fixed["src"])[0].data
@@ -2179,3 +2265,102 @@ def test_apply_function_stc():
     stc.apply_function(fun, n_jobs=2)
     for idx in range(n_vertices):
         assert_allclose(stc.data[idx, :], 4 * stc_copy.data[idx, :])
+
+
+def test_stc_provenance_and_on_bad_mode():
+    """Test provenance from solvers and on_bad_mode in label extraction."""
+    # Label extraction guard with synthetic surface SourceSpaces
+    nn = np.array([[0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+    src_surf = SourceSpaces(
+        [
+            dict(nn=nn[:2], vertno=np.array([0, 1]), type="surf", subject_his_id=None),
+            dict(nn=nn[2:], vertno=np.array([0, 1]), type="surf", subject_his_id=None),
+        ]
+    )
+    label = Label(np.array([0, 1]), hemi="lh")
+    verts = [np.array([0, 1]), np.array([0, 1])]
+    data = np.array([[1.0, 2.0], [3.0, 4.0], [0.0, 0.0], [0.0, 0.0]])
+    stc_mag = SourceEstimate(data, verts, 0.0, 0.1, method="dSPM", is_signed=False)
+    stc_signed = SourceEstimate(data, verts, 0.0, 0.1, method="dSPM", is_signed=True)
+    stc_legacy = SourceEstimate(data, verts, 0.0, 0.1)
+
+    with pytest.raises(ValueError, match="Invalid value for the 'on_bad_mode'"):
+        extract_label_time_course(stc_mag, label, src_surf, on_bad_mode="bad")
+    assert_allclose(
+        stc_mag.extract_label_time_course(label, src_surf, mode="auto"),
+        stc_mag.extract_label_time_course(label, src_surf, mode="mean"),
+    )
+    assert_allclose(
+        stc_signed.extract_label_time_course(label, src_surf, mode="auto"),
+        stc_signed.extract_label_time_course(label, src_surf, mode="mean_flip"),
+    )
+    assert_allclose(
+        stc_legacy.extract_label_time_course(label, src_surf, mode="auto"),
+        stc_legacy.extract_label_time_course(label, src_surf, mode="mean_flip"),
+    )
+    for bad_mode in ("mean_flip", "pca_flip"):
+        with pytest.raises(ValueError, match=f"Cannot use mode='{bad_mode}'"):
+            stc_mag.extract_label_time_course(label, src_surf, mode=bad_mode)
+        with pytest.warns(RuntimeWarning, match=f"Cannot use mode='{bad_mode}'"):
+            out_warn = extract_label_time_course(
+                stc_mag, label, src_surf, mode=bad_mode, on_bad_mode="warn"
+            )
+        out_ign = stc_mag.extract_label_time_course(
+            label, src_surf, mode=bad_mode, on_bad_mode="ignore"
+        )
+        assert_allclose(out_warn, out_ign)
+
+    # Synthetic inverse & beamformer provenance (runs without external testing data)
+    ch_names = ["EEG 001", "EEG 002", "EEG 003", "EEG 004"]
+    info = mne.create_info(ch_names, 100.0, "eeg")
+    montage = mne.channels.make_dig_montage(
+        ch_pos=dict(
+            zip(
+                ch_names,
+                [
+                    [0.0, 0.08, 0.0],
+                    [0.0, -0.08, 0.0],
+                    [0.06, 0.0, 0.04],
+                    [-0.06, 0.0, 0.04],
+                ],
+            )
+        ),
+        coord_frame="head",
+    )
+    info.set_montage(montage)
+    src_vol = mne.setup_volume_source_space(
+        pos=dict(rr=np.array([[0.0, 0.0, 0.02], [0.02, 0.0, 0.02]]), nn=nn[:2]),
+        sphere=(0.0, 0.0, 0.0, 0.09),
+    )
+    rng_local = np.random.default_rng(0)
+    evoked = EvokedArray(rng_local.standard_normal((4, 10)), info, tmin=0.0)
+    evoked.set_eeg_reference("average", projection=True)
+    fwd = mne.make_forward_solution(evoked.info, None, src_vol, mne.make_sphere_model())
+    cov = mne.make_ad_hoc_cov(evoked.info)
+    cov["data"] = np.diag(cov["data"])
+    cov["diag"] = False
+    inv_free = make_inverse_operator(evoked.info, fwd, cov, loose=1.0)
+    assert apply_inverse(evoked, inv_free, method="MNE").method == "MNE"
+    assert apply_inverse(evoked, inv_free, method="MNE").is_signed is False
+    assert apply_inverse(evoked, inv_free, method="dSPM", pick_ori="vector").is_signed
+    assert not mne.minimum_norm.apply_inverse_cov(cov, evoked.info, inv_free).is_signed
+    raw_syn = mne.io.RawArray(rng_local.standard_normal((4, 20)), evoked.info)
+    stc_raw = mne.minimum_norm.apply_inverse_raw(
+        raw_syn, inv_free, 1.0 / 9.0, "sLORETA"
+    )
+    assert stc_raw.method == "sLORETA"
+    assert stc_raw.is_signed is False
+    epochs_syn = mne.EpochsArray(rng_local.standard_normal((2, 4, 10)), evoked.info)
+    stc_ep = apply_inverse_epochs(epochs_syn, inv_free, 1.0 / 9.0, "dSPM")[0]
+    assert stc_ep.method == "dSPM"
+    assert stc_ep.is_signed is False
+
+    filters = mne.beamformer.make_lcmv(evoked.info, fwd, cov, reg=0.05, pick_ori=None)
+    stc_lcmv = mne.beamformer.apply_lcmv(evoked, filters)
+    assert stc_lcmv.method == "LCMV"
+    assert stc_lcmv.is_signed is False
+    assert mne.beamformer.apply_lcmv_cov(cov, filters).is_signed is False
+    filters_mp = mne.beamformer.make_lcmv(
+        evoked.info, fwd, cov, reg=0.05, pick_ori="max-power"
+    )
+    assert mne.beamformer.apply_lcmv(evoked, filters_mp).is_signed is True

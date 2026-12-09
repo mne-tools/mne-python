@@ -1371,10 +1371,10 @@ Valid values for ``mode`` are:
     sign-flip ensures that extracting time courses from the same label in
     similar STCs does not result in 180° direction/phase changes.
 - ``'auto'`` (default)
-    Uses ``'mean_flip'`` when a standard source estimate is applied, and
-    ``'mean'`` when a vector source estimate is supplied. Standard source
-    estimates include non-negative ones, for which ``'mean'`` is usually
-    preferable (see ``'mean_flip'`` above).
+    Uses ``'mean_flip'`` when a signed (or unknown) scalar surface or
+    subcortical source estimate is applied, and ``'mean'`` when a vector,
+    volume, or unsigned/magnitude (``stc.is_signed is False``) source estimate
+    is supplied.
 - ``None``
     No aggregation is performed, and an array of shape ``(n_vertices, n_times)``
     is returned.
@@ -2402,6 +2402,14 @@ inversion : 'single' | 'matrix'
     Defaults to ``'matrix'``.
 """
 
+docdict["is_signed_stc"] = """
+is_signed : bool | None
+    Whether the source estimate values are signed (``True``),
+    unsigned/magnitude (``False``), or unknown (``None``).
+
+    .. versionadded:: 1.14
+"""
+
 docdict["item"] = """
 item : int | slice | array-like | str
 """
@@ -2871,6 +2879,14 @@ method : str
     respectively.
 """
 
+docdict["method_stc"] = """
+method : str | None
+    The inverse or estimation method used to compute the source estimate
+    (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+    .. versionadded:: 1.14
+"""
+
 _method_tfr_template = """
 method : ``'morlet'`` | ``'multitaper'``{literals} | None
     Spectrotemporal power estimation method. ``'morlet'`` uses Morlet wavelets,
@@ -3222,6 +3238,17 @@ on_bad_hpi_match : str
     Can be ``'raise'`` to raise an error, ``'warn'`` (default) to emit a warning, or
     ``'ignore'`` to ignore when there is poor matching of HPI coordinates (>10mm
     difference) for device - head transform.
+"""
+
+docdict["on_bad_mode_eltc"] = """
+on_bad_mode : 'raise' | 'warn' | 'ignore'
+    What to do if ``mode`` is incompatible with the source estimate's
+    ``is_signed`` attribute (for example, ``mode='mean_flip'`` or
+    ``mode='pca_flip'`` when ``stc.is_signed is False``). Can be ``'raise'``
+    (default) to raise an error, ``'warn'`` to emit a warning, or ``'ignore'``
+    to ignore.
+
+    .. versionadded:: 1.14
 """
 
 docdict["on_baseline_ica"] = """

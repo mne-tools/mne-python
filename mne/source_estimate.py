@@ -35,6 +35,7 @@ from .utils import (
     TimeMixin,
     _build_data_frame,
     _check_fname,
+    _check_on_missing,
     _check_option,
     _check_pandas_index_arguments,
     _check_pandas_installed,
@@ -47,6 +48,7 @@ from .utils import (
     _ensure_int,
     _import_h5io_funcs,
     _import_nibabel,
+    _on_missing,
     _path_like,
     _pl,
     _time_mask,
@@ -247,7 +249,8 @@ def read_source_estimate(fname, subject=None):
         It is good practice to set this attribute to avoid combining
         incompatible labels and SourceEstimates (e.g., ones from other
         subjects). Note that due to file specification limitations, the
-        subject name isn't saved to or loaded from files written to disk.
+        subject name, ``method``, and ``is_signed`` attributes aren't saved
+        to or loaded from ``.stc`` or ``.w`` files (only HDF5 ``.h5`` files).
 
     Returns
     -------
@@ -365,6 +368,8 @@ def read_source_estimate(fname, subject=None):
         ftype = kwargs.pop("src_type", "surface")
         if isinstance(kwargs["vertices"], np.ndarray):
             kwargs["vertices"] = [kwargs["vertices"]]
+        if kwargs.get("is_signed") is not None:
+            kwargs["is_signed"] = bool(kwargs["is_signed"])
 
     if ftype != "volume":
         # Make sure the vertices are ordered
@@ -437,6 +442,8 @@ def _make_stc(
     vector=False,
     source_nn=None,
     warn_text=None,
+    method=None,
+    is_signed=None,
 ):
     """Generate a surface, vector-surface, volume or mixed source estimate."""
 
@@ -477,7 +484,15 @@ def _make_stc(
                 np.transpose(source_nn.reshape(n_vertices, 3, 3), axes=[0, 2, 1]), data
             )
 
-    return Klass(data=data, vertices=vertices, tmin=tmin, tstep=tstep, subject=subject)
+    return Klass(
+        data=data,
+        vertices=vertices,
+        tmin=tmin,
+        tstep=tstep,
+        subject=subject,
+        method=method,
+        is_signed=is_signed,
+    )
 
 
 def _verify_source_estimate_compat(a, b):
@@ -504,7 +519,18 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
     _data_ndim = 2
 
     @_verbose_control
-    def __init__(self, data, vertices, tmin, tstep, subject=None, verbose=None):
+    def __init__(
+        self,
+        data,
+        vertices,
+        tmin,
+        tstep,
+        subject=None,
+        *,
+        method=None,
+        is_signed=None,
+        verbose=None,
+    ):
         assert hasattr(self, "_data_ndim"), self.__class__.__name__
         assert hasattr(self, "_src_type"), self.__class__.__name__
         assert hasattr(self, "_src_count"), self.__class__.__name__
@@ -568,11 +594,19 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         self._times = None
         self._update_times()
         self.subject = _check_subject(None, subject, raise_error=False)
+        _validate_type(method, (str, None), "method")
+        _validate_type(is_signed, (bool, np.bool_, None), "is_signed")
+        self.method = method
+        self.is_signed = None if is_signed is None else bool(is_signed)
 
     def __repr__(self):  # noqa: D105
         s = f"{sum(len(v) for v in self.vertices)} vertices"
         if self.subject is not None:
             s += f", subject : {self.subject}"
+        if self.method is not None:
+            s += f", method : {self.method}"
+        if self.is_signed is not None:
+            s += ", signed" if self.is_signed else ", unsigned"
         s += f", tmin : {1e3 * self.tmin} (ms)"
         s += f", tmax : {1e3 * self.times[-1]} (ms)"
         s += f", tstep : {1e3 * self.tstep} (ms)"
@@ -627,11 +661,19 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         "src_eltc",
         "mode_eltc",
         "allow_empty_eltc",
+        "on_bad_mode_eltc",
         "label_tc_el_returns",
         "eltc_mode_notes",
     )
     def extract_label_time_course(
-        self, labels, src, mode="auto", allow_empty=False, verbose=None
+        self,
+        labels,
+        src,
+        mode="auto",
+        allow_empty=False,
+        *,
+        on_bad_mode="raise",
+        verbose=None,
     ):
         """Extract label time courses for lists of labels.
 
@@ -674,6 +716,14 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
 
             .. versionchanged:: 0.21.0
                Support for "ignore".
+        on_bad_mode : 'raise' | 'warn' | 'ignore'
+            What to do if ``mode`` is incompatible with the source estimate's
+            ``is_signed`` attribute (for example, ``mode='mean_flip'`` or
+            ``mode='pca_flip'`` when ``stc.is_signed is False``). Can be ``'raise'``
+            (default) to raise an error, ``'warn'`` to emit a warning, or ``'ignore'``
+            to ignore.
+
+            .. versionadded:: 1.14
         verbose : bool | str | int | None
             Control verbosity of the logging output. If ``None``, use the default
             verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -722,10 +772,10 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             sign-flip ensures that extracting time courses from the same label in
             similar STCs does not result in 180° direction/phase changes.
         - ``'auto'`` (default)
-            Uses ``'mean_flip'`` when a standard source estimate is applied, and
-            ``'mean'`` when a vector source estimate is supplied. Standard source
-            estimates include non-negative ones, for which ``'mean'`` is usually
-            preferable (see ``'mean_flip'`` above).
+            Uses ``'mean_flip'`` when a signed (or unknown) scalar surface or
+            subcortical source estimate is applied, and ``'mean'`` when a vector,
+            volume, or unsigned/magnitude (``stc.is_signed is False``) source estimate
+            is supplied.
         - ``None``
             No aggregation is performed, and an array of shape ``(n_vertices, n_times)``
             is returned.
@@ -743,6 +793,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             mode=mode,
             return_generator=False,
             allow_empty=allow_empty,
+            on_bad_mode=on_bad_mode,
             verbose=verbose,
         )
 
@@ -942,6 +993,8 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
                 tstep=self.tstep,
                 subject=self.subject,
                 src_type=self._src_type,
+                method=self.method,
+                is_signed=self.is_signed,
             ),
             title="mnepython",
             overwrite=True,
@@ -1455,10 +1508,22 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         stc += a
         return stc
 
+    def _merge_provenance(self, other, *, preserve_signed=True):
+        if self.method != other.method:
+            self.method = None
+        if preserve_signed:
+            if self.is_signed != other.is_signed:
+                self.is_signed = None
+        elif self.is_signed is False and other.is_signed is False:
+            self.is_signed = False
+        else:
+            self.is_signed = None
+
     def __iadd__(self, a):  # noqa: D105
         self._remove_kernel_sens_data_()
         if isinstance(a, _BaseSourceEstimate):
             _verify_source_estimate_compat(self, a)
+            self._merge_provenance(a)
             self.data += a.data
         else:
             self.data += a
@@ -1494,6 +1559,8 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             tmin=tmin,
             tstep=tstep,
             subject=self.subject,
+            method=self.method,
+            is_signed=self.is_signed,
         )
         return sum_stc
 
@@ -1519,6 +1586,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         self._remove_kernel_sens_data_()
         if isinstance(a, _BaseSourceEstimate):
             _verify_source_estimate_compat(self, a)
+            self._merge_provenance(a)
             self.data -= a.data
         else:
             self.data -= a
@@ -1552,6 +1620,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         self._remove_kernel_sens_data_()
         if isinstance(a, _BaseSourceEstimate):
             _verify_source_estimate_compat(self, a)
+            self._merge_provenance(a, preserve_signed=False)
             self.data /= a.data
         else:
             self.data /= a
@@ -1579,6 +1648,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         self._remove_kernel_sens_data_()
         if isinstance(a, _BaseSourceEstimate):
             _verify_source_estimate_compat(self, a)
+            self._merge_provenance(a, preserve_signed=False)
             self.data *= a.data
         else:
             self.data *= a
@@ -1592,6 +1662,8 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
     def __ipow__(self, a):  # noqa: D105
         self._remove_kernel_sens_data_()
         self.data **= a
+        if self.is_signed is True and a != 1:
+            self.is_signed = False if a in (2, 0.5) else None
         return self
 
     def __radd__(self, a):  # noqa: D105
@@ -1637,6 +1709,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             stc._data = abs(stc._data)
         else:
             np.abs(stc._data, out=stc._data)
+        stc.is_signed = False
         return stc
 
     def sqrt(self):
@@ -1869,7 +1942,13 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             if copy:
                 stcs = [
                     SourceEstimate(
-                        data_t[:, :, a], verts, tmin, self.tstep, self.subject
+                        data_t[:, :, a],
+                        verts,
+                        tmin,
+                        self.tstep,
+                        self.subject,
+                        method=self.method,
+                        is_signed=self.is_signed,
                     )
                     for a in range(data_t.shape[-1])
                 ]
@@ -2155,6 +2234,8 @@ class _BaseSurfaceSourceEstimate(_BaseSourceEstimate):
             tmin=self.tmin,
             tstep=self.tstep,
             subject=self.subject,
+            method=self.method,
+            is_signed=self.is_signed,
         )
         return label_stc
 
@@ -2368,7 +2449,13 @@ class _BaseSurfaceSourceEstimate(_BaseSourceEstimate):
             self.vertices, src_orig, subject_orig, self.subject, subjects_dir
         )
         return self.__class__(
-            self._data[data_idx], vertices, self.tmin, self.tstep, subject_orig
+            self._data[data_idx],
+            vertices,
+            self.tmin,
+            self.tstep,
+            subject_orig,
+            method=self.method,
+            is_signed=self.is_signed,
         )
 
     @fill_doc_static("get_peak_parameters")
@@ -2437,7 +2524,9 @@ class _BaseSurfaceSourceEstimate(_BaseSourceEstimate):
         return out
 
 
-@fill_doc_static("tmin", "tstep", "subject_optional", "verbose")
+@fill_doc_static(
+    "tmin", "tstep", "subject_optional", "method_stc", "is_signed_stc", "verbose"
+)
 class SourceEstimate(_BaseSurfaceSourceEstimate):
     """Container for surface source estimates.
 
@@ -2465,6 +2554,16 @@ class SourceEstimate(_BaseSurfaceSourceEstimate):
     subject : str
         The FreeSurfer subject name. While not necessary, it is safer to set the
         subject parameter to avoid analysis errors.
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_signed : bool | None
+        Whether the source estimate values are signed (``True``),
+        unsigned/magnitude (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -2483,6 +2582,16 @@ class SourceEstimate(_BaseSurfaceSourceEstimate):
         The data in source space.
     shape : tuple
         The shape of the data. A tuple of int (n_dipoles, n_times).
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_signed : bool | None
+        Whether the source estimate values are signed (``True``),
+        unsigned/magnitude (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
 
     See Also
     --------
@@ -2770,10 +2879,28 @@ class _BaseVectorSourceEstimate(_BaseSourceEstimate):
 
     @_verbose_control
     def __init__(
-        self, data, vertices=None, tmin=None, tstep=None, subject=None, verbose=None
+        self,
+        data,
+        vertices=None,
+        tmin=None,
+        tstep=None,
+        subject=None,
+        *,
+        method=None,
+        is_signed=None,
+        verbose=None,
     ):
         assert hasattr(self, "_scalar_class")
-        super().__init__(data, vertices, tmin, tstep, subject, verbose)
+        super().__init__(
+            data,
+            vertices,
+            tmin,
+            tstep,
+            subject,
+            method=method,
+            is_signed=is_signed,
+            verbose=verbose,
+        )
 
     def magnitude(self):
         """Compute magnitude of activity without directionality.
@@ -2785,7 +2912,13 @@ class _BaseVectorSourceEstimate(_BaseSourceEstimate):
         """
         data_mag = np.linalg.norm(self.data, axis=1)
         return self._scalar_class(
-            data_mag, self.vertices, self.tmin, self.tstep, self.subject
+            data_mag,
+            self.vertices,
+            self.tmin,
+            self.tstep,
+            self.subject,
+            method=self.method,
+            is_signed=False,
         )
 
     def _get_src_normals(self, src, use_cps):
@@ -2874,7 +3007,13 @@ class _BaseVectorSourceEstimate(_BaseSourceEstimate):
         _check_option("directions.shape", directions.shape, [(self.data.shape[0], 3)])
         data_norm = np.matmul(directions[:, np.newaxis], self.data)[:, 0]
         stc = self._scalar_class(
-            data_norm, self.vertices, self.tmin, self.tstep, self.subject
+            data_norm,
+            self.vertices,
+            self.tmin,
+            self.tstep,
+            self.subject,
+            method=self.method,
+            is_signed=True,
         )
         return stc, directions
 
@@ -3560,6 +3699,7 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
         "mode_eltc",
         "allow_empty_eltc",
         "mri_resolution_eltc",
+        "on_bad_mode_eltc",
         "label_tc_el_returns",
         "eltc_mode_notes",
     )
@@ -3571,6 +3711,7 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
         allow_empty=False,
         *,
         mri_resolution=True,
+        on_bad_mode="raise",
         verbose=None,
     ):
         """Extract label time courses for lists of labels.
@@ -3622,6 +3763,14 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             and some atlas labels thus may not contain any source space vertices.
 
             .. versionadded:: 0.21.0
+        on_bad_mode : 'raise' | 'warn' | 'ignore'
+            What to do if ``mode`` is incompatible with the source estimate's
+            ``is_signed`` attribute (for example, ``mode='mean_flip'`` or
+            ``mode='pca_flip'`` when ``stc.is_signed is False``). Can be ``'raise'``
+            (default) to raise an error, ``'warn'`` to emit a warning, or ``'ignore'``
+            to ignore.
+
+            .. versionadded:: 1.14
         verbose : bool | str | int | None
             Control verbosity of the logging output. If ``None``, use the default
             verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -3670,10 +3819,10 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             sign-flip ensures that extracting time courses from the same label in
             similar STCs does not result in 180° direction/phase changes.
         - ``'auto'`` (default)
-            Uses ``'mean_flip'`` when a standard source estimate is applied, and
-            ``'mean'`` when a vector source estimate is supplied. Standard source
-            estimates include non-negative ones, for which ``'mean'`` is usually
-            preferable (see ``'mean_flip'`` above).
+            Uses ``'mean_flip'`` when a signed (or unknown) scalar surface or
+            subcortical source estimate is applied, and ``'mean'`` when a vector,
+            volume, or unsigned/magnitude (``stc.is_signed is False``) source estimate
+            is supplied.
         - ``None``
             No aggregation is performed, and an array of shape ``(n_vertices, n_times)``
             is returned.
@@ -3692,6 +3841,7 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             return_generator=False,
             allow_empty=allow_empty,
             mri_resolution=mri_resolution,
+            on_bad_mode=on_bad_mode,
             verbose=verbose,
         )
 
@@ -3748,6 +3898,8 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             tmin=self.tmin,
             tstep=self.tstep,
             subject=self.subject,
+            method=self.method,
+            is_signed=self.is_signed,
         )
         return label_stc
 
@@ -3856,7 +4008,15 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
         )
 
 
-@fill_doc_static("vertices_volume", "tmin", "tstep", "subject_optional", "verbose")
+@fill_doc_static(
+    "vertices_volume",
+    "tmin",
+    "tstep",
+    "subject_optional",
+    "method_stc",
+    "is_signed_stc",
+    "verbose",
+)
 class VolSourceEstimate(_BaseVolSourceEstimate):
     """Container for volume source estimates.
 
@@ -3877,6 +4037,16 @@ class VolSourceEstimate(_BaseVolSourceEstimate):
     subject : str
         The FreeSurfer subject name. While not necessary, it is safer to set the
         subject parameter to avoid analysis errors.
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_signed : bool | None
+        Whether the source estimate values are signed (``True``),
+        unsigned/magnitude (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -3896,6 +4066,16 @@ class VolSourceEstimate(_BaseVolSourceEstimate):
         The data in source space.
     shape : tuple
         The shape of the data. A tuple of int (n_dipoles, n_times).
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_signed : bool | None
+        Whether the source estimate values are signed (``True``),
+        unsigned/magnitude (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
 
     See Also
     --------
@@ -3973,7 +4153,15 @@ class VolSourceEstimate(_BaseVolSourceEstimate):
         logger.info("[done]")
 
 
-@fill_doc_static("vertices_volume", "tmin", "tstep", "subject_optional", "verbose")
+@fill_doc_static(
+    "vertices_volume",
+    "tmin",
+    "tstep",
+    "subject_optional",
+    "method_stc",
+    "is_signed_stc",
+    "verbose",
+)
 class VolVectorSourceEstimate(_BaseVolSourceEstimate, _BaseVectorSourceEstimate):
     """Container for volume source estimates.
 
@@ -3992,6 +4180,16 @@ class VolVectorSourceEstimate(_BaseVolSourceEstimate, _BaseVectorSourceEstimate)
     subject : str
         The FreeSurfer subject name. While not necessary, it is safer to set the
         subject parameter to avoid analysis errors.
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_signed : bool | None
+        Whether the source estimate values are signed (``True``),
+        unsigned/magnitude (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -4011,6 +4209,16 @@ class VolVectorSourceEstimate(_BaseVolSourceEstimate, _BaseVectorSourceEstimate)
         The data in source space.
     shape : tuple
         The shape of the data. A tuple of int (n_dipoles, n_times).
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_signed : bool | None
+        Whether the source estimate values are signed (``True``),
+        unsigned/magnitude (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
 
     See Also
     --------
@@ -4279,7 +4487,9 @@ class VolVectorSourceEstimate(_BaseVolSourceEstimate, _BaseVectorSourceEstimate)
         )
 
 
-@fill_doc_static("tmin", "tstep", "subject_optional", "verbose")
+@fill_doc_static(
+    "tmin", "tstep", "subject_optional", "method_stc", "is_signed_stc", "verbose"
+)
 class VectorSourceEstimate(_BaseVectorSourceEstimate, _BaseSurfaceSourceEstimate):
     """Container for vector surface source estimates.
 
@@ -4302,6 +4512,16 @@ class VectorSourceEstimate(_BaseVectorSourceEstimate, _BaseSurfaceSourceEstimate
     subject : str
         The FreeSurfer subject name. While not necessary, it is safer to set the
         subject parameter to avoid analysis errors.
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_signed : bool | None
+        Whether the source estimate values are signed (``True``),
+        unsigned/magnitude (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -4316,6 +4536,16 @@ class VectorSourceEstimate(_BaseVectorSourceEstimate, _BaseSurfaceSourceEstimate
         The time vector.
     shape : tuple
         The shape of the data. A tuple of int (n_dipoles, n_times).
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_signed : bool | None
+        Whether the source estimate values are signed (``True``),
+        unsigned/magnitude (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
 
     See Also
     --------
@@ -4342,7 +4572,16 @@ class _BaseMixedSourceEstimate(_BaseSourceEstimate):
 
     @_verbose_control
     def __init__(
-        self, data, vertices=None, tmin=None, tstep=None, subject=None, verbose=None
+        self,
+        data,
+        vertices=None,
+        tmin=None,
+        tstep=None,
+        subject=None,
+        *,
+        method=None,
+        is_signed=None,
+        verbose=None,
     ):
         if not isinstance(vertices, list) or len(vertices) < 2:
             raise ValueError(
@@ -4355,6 +4594,8 @@ class _BaseMixedSourceEstimate(_BaseSourceEstimate):
             tmin=tmin,
             tstep=tstep,
             subject=subject,
+            method=method,
+            is_signed=is_signed,
             verbose=verbose,
         )
 
@@ -4380,6 +4621,8 @@ class _BaseMixedSourceEstimate(_BaseSourceEstimate):
             self.tmin,
             self.tstep,
             self.subject,
+            method=self.method,
+            is_signed=self.is_signed,
         )
 
     def volume(self):
@@ -4400,10 +4643,14 @@ class _BaseMixedSourceEstimate(_BaseSourceEstimate):
             self.tmin,
             self.tstep,
             self.subject,
+            method=self.method,
+            is_signed=self.is_signed,
         )
 
 
-@fill_doc_static("tmin", "tstep", "subject_optional", "verbose")
+@fill_doc_static(
+    "tmin", "tstep", "subject_optional", "method_stc", "is_signed_stc", "verbose"
+)
 class MixedSourceEstimate(_BaseMixedSourceEstimate):
     """Container for mixed surface and volume source estimates.
 
@@ -4424,6 +4671,16 @@ class MixedSourceEstimate(_BaseMixedSourceEstimate):
     subject : str
         The FreeSurfer subject name. While not necessary, it is safer to set the
         subject parameter to avoid analysis errors.
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_signed : bool | None
+        Whether the source estimate values are signed (``True``),
+        unsigned/magnitude (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -4443,6 +4700,16 @@ class MixedSourceEstimate(_BaseMixedSourceEstimate):
         The data in source space.
     shape : tuple
         The shape of the data. A tuple of int (n_dipoles, n_times).
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_signed : bool | None
+        Whether the source estimate values are signed (``True``),
+        unsigned/magnitude (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
 
     See Also
     --------
@@ -4457,7 +4724,9 @@ class MixedSourceEstimate(_BaseMixedSourceEstimate):
     """
 
 
-@fill_doc_static("tmin", "tstep", "subject_optional", "verbose")
+@fill_doc_static(
+    "tmin", "tstep", "subject_optional", "method_stc", "is_signed_stc", "verbose"
+)
 class MixedVectorSourceEstimate(_BaseVectorSourceEstimate, _BaseMixedSourceEstimate):
     """Container for volume source estimates.
 
@@ -4475,6 +4744,16 @@ class MixedVectorSourceEstimate(_BaseVectorSourceEstimate, _BaseMixedSourceEstim
     subject : str
         The FreeSurfer subject name. While not necessary, it is safer to set the
         subject parameter to avoid analysis errors.
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_signed : bool | None
+        Whether the source estimate values are signed (``True``),
+        unsigned/magnitude (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -4493,6 +4772,16 @@ class MixedVectorSourceEstimate(_BaseVectorSourceEstimate, _BaseMixedSourceEstim
         The data in source space.
     shape : tuple
         The shape of the data. A tuple of int (n_dipoles, n_times).
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_signed : bool | None
+        Whether the source estimate values are signed (``True``),
+        unsigned/magnitude (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
 
     See Also
     --------
@@ -5183,6 +5472,7 @@ def _gen_extract_label_time_course(
     mode="mean",
     allow_empty=False,
     mri_resolution=True,
+    on_bad_mode="raise",
     verbose=None,
 ):
     # loop through source estimates and extract time series
@@ -5196,6 +5486,7 @@ def _gen_extract_label_time_course(
         _validate_type(src, SourceSpaces)
         kind = src.kind
     _check_option("mode", mode, _get_default_label_modes())
+    _check_on_missing(on_bad_mode, name="on_bad_mode")
 
     n_cortex = 2 if kind == "surface" else 0
     if kind in ("mixed", "subcortical_surf"):
@@ -5234,7 +5525,18 @@ def _gen_extract_label_time_course(
             "when using a vector and/or volume source estimate",
         )
         if mode == "auto":
-            mode = "mean_flip" if "mean_flip" in allowed_modes else "mean"
+            mode = (
+                "mean_flip"
+                if "mean_flip" in allowed_modes and stc.is_signed is not False
+                else "mean"
+            )
+        elif stc.is_signed is False and mode in ("mean_flip", "pca_flip"):
+            msg = (
+                f"Cannot use mode={mode!r} with an unsigned/magnitude source "
+                "estimate (stc.is_signed is False); use mode='mean' or "
+                "mode='max', or pass on_bad_mode='warn' or 'ignore' to override"
+            )
+            _on_missing(on_bad_mode, msg, name="on_bad_mode")
         if vertno is None:
             vertno = copy.deepcopy(stc.vertices)  # avoid keeping a ref
             nvert = np.array([len(v) for v in vertno])
@@ -5305,6 +5607,7 @@ def _gen_extract_label_time_course(
     "mode_eltc",
     "allow_empty_eltc",
     "mri_resolution_eltc",
+    "on_bad_mode_eltc",
     "label_tc_el_returns",
     "eltc_mode_notes",
 )
@@ -5317,6 +5620,7 @@ def extract_label_time_course(
     return_generator=False,
     *,
     mri_resolution=True,
+    on_bad_mode="raise",
     verbose=None,
 ):
     """Extract label time course for lists of labels and source estimates.
@@ -5373,6 +5677,14 @@ def extract_label_time_course(
         and some atlas labels thus may not contain any source space vertices.
 
         .. versionadded:: 0.21.0
+    on_bad_mode : 'raise' | 'warn' | 'ignore'
+        What to do if ``mode`` is incompatible with the source estimate's
+        ``is_signed`` attribute (for example, ``mode='mean_flip'`` or
+        ``mode='pca_flip'`` when ``stc.is_signed is False``). Can be ``'raise'``
+        (default) to raise an error, ``'warn'`` to emit a warning, or ``'ignore'``
+        to ignore.
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -5417,10 +5729,10 @@ def extract_label_time_course(
         sign-flip ensures that extracting time courses from the same label in
         similar STCs does not result in 180° direction/phase changes.
     - ``'auto'`` (default)
-        Uses ``'mean_flip'`` when a standard source estimate is applied, and
-        ``'mean'`` when a vector source estimate is supplied. Standard source
-        estimates include non-negative ones, for which ``'mean'`` is usually
-        preferable (see ``'mean_flip'`` above).
+        Uses ``'mean_flip'`` when a signed (or unknown) scalar surface or
+        subcortical source estimate is applied, and ``'mean'`` when a vector,
+        volume, or unsigned/magnitude (``stc.is_signed is False``) source estimate
+        is supplied.
     - ``None``
         No aggregation is performed, and an array of shape ``(n_vertices, n_times)``
         is returned.
@@ -5452,6 +5764,7 @@ def extract_label_time_course(
         mode=mode,
         allow_empty=allow_empty,
         mri_resolution=mri_resolution,
+        on_bad_mode=on_bad_mode,
     )
 
     if not return_generator:

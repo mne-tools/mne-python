@@ -440,6 +440,8 @@ def _apply_lcmv(data, filters, info, tmin):
             source_nn=filters["source_nn"],
             src_type=filters["src_type"],
             warn_text=warn_text,
+            method=filters["kind"],
+            is_signed=not (filters["is_free_ori"] and not vector),
         )
 
     logger.info("[done]")
@@ -637,4 +639,6 @@ def apply_lcmv_cov(data_cov, filters, verbose=None):
         subject=filters["subject"],
         source_nn=filters["source_nn"],
         warn_text=warn_text,
+        method=filters["kind"],
+        is_signed=False,
     )

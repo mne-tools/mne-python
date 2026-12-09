@@ -675,10 +675,14 @@ def test_lcmv_cov(weight_norm, pick_ori):
         this_cov["projs"] = this_evoked.info["projs"]
         assert this_evoked.ch_names == this_cov["names"]
         stc = apply_lcmv_cov(this_cov, filters)
+        assert stc.method == "LCMV"
+        assert stc.is_signed is False
         assert stc.data.min() > 0
         assert stc.shape == (498, 1)
         ev = EvokedArray(this_cov.data, this_evoked.info)
         stc_1 = apply_lcmv(ev, filters)
+        assert stc_1.method == "LCMV"
+        assert stc_1.is_signed is True
         assert stc_1.data.min() < 0
         ev = EvokedArray(stc_1.data.T, this_evoked.info)
         stc_2 = apply_lcmv(ev, filters)

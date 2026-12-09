@@ -1717,5 +1717,13 @@ def _apply_morph_data(morph, stc_from):
     assert from_used.all()
     data = data.reshape((data.shape[0],) + stc_from.data.shape[1:], copy=False)
     klass = stc_from.__class__
-    stc_to = klass(data, vertices_to, stc_from.tmin, stc_from.tstep, morph.subject_to)
+    stc_to = klass(
+        data,
+        vertices_to,
+        stc_from.tmin,
+        stc_from.tstep,
+        morph.subject_to,
+        method=stc_from.method,
+        is_signed=stc_from.is_signed,
+    )
     return stc_to
