@@ -2718,7 +2718,8 @@ def events_from_annotations(
                 _inds = raw.time_as_index(
                     _onsets, use_rounding=use_rounding, origin=annotations.orig_time
                 )
-                _inds += raw.first_samp
+                if annotations.orig_time is not None:
+                    _inds += raw.first_samp
                 inds = np.append(inds, _inds)
                 _values = np.full(
                     shape=len(_inds),
