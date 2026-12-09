@@ -971,9 +971,8 @@ linkcheck_ignore = [  # will be compiled to regex
     "https://megcore.nih.gov/index.php/Staff",
     # Not rendered by linkcheck builder
     r"ides\.html",
-    # Our own issues and PRs: ~1600 changelog links that don't go away, and
-    # checking them all risks GitHub rate limiting
-    r"https://github\.com/mne-tools/mne-python/(issues|pull)/\d+$",
+    # GitHub rate-limits linkcheck (~2200 links, mostly our own issues and PRs)
+    "https://github.com/",
 ]
 linkcheck_anchors = False  # saves a bit of time
 linkcheck_timeout = 15  # some can be quite slow
