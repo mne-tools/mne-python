@@ -261,6 +261,9 @@ Specifically for each of the following we use:
 If ``info['meas_date']`` is ``None``, it will remain ``None`` during processing
 the above fields.
 
+Annotation descriptions are not modified; ``inst.anonymize()`` only re-anchors
+``annotations.orig_time`` to the new ``meas_date`` via ``set_meas_date``.
+
 Operates in place.
 """
 
