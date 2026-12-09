@@ -2072,7 +2072,7 @@ def _write_annotations_txt(fname, annot):
     assert data.shape[1] == n_cols
     with open(fname, "wb") as fid:
         fid.write(content.encode())
-        np.savetxt(fid, data, delimiter=",", fmt="%s")
+        np.savetxt(fid, data, delimiter=",", fmt="%s", encoding="utf-8")
 
 
 @fill_doc_static("encoding_edf")
@@ -2300,7 +2300,7 @@ def _read_annotations_txt_parse_header(fname):
     def is_columns(x):
         return x.startswith("# onset, duration, description")
 
-    with open(fname) as fid:
+    with open(fname, encoding="utf-8") as fid:
         header = list(takewhile(lambda x: x.startswith("#"), fid))
 
     orig_values = [h[13:].strip() for h in header if is_orig_time(h)]
@@ -2318,7 +2318,8 @@ def _read_annotations_txt_parse_header(fname):
 def _read_annotations_txt(fname):
     with warnings.catch_warnings(record=True):
         warnings.simplefilter("ignore")
-        out = np.loadtxt(fname, delimiter=",", dtype=np.bytes_, unpack=True)
+        out = np.loadtxt(fname, delimiter=",", dtype=str, encoding="utf-8", unpack=True)
+    out = np.char.encode(out, "utf-8")  # downstream code expects bytes
     orig_time, columns, n_rows_header = _read_annotations_txt_parse_header(fname)
     ch_names = extras = None
     if len(out) == 0:
@@ -2666,7 +2667,8 @@ def events_from_annotations(
                 _inds = raw.time_as_index(
                     _onsets, use_rounding=use_rounding, origin=annotations.orig_time
                 )
-                _inds += raw.first_samp
+                if annotations.orig_time is not None:
+                    _inds += raw.first_samp
                 inds = np.append(inds, _inds)
                 _values = np.full(
                     shape=len(_inds),

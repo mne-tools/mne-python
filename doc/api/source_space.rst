@@ -7,6 +7,7 @@ Source Space Data
 .. autosummary::
    :toctree: ../generated/
 
+   BaseLabel
    BiHemiLabel
    Label
    MixedSourceEstimate

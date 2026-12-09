@@ -32,6 +32,8 @@ jobs:
           persist-credentials: true
           fetch-depth: 0  # for the tags, the maint branches, and git shortlog
       - uses: actions/setup-python@v7.1.0
+        with:
+          python-version-file: tools/.python-version
       - run: sudo apt-get update -q && sudo apt-get install -yq pandoc
       - name: Choose the version and check out its branch
         run: |

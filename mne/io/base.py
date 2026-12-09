@@ -980,6 +980,9 @@ class BaseRaw(
 
     def _getitem(self, item, return_times=True):
         sel, start, stop = self._parse_get_set_params(item)
+        return BaseRaw._get_data_segment(self, sel, start, stop, return_times)
+
+    def _get_data_segment(self, sel, start, stop, return_times):
         if self.preload:
             assert self._data is not None
             data = self._data[sel, start:stop]
@@ -1181,13 +1184,20 @@ class BaseRaw(
                     )
                 )
                 data = np.zeros((len(picks), n_kept))
-                times = np.zeros(data.shape[1])
+                times = np.zeros(data.shape[1]) if return_times else None
                 idx = 0
                 for start, stop in zip(starts, stops):  # get the data
                     if start == stop:
                         continue
                     end = idx + stop - start
-                    data[:, idx:end], times[idx:end] = self[picks, start:stop]
+                    if times is not None:
+                        data[:, idx:end], times[idx:end] = self._get_data_segment(
+                            picks, start, stop, return_times=True
+                        )
+                    else:
+                        data[:, idx:end] = self._get_data_segment(
+                            picks, start, stop, return_times=False
+                        )
                     idx = end
             else:
                 msg = (
@@ -2386,10 +2396,15 @@ class BaseRaw(
             Large raw files are automatically split into multiple pieces. This
             parameter specifies the maximum size of each piece. If the
             parameter is an integer, it specifies the size in Bytes. It is
-            also possible to pass a human-readable string, e.g., 100MB.
+            also possible to pass a human-readable string ending with ``"MB"``,
+            ``"GB"``, ``"MiB"``, or ``"GiB"`` (all parsed as binary powers of
+            two, e.g., ``"100MiB"`` or ``"100MB"``).
 
-            .. note:: Due to FIFF file limitations, the maximum split
-                      size is 2GB.
+            .. note:: Due to 32-bit FIFF file limitations, the maximum split
+                      size is 2 GiB (``"2GB"`` or ``"2GiB"``, ~2.15 GB in base
+                      10). Near this limit, MaxFilter may reject the resulting
+                      raw FIF file; pass a smaller value such as ``"1900MiB"``,
+                      ``"1.9GiB"``, or ``int(2e9)`` to leave headroom.
         split_naming : 'neuromag' | 'bids'
             When splitting files, append a filename partition with the appropriate
             naming schema. For ``'neuromag'``, a split file ``fname.fif`` will be named

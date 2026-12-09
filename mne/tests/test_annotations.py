@@ -1341,6 +1341,15 @@ def test_read_annotation_txt_empty(tmp_path):
     _assert_annotations_equal(annot, Annotations([], [], []))
 
 
+@pytest.mark.parametrize("description", ["café", "µV", "刺激"])
+def test_io_annotation_txt_non_ascii(tmp_path, description):
+    """Test that non-ASCII descriptions survive a TXT write/read round trip."""
+    annot = Annotations([1.0, 2.0], [0.5, 0.0], ["ascii", description])
+    fname = tmp_path / "non-ascii-annotations.txt"
+    annot.save(fname)
+    _assert_annotations_equal(read_annotations(fname), annot)
+
+
 def test_annotations_simple_iteration():
     """Test indexing Annotations."""
     NUM_ANNOT = 5
@@ -2094,7 +2103,7 @@ def test_count_annotations():
     assert count_annotations(annotations) == {"T0": 2, "T1": 1}
 
 
-@pytest.mark.parametrize("split_size", ["1GB", "5MB"])
+@pytest.mark.parametrize("split_size", ["1GB", "5MiB"])
 def test_append_splits_boundary(tmp_path, split_size):
     """Test that split files don't break bad boundary annotations."""
     fname = tmp_path / "test_append_raw.fif"
@@ -2458,52 +2467,65 @@ def test_extras_list_raises(key, value, expected_error, match):
         extras += [{key: value}]
 
 
+@pytest.mark.parametrize("first_samp", [0, 200])
+@pytest.mark.parametrize("meas_date", [None, 0])
+@pytest.mark.parametrize("cropped", [False, True])
+def test_chunk_event_sample_offset(first_samp, meas_date, cropped):
+    """Test chunked event conversion with sample offsets."""
+    raw = RawArray(
+        np.zeros((1, 2000)),
+        create_info(["EEG001"], 100, "eeg"),
+        first_samp=first_samp,
+    )
+    raw.set_meas_date(meas_date)
+    if cropped:
+        raw.crop(tmin=2, tmax=15)
+
+    raw.set_annotations(Annotations([3], [4], ["Stimulus"]))
+    events, _ = events_from_annotations(raw, chunk_duration=1)
+    expected = raw.first_samp + np.arange(300, 700, 100)
+    np.testing.assert_array_equal(events[:, 0], expected)
+
+
 @pytest.mark.parametrize("sfreq", [300, 512, 2048])
 @pytest.mark.parametrize("dated", [False, True])
 def test_submicrosecond_annotation_precision(sfreq, dated):
-    """Test preservation of annotation timing during attachment."""
-    raw = mne.io.RawArray(
+    """Test precision of annotation attachment."""
+    raw = RawArray(
         np.zeros((1, 1000)),
-        mne.create_info(1, sfreq, "eeg"),
+        create_info(1, sfreq, "eeg"),
         first_samp=int(dated),
     )
-    if dated:
-        raw.set_meas_date(0)
-    start = raw.first_time
-    end = start + raw.n_times / sfreq
-    onsets = [start, start + 1 / sfreq, end]
-    annot = Annotations(onsets, 0, "test", orig_time=raw.info["meas_date"])
-    raw.set_annotations(annot)
+    raw.set_meas_date(0 if dated else None)
+    onsets = raw.first_time + np.array([0, 1, raw.n_times]) / sfreq
+    raw.set_annotations(Annotations(onsets, 0, "test", orig_time=raw.info["meas_date"]))
     assert_array_equal(raw.annotations.onset, onsets)
     if not dated:
         assert raw.time_as_index(raw.annotations.onset[1])[0] == 1
 
 
-def test_submicrosecond_crop():
-    """Test precise clipping and removal at annotation boundaries."""
-    annot = Annotations(
+@pytest.mark.parametrize("hed", [False, True])
+def test_submicrosecond_crop(hed):
+    """Test precise cropping and metadata alignment."""
+    klass, kwargs = Annotations, {}
+    if hed:
+        pytest.importorskip("hed")
+        klass = HEDAnnotations
+        tags = [
+            "Sensory-event",
+            "Agent-action",
+            "Experimental-stimulus",
+            "Agent-action",
+        ]
+        kwargs["hed_string"] = tags
+    annot = klass(
         [0, 0.9999998, 1.5, 2.0000002],
         [1.0000004, 0, np.nan, 0],
         ["clip", "before", "inside", "after"],
-    )
-    annot.crop(1, 2)
+        **kwargs,
+    ).crop(1, 2)
     assert_array_equal(annot.description, ["clip", "inside"])
     assert_array_equal(annot.onset, [1, 1.5])
     assert_allclose(annot.duration, [4e-7, 0], rtol=0, atol=1e-15)
-
-
-def test_crop_hed_precision():
-    """Test that precise cropping preserves HED metadata alignment."""
-    pytest.importorskip("hed")
-    from mne.annotations import HEDAnnotations
-
-    tags = ["Sensory-event", "Agent-action", "Experimental-stimulus"]
-    annot = HEDAnnotations(
-        [0.9999998, 1.5, 2.0000002],
-        [0, 0, 0],
-        ["before", "inside", "after"],
-        hed_string=tags,
-    )
-    annot.crop(1, 2)
-    assert list(annot.description) == ["inside"]
-    assert list(annot.hed_string) == [tags[1]]
+    if hed:
+        assert list(annot.hed_string) == [tags[0], tags[2]]
