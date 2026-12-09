@@ -35,7 +35,7 @@ from mne.datasets import testing
 from mne.fixes import _get_img_fdata
 from mne.minimum_norm import apply_inverse, make_inverse_operator, read_inverse_operator
 from mne.source_space._source_space import _add_interpolator, _grid_interp
-from mne.transforms import quat_to_rot
+from mne.transforms import Transform, quat_to_rot
 from mne.utils import _record_warnings, catch_logging
 
 # Setup paths
@@ -1091,6 +1091,10 @@ def test_subcortical_source_morph(tmp_path):
     src_fs = mne.setup_subcortical_source_space("fsaverage", **kwargs)
     with pytest.raises(ValueError, match="src_to must be provided"):
         compute_source_morph(src, subjects_dir=subjects_dir)
+    src_head = src.copy()  # e.g., fwd["src"], positions would not match the MRI
+    mne.transform_surface_to(src_head[0], "head", Transform("head", "mri"))
+    with pytest.raises(ValueError, match="must be in MRI coordinates"):
+        compute_source_morph(src_head, src_to=src_fs, subjects_dir=subjects_dir)
 
     # different meshes: volumetric registration, then the nearest vertex (affine
     # only, applying SDR to points is tested with apply_volume_registration_points)

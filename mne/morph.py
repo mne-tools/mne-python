@@ -8,6 +8,7 @@ import warnings
 
 import numpy as np
 
+from ._fiff.constants import FIFF
 from .fixes import _get_img_fdata
 from .morph_map import read_morph_map
 from .parallel import parallel_func
@@ -239,10 +240,18 @@ def compute_source_morph(
                 "src_to must contain the same subcortical structures as src, in the "
                 "same order"
             )
+    same_mesh = all(_same_mesh(s1, s2) for s1, s2 in zip(src_sub, src_to_sub))
+    if not same_mesh and any(
+        s["coord_frame"] != FIFF.FIFFV_COORD_MRI for s in src_sub + src_to_sub
+    ):
+        raise ValueError(
+            "Subcortical source spaces must be in MRI coordinates to be morphed, "
+            "convert them first, e.g., with mne.transform_surface_to(s, 'mri', trans)"
+        )
     has_vol = "interpolator" in src_data
 
     # volumetric registration, for volumes and subcortical meshes that differ
-    if has_vol or not all(_same_mesh(s1, s2) for s1, s2 in zip(src_sub, src_to_sub)):
+    if has_vol or not same_mesh:
         _check_dep()
         nib = _import_nibabel("work with a volume source space")
 
