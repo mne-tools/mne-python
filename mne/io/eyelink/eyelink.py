@@ -4,7 +4,6 @@
 # License: BSD-3-Clause
 # Copyright the MNE-Python contributors.
 
-from collections.abc import Sequence
 from pathlib import Path
 
 from ...utils import (
@@ -34,7 +33,7 @@ def read_raw_eyelink(
     apply_offsets: bool = False,
     find_overlaps: bool = False,
     overlap_threshold: float = 0.05,
-    exclude: Sequence[str] | str = (),
+    exclude: list[str] | tuple[str, ...] | set[str] | str = (),
     verbose: bool | str | int | None = None,
 ) -> "RawEyelink":
     """Reader for an Eyelink ``.asc`` file.
