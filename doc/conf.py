@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from importlib.metadata import metadata
 from pathlib import Path
 
+import jinja2
 import matplotlib
 import sphinx
 from intersphinx_registry import get_intersphinx_mapping
@@ -970,8 +971,6 @@ linkcheck_ignore = [  # will be compiled to regex
     "https://megcore.nih.gov/index.php/Staff",
     # Not rendered by linkcheck builder
     r"ides\.html",
-    # Sponsors not rendered properly by linkcheck builder
-    "{{inst.url}}",
 ]
 linkcheck_anchors = False  # saves a bit of time
 linkcheck_timeout = 15  # some can be quite slow
@@ -1746,13 +1745,10 @@ def make_version(app, exception):
 
 def rstjinja(app, docname, source):
     """Use Jinja to process the sponsors page."""
-    # Make sure we're outputting HTML
-    if app.builder.format != "html":
-        return
+    # Plain Jinja rather than app.builder.templates so that non-HTML builders
+    # (e.g., linkcheck) also get rendered RST
     if docname == "credits/sponsors":
-        src = source[0]
-        rendered = app.builder.templates.render_string(src, app.config.html_context)
-        source[0] = rendered
+        source[0] = jinja2.Template(source[0]).render(app.config.html_context)
 
 
 def set_toc_level(app, pagename, templatename, context, doctree):
