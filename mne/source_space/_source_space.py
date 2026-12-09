@@ -3617,8 +3617,7 @@ def _set_source_space_vertices(src, vertices):
         s["nuse"] = len(v)
         s["vertno"] = np.array(v)
         s["inuse"][s["vertno"]] = 1
-        s["use_tris"] = np.array([[]], int)
-        s["nuse_tri"] = np.array([0])
+        # Keep use_tris/nuse_tri intact (like mindist-filtered spaces) for adjacency
         # This will fix 'patch_info' and 'pinfo'
         _adjust_patch_info(s, verbose=False)
     return src
