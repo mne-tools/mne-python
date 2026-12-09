@@ -1701,6 +1701,11 @@ def test_split_saving_and_loading_back(tmp_path, epochs_to_split):
         epochs2 = mne.read_epochs(fname, preload=preload)
         assert_allclose(epochs2.get_data(), epochs_data)
         assert_array_equal(epochs.events, epochs2.events)
+        # One case with three FIF parts is enough to exercise lazy reopening.
+        if not preload and len(epochs) == 15:
+            restored = pickle.loads(pickle.dumps(epochs2))
+            assert restored.preload is False
+            assert_allclose(restored.get_data(), epochs_data)
 
 
 @pytest.mark.parametrize(
@@ -4585,6 +4590,45 @@ def test_no_epochs(tmp_path):
     with _record_warnings(), pytest.warns(RuntimeWarning, match="no data"):
         epochs.save(tmp_path / "sample-epo.fif", overwrite=True)
     assert len(epochs) == 0  # all dropped
+
+
+@pytest.mark.parametrize("suffix", (".fif", ".fif.gz"))
+def test_pickle_epochs_fif(tmp_path, suffix):
+    """Test pickling FIF epochs without preloading."""
+    fname = tmp_path / f"test-epo{suffix}"
+    data = np.arange(12.0).reshape(3, 1, 4)
+    epochs = EpochsArray(data, create_info(1, 100.0))
+    epochs.drop([1]).save(fname)
+    epochs = read_epochs(fname, preload=False)
+    want = epochs.get_data()
+
+    restored = pickle.loads(pickle.dumps(epochs))
+    assert restored.preload is False
+    actual = restored.get_data()
+    assert actual.dtype == want.dtype
+    assert_allclose(actual, want)
+    assert_array_equal(restored.events, epochs.events)
+    assert_array_equal(restored.selection, epochs.selection)
+    assert restored.drop_log == epochs.drop_log
+
+    assert epochs.preload is False
+    assert_allclose(epochs.get_data(), want)
+    assert_allclose(deepcopy(epochs).get_data(), want)
+    assert_allclose(restored[0].get_data(), want[:1])
+
+    payload = pickle.dumps(restored)
+    restored = pickle.loads(payload)
+    assert restored.preload is False
+    restored.load_data()
+    assert restored.preload is True
+    assert_allclose(restored.get_data(), want)
+
+    del epochs
+    fname.unlink()
+    restored = pickle.loads(payload)
+    with pytest.raises(FileNotFoundError) as exc:
+        restored.get_data()
+    assert Path(exc.value.filename) == fname
 
 
 def test_readonly_times():

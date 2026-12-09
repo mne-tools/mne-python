@@ -27,7 +27,7 @@ from ._fiff.meas_info import (
     read_meas_info,
     write_meas_info,
 )
-from ._fiff.open import _get_next_fname, fiff_open
+from ._fiff.open import _fiff_get_fid, _get_next_fname, fiff_open
 from ._fiff.pick import (
     _DATA_CH_TYPES_SPLIT,
     _pick_data_channels,
@@ -6193,8 +6193,9 @@ def read_epochs(
 class _RawContainer:
     """Helper for a raw data container."""
 
-    def __init__(self, fid, data_tag, event_samps, epoch_shape, cals, fmt):
-        self.fid = fid
+    def __init__(self, fname, data_tag, event_samps, epoch_shape, cals, fmt):
+        self.fname = fname
+        self._fid = _fiff_get_fid(fname)
         self.data_tag = data_tag
         self.event_samps = event_samps
         self.epoch_shape = epoch_shape
@@ -6202,8 +6203,20 @@ class _RawContainer:
         self.proj = False
         self.fmt = fmt
 
+    @property
+    def fid(self):
+        """Reuse the open file for repeated reads, including gzip seeks."""
+        if self._fid is None:
+            self._fid = _fiff_get_fid(self.fname)
+        return self._fid
+
+    def __getstate__(self):  # noqa: D105
+        return dict(self.__dict__, _fid=None)
+
     def __del__(self):  # noqa: D105
-        self.fid.close()
+        fid = getattr(self, "_fid", None)
+        if fid is not None:
+            fid.close()
 
 
 @fill_doc_static("fname_epochs", "proj_epochs", "verbose")
@@ -6321,7 +6334,7 @@ class EpochsFIF(BaseEpochs):
                 # store everything we need to index back to the original data
                 raw.append(
                     _RawContainer(
-                        fiff_open(fname)[0],
+                        fname,
                         data_tag,
                         events[:, 0].copy(),
                         epoch_shape,
@@ -6434,14 +6447,15 @@ class EpochsFIF(BaseEpochs):
         #
         # Eventually this could be refactored in io/tag.py if other functions
         # could make use of it
-        raw.fid.seek(raw.data_tag.pos + offset, 0)
+        fid = raw.fid
+        fid.seek(raw.data_tag.pos + offset, 0)
         if fmt == ">c8":
             read_fmt = ">f4"
         elif fmt == ">c16":
             read_fmt = ">f8"
         else:
             read_fmt = fmt
-        data = np.frombuffer(raw.fid.read(size), read_fmt)
+        data = np.frombuffer(fid.read(size), read_fmt)
         if read_fmt != fmt:
             data = data.view(fmt)
             data = data.astype(np.complex128)
