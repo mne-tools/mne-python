@@ -27,6 +27,7 @@ __all__ = [
     "read_raw_cnt",
     "read_raw_ctf",
     "read_raw_curry",
+    "read_raw_dicom",
     "read_raw_edf",
     "read_raw_eeglab",
     "read_raw_egi",
@@ -75,6 +76,7 @@ from .bti import read_raw_bti
 from .cnt import read_raw_cnt
 from .ctf import read_raw_ctf
 from .curry import read_raw_curry
+from .dicom import read_raw_dicom
 from .edf import read_raw_bdf, read_raw_edf, read_raw_gdf
 from .eeglab import read_epochs_eeglab, read_raw_eeglab
 from .egi import read_evokeds_mff, read_raw_egi

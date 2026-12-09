@@ -58,6 +58,9 @@ _testing_mark = testing._pytest_mark()
             ),
         ),
         base / "brainvision/tests/data/test.vhdr",
+        pytest.param(
+            test_base / "DICOM" / "synthetic_routine_scalp_eeg.dcm", marks=_testing_mark
+        ),
         base / "kit/tests/data/test.sqd",
         pytest.param(test_base / "KIT" / "data_berlin.con", marks=_testing_mark),
         pytest.param(

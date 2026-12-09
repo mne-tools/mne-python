@@ -382,6 +382,7 @@
 .. _Qianliang Li: https://www.dtu.dk/english/service/phonebook/person?id=126774
 .. _Quentin Barthélemy: https://github.com/qbarthelemy
 .. _Quentin Bertrand: https://github.com/QB3
+.. _Quentin Langlois: https://github.com/Ananas120
 .. _Qunxi Dong: https://github.com/dongqunxi
 .. _Rahul Nadkarni: https://github.com/rahuln
 .. _Ram Pari: https://github.com/ramkpari
