@@ -1,0 +1,1 @@
+Fix :func:`mne.chpi.compute_head_pos` and :func:`mne.chpi.compute_chpi_locs` with CTF data emitting a spurious "HPI consistency of isotrak and hpifit is poor" warning and, with ``adjust_dig=True``, displacing the last cHPI coil, by `Eric Larson`_.
