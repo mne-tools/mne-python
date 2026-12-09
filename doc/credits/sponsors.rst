@@ -39,7 +39,7 @@ Past sponsors
   `14-NEUC-0002-01 <https://anr.fr/Project-ANR-14-NEUC-0002>`_,
   `11-IDEX-0003-02 <https://anr.fr/ProjetIA-11-IDEX-0003>`_
 - |cds| |cds_dk| Paris-Saclay Center for Data Science:
-  `PARIS-SACLAY <http://www.datascience-paris-saclay.fr>`_
+  PARIS-SACLAY
 - |google| Google:
   Summer of code (×8 years)
 - |amazon| Amazon:
