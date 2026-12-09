@@ -935,6 +935,9 @@ linkcheck_ignore = [  # will be compiled to regex
     "https://www.mathworks.com/products/compiler/matlab-runtime.html",
     "https://medicine.umich.edu/dept/khri/ross-maddox-phd",
     "http://blog.kaggle.com/2015/08/12/july-2015-scripts-of-the-week",
+    "https://research.aalto.fi/",  # Cloudflare challenge
+    # 455 Client Error from CI only
+    "https://milanrybar.cz",
     # 500 server error
     "https://openwetware.org/wiki/Beauchamp:FreeSurfer",
     # 503 Server error
