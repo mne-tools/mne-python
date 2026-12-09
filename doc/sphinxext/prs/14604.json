@@ -1,0 +1,24 @@
+{
+  "merge_commit_sha": "dcf74dfa8d368d3656f384aa4ecc9a27abe20375",
+  "authors": [
+    {
+      "n": "Mark Colley",
+      "e": "39366189+M-Colley@users.noreply.github.com",
+      "l": "M-Colley"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14604.other.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/names.inc": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/bem.py": {
+      "a": 5,
+      "d": 4
+    }
+  }
+}

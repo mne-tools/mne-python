@@ -42,7 +42,12 @@ from ..utils import (
 )
 from ..viz import EvokedField
 from ..viz._3d import _get_3d_option, _plot_head_surface, _plot_sensors_3d
-from ..viz.backends._utils import _qt_app_exec, _qt_safe_window, _splash_message
+from ..viz.backends._utils import (
+    _check_window_backend,
+    _qt_app_exec,
+    _qt_safe_window,
+    _splash_message,
+)
 from ..viz.ui_events import ChannelsSelect, TimeChange, link, publish, subscribe
 from ..viz.utils import _get_color_list
 
@@ -214,6 +219,9 @@ class DipoleFitUI:
         block=False,
         verbose=None,
     ):
+        from ..viz.backends.renderer import _get_3d_backend
+
+        _check_window_backend(_get_3d_backend(), "The dipole fitting GUI")
         _validate_type(evoked, Evoked, "evoked")
         if baseline is not None:
             evoked = evoked.copy().apply_baseline(baseline)
@@ -359,7 +367,7 @@ class DipoleFitUI:
             # window has actually appeared on screen (see `_qt_safe_window`).
             self._renderer.figure.splash = self._splash
             self._renderer.show()
-        if block and self._renderer._kind != "notebook":
+        if block and not self._renderer._kind.startswith("notebook"):
             _qt_app_exec(self._renderer.figure.store["app"])
 
     @property

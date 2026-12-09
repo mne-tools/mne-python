@@ -19,6 +19,8 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-python@v7.1.0
+        with:
+          python-version-file: tools/.python-version
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip packaging build twine
@@ -50,7 +52,7 @@ jobs:
   # away rather than waiting for its next scheduled scan
   conda-forge:
     needs: pypi-upload
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     if: github.event_name == 'release'
     permissions: {}
     env:
@@ -61,3 +63,144 @@ jobs:
           gh issue create --repo conda-forge/mne-feedstock \
             --title "@conda-forge-admin, please update version" \
             --body "mne-tools/mne-python ${TAG} has been released and uploaded to PyPI."
+
+  # The release commit (major or minor on main, patch on its maint branch)
+  # sets codemeta.json to a version that has no tag yet, so draft its GitHub
+  # release from the committed announcement. Publishing the draft (by hand)
+  # creates the tag and runs the jobs above.
+  draft-release:
+    runs-on: ubuntu-slim
+    if: github.event_name == 'push'
+    concurrency: draft-release  # one at a time, so never two drafts
+    permissions:
+      contents: write  # to create the draft release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: ${{ github.ref_name }}
+      SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Draft the release if this commit sets a new version
+        run: |
+          set -eo pipefail
+          VERSION=$(jq -r .version codemeta.json)
+          TAG="v$VERSION"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || \
+             { [[ "$BRANCH" == main ]] && [[ "$VERSION" != *.0 ]]; } || \
+             { [[ "$BRANCH" == maint/* ]] && [[ "$VERSION" != "${BRANCH#maint/}".* ]]; }; then
+            echo "Version $VERSION is not released from $BRANCH"
+            exit 0
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+            echo "$TAG is already released"
+            exit 0
+          fi
+          # Later pushes leave the draft alone, so on main it keeps the release
+          # commit as its target. To redo it, delete the draft and rerun this.
+          DRAFT=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .html_url")
+          if [[ -n "$DRAFT" ]]; then
+            echo "$TAG already has a draft release: $DRAFT" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          NOTES="doc/changes/announcements/$TAG.md"
+          if [[ ! -f "$NOTES" ]]; then
+            echo "::error::$NOTES is missing, run tools/dev/finalize_changelog.py $VERSION and commit its output"
+            exit 1
+          fi
+          URL=$(gh release create "$TAG" --draft --target "$SHA" --title "$TAG" --notes-file "$NOTES")
+          echo "Drafted $URL, review and publish it to release to PyPI" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # After a patch release, bring its changelog to main and delete the entries
+  # it used. After a major or minor release, restore dev.rst on main.
+  post-release-pr:
+    runs-on: ubuntu-slim
+    if: github.event_name == 'release'
+    permissions:
+      contents: write  # to push the bot/ branch, the PR is opened as mne-bot
+    env:
+      GH_TOKEN: ${{ secrets.MNE_BOT_TOKEN }}
+      TAG: ${{ github.event.release.tag_name }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          persist-credentials: true
+          fetch-depth: 0  # for the tags and their history
+      - name: Open the post-release PR
+        run: |
+          set -xeo pipefail
+          VERSION=${TAG#v}
+          SERIES=${VERSION%.*}
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 0
+          git config --global user.email "50266005+mne-bot@users.noreply.github.com"
+          git config --global user.name "mne[bot]"
+          if [[ "$VERSION" == *.0 ]]; then
+            BRANCH="bot/back-to-dev-$TAG"
+            TITLE="MAINT: Restore dev.rst after $TAG [circle deploy]"
+            if [[ ! -f doc/changes/dev.rst ]]; then  # unless restored already
+              cp doc/changes/dev.rst.template doc/changes/dev.rst
+              sed -i "s|^   ../changes/v$SERIES.rst$|   ../changes/dev.rst\n&|" doc/development/whats_new.rst
+              git add doc/changes/dev.rst doc/development/whats_new.rst
+            fi
+          else
+            BRANCH="bot/forward-port-$TAG"
+            TITLE="MAINT: Forward-port the $TAG changelog"
+            git checkout "$TAG" -- "doc/changes/v$SERIES.rst"
+            # Entries the patch releases used, which main still has
+            for FNAME in $(git log --diff-filter=D --name-only --format= "v$SERIES.0..$TAG" -- doc/changes/dev); do
+              if [[ -f "$FNAME" ]]; then
+                git rm -q "$FNAME"
+              fi
+            done
+          fi
+          if git diff --cached --quiet; then
+            echo "Nothing to change on main for $TAG" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git checkout -b "$BRANCH"
+          git commit -m "mne[bot]: ${TITLE#MAINT: }"
+          git push origin "$BRANCH"
+          echo "Created by the post-release [GitHub Action run]($RUN_URL) for $TAG." > "$RUNNER_TEMP/body.md"
+          PR_URL=$(gh pr create --base main --head "$BRANCH" --title "$TITLE" --body-file "$RUNNER_TEMP/body.md" --label "no-changelog-entry-needed" --label "skip-changelog-checks")
+          echo "Opened $PR_URL" >> "$GITHUB_STEP_SUMMARY"
+
+  # After a major or minor release, start its maint branch, whose first commit deploys
+  # the docs that become stable, point backports at it, and stop the nightly doc
+  # builds of the previous one. Publishing a release takes write access, which
+  # is what gates this.
+  maint-branch:
+    runs-on: ubuntu-slim
+    if: github.event_name == 'release' && endsWith(github.event.release.tag_name, '.0')
+    permissions:
+      contents: write  # to push maint/X.Y and to the previous maint branch
+      issues: write  # to edit the backport-candidate label
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          persist-credentials: true
+          fetch-depth: 0  # for the tags and the previous maint branch
+      - run: |
+          set -xeo pipefail
+          VERSION=${TAG#v}
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.0$ ]] || exit 0
+          git config --global user.email "50266005+mne-bot@users.noreply.github.com"
+          git config --global user.name "mne[bot]"
+          git checkout -b "maint/${VERSION%.*}"
+          sed -i "s/^dynamic = \[\"version\"\]$/version = \"$VERSION\"/" pyproject.toml
+          git commit -am "Set version to $VERSION [circle deploy]"
+          git push origin "maint/${VERSION%.*}"
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/labels/backport-candidate" -f description="on-merge: backport to maint/${VERSION%.*}"
+          PREVIOUS=$(git tag --list 'v*.0' --sort=-v:refname | grep -A1 -Fx "$TAG" | tail -n +2 | cut -c2- | cut -d. -f1,2)
+          git checkout "maint/$PREVIOUS"
+          if [[ -f .circleci/config.yml ]]; then
+            git rm -q .circleci/config.yml
+            git commit -m "Retire CircleCI on maint/$PREVIOUS [ci skip]"
+            git push origin "maint/$PREVIOUS"
+          fi

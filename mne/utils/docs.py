@@ -157,10 +157,17 @@ adjacency : scipy.sparse.sparray | None | False
 """
 _if_none = """ If ``None``, a regular lattice adjacency is assumed, connecting
     each {spatial}location to its neighbor(s) along the last dimension
-    of {the_data}.
+    of {the_data}.{note}
 """
 st = dict(
-    if_none=_if_none.format(spatial="spatial ", the_data="{eachgrp} ``{x}``"),
+    if_none=_if_none.format(
+        spatial="spatial ",
+        the_data="{eachgrp} ``{x}``",
+        note="""
+    This is rarely appropriate for sensor or source space data, because the order
+    of channels or vertices in the array does not reflect which ones are spatial
+    neighbors; build an adjacency with one of the functions above instead.""",
+    ),
     memory="""
     If spatial adjacency is uniform in time, it is recommended to use a square
     matrix with dimension ``{x}.shape[-1]`` (n_vertices) to save memory and
@@ -172,6 +179,7 @@ tf = dict(
     if_none=_if_none.format(
         spatial="",
         the_data="{eachgrp} ``{x}`` (or the last two dimensions if ``{x}`` is 2D)",
+        note="",
     ),
     memory="""
     The function `mne.stats.combine_adjacency` may be useful for 4D data.
@@ -244,8 +252,9 @@ Specifically for each of the following we use:
         ``None``.
 - proj_id
         Zeros.
-- proc_history
-        Dates use the ``meas_date`` logic, and experimenter a default string.
+- proc_history, hpi_meas
+        Dates and IDs use the ``meas_date`` logic, and experimenter a default
+        string.
 - helium_info, device_info
         Dates use the ``meas_date`` logic, meta info uses defaults.
 
@@ -1346,6 +1355,12 @@ Valid values for ``mode`` are:
     within each label, applies a sign-flip to time series at vertices whose
     orientation is more than 90° different from the dominant direction, and
     then averages across vertices at each time point within each label.
+    The sign flip assumes signed source estimates, such as those from a fixed
+    orientation inverse or ``pick_ori="normal"``. For non-negative estimates,
+    such as dSPM, sLORETA, or eLORETA magnitudes from a free or loose
+    orientation inverse with ``pick_ori=None``, the flipped vertices partially
+    cancel the others, and the sign of the result can differ between subjects;
+    use ``'mean'`` for these instead.
 - ``'pca_flip'``
     Applies singular value decomposition to the time courses within each label,
     and uses the first right-singular vector as the representative label time
@@ -1357,7 +1372,9 @@ Valid values for ``mode`` are:
     similar STCs does not result in 180° direction/phase changes.
 - ``'auto'`` (default)
     Uses ``'mean_flip'`` when a standard source estimate is applied, and
-    ``'mean'`` when a vector source estimate is supplied.
+    ``'mean'`` when a vector source estimate is supplied. Standard source
+    estimates include non-negative ones, for which ``'mean'`` is usually
+    preferable (see ``'mean_flip'`` above).
 - ``None``
     No aggregation is performed, and an array of shape ``(n_vertices, n_times)``
     is returned.

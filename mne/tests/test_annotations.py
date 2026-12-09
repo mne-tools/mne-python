@@ -533,8 +533,10 @@ def test_annotation_filtering(first_samp):
 
     n_times = raw_notch._data.shape[1]
     with catch_logging() as log:
+        notch_freq = 60.0
         raw_notch.notch_filter(
-            60.0,
+            notch_freq,
+            notch_widths=notch_freq / 200.0,
             fir_design="firwin",
             trans_bandwidth=5.0,
             skip_by_annotation="foo_notch",
@@ -1339,6 +1341,15 @@ def test_read_annotation_txt_empty(tmp_path):
     _assert_annotations_equal(annot, Annotations([], [], []))
 
 
+@pytest.mark.parametrize("description", ["café", "µV", "刺激"])
+def test_io_annotation_txt_non_ascii(tmp_path, description):
+    """Test that non-ASCII descriptions survive a TXT write/read round trip."""
+    annot = Annotations([1.0, 2.0], [0.5, 0.0], ["ascii", description])
+    fname = tmp_path / "non-ascii-annotations.txt"
+    annot.save(fname)
+    _assert_annotations_equal(read_annotations(fname), annot)
+
+
 def test_annotations_simple_iteration():
     """Test indexing Annotations."""
     NUM_ANNOT = 5
@@ -2092,7 +2103,7 @@ def test_count_annotations():
     assert count_annotations(annotations) == {"T0": 2, "T1": 1}
 
 
-@pytest.mark.parametrize("split_size", ["1GB", "5MB"])
+@pytest.mark.parametrize("split_size", ["1GB", "5MiB"])
 def test_append_splits_boundary(tmp_path, split_size):
     """Test that split files don't break bad boundary annotations."""
     fname = tmp_path / "test_append_raw.fif"
@@ -2454,3 +2465,23 @@ def test_extras_list_raises(key, value, expected_error, match):
         extras.extend([{key: value}])
     with pytest.raises(expected_error, match=match):
         extras += [{key: value}]
+
+
+@pytest.mark.parametrize("first_samp", [0, 200])
+@pytest.mark.parametrize("meas_date", [None, 0])
+@pytest.mark.parametrize("cropped", [False, True])
+def test_chunk_event_sample_offset(first_samp, meas_date, cropped):
+    """Test chunked event conversion with sample offsets."""
+    raw = RawArray(
+        np.zeros((1, 2000)),
+        create_info(["EEG001"], 100, "eeg"),
+        first_samp=first_samp,
+    )
+    raw.set_meas_date(meas_date)
+    if cropped:
+        raw.crop(tmin=2, tmax=15)
+
+    raw.set_annotations(Annotations([3], [4], ["Stimulus"]))
+    events, _ = events_from_annotations(raw, chunk_duration=1)
+    expected = raw.first_samp + np.arange(300, 700, 100)
+    np.testing.assert_array_equal(events[:, 0], expected)

@@ -72,6 +72,7 @@ from ..viz import (
     Figure3D,
     _get_plot_ch_type,
     create_3d_figure,
+    get_3d_backend,
     plot_alignment,
     plot_compare_evokeds,
     plot_cov,
@@ -677,6 +678,15 @@ def _itv(function, fig, *, max_width=MAX_IMG_WIDTH, max_res=MAX_IMG_RES, **kwarg
         except BaseException as e:
             caption = "Distances could not be calculated from digitized points"
             warn(f"{caption}: {e}")
+        else:
+            median = np.median(dists)
+            if median > 5e-3:
+                warn(
+                    f"The median distance between the {len(dists)} digitized head "
+                    f"shape points and the MRI scalp is {1e3 * median:.1f} mm, above "
+                    "5 mm, which may indicate a bad coregistration. Consider fixing "
+                    "it with mne.gui.coregistration()."
+                )
     else:
         caption = None
     img = _fig_to_img(images, image_format="png", max_width=max_width, max_res=max_res)
@@ -5169,6 +5179,9 @@ class Report:
             )
         t_zero_idx = np.abs(times).argmin()  # index of time closest to zero
 
+        # the default backend is pyvistaqt, which the offscreen backend exists to avoid
+        if get_3d_backend() == "offscreen" and "backend" not in (stc_plot_kwargs or {}):
+            stc_plot_kwargs = dict(stc_plot_kwargs or {}, backend="auto")
         stc_plot_kwargs = _handle_default("report_stc_plot_kwargs", stc_plot_kwargs)
         stc_plot_kwargs.update(subject=subject, subjects_dir=subjects_dir)
         # we need to set the size based on the min (img_max_width can be None)

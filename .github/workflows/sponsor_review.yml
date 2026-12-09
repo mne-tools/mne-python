@@ -11,7 +11,7 @@ on:  # yamllint disable-line rule:truthy
 jobs:
   create_issue:
     name: Create review issue
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     permissions:
       contents: read
       issues: write

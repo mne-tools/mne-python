@@ -26,6 +26,7 @@ from .source_space._source_space import (
     _ensure_src_subject,
     _get_morph_src_reordering,
     _get_src_nn,
+    _is_subcortical,
     get_decimated_surfaces,
 )
 from .surface import _get_ico_surface, _project_onto_surface, mesh_edges, read_surface
@@ -705,6 +706,12 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             within each label, applies a sign-flip to time series at vertices whose
             orientation is more than 90° different from the dominant direction, and
             then averages across vertices at each time point within each label.
+            The sign flip assumes signed source estimates, such as those from a fixed
+            orientation inverse or ``pick_ori="normal"``. For non-negative estimates,
+            such as dSPM, sLORETA, or eLORETA magnitudes from a free or loose
+            orientation inverse with ``pick_ori=None``, the flipped vertices partially
+            cancel the others, and the sign of the result can differ between subjects;
+            use ``'mean'`` for these instead.
         - ``'pca_flip'``
             Applies singular value decomposition to the time courses within each label,
             and uses the first right-singular vector as the representative label time
@@ -716,7 +723,9 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             similar STCs does not result in 180° direction/phase changes.
         - ``'auto'`` (default)
             Uses ``'mean_flip'`` when a standard source estimate is applied, and
-            ``'mean'`` when a vector source estimate is supplied.
+            ``'mean'`` when a vector source estimate is supplied. Standard source
+            estimates include non-negative ones, for which ``'mean'`` is usually
+            preferable (see ``'mean_flip'`` above).
         - ``None``
             No aggregation is performed, and an array of shape ``(n_vertices, n_times)``
             is returned.
@@ -1011,7 +1020,8 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             Alpha value to apply globally to the overlay.
         time_viewer : bool | str
             Display time viewer GUI. Can also be 'auto', which will mean True
-            for the PyVista backend and False otherwise.
+            for the PyVista backend and False otherwise (including the
+            ``offscreen`` backend, which has no window).
 
             .. versionchanged:: 0.20.0
                "auto" mode added.
@@ -2948,7 +2958,8 @@ class _BaseVectorSourceEstimate(_BaseSourceEstimate):
             automatically determine a sane value.
         time_viewer : bool | str
             Display time viewer GUI. Can be "auto", which is True for the PyVista
-            backend and False otherwise.
+            backend and False otherwise (including the ``offscreen`` backend, which
+            has no window).
 
             .. versionchanged:: 0.20
                Added "auto" option and default.
@@ -3196,7 +3207,8 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             Alpha value to apply globally to the overlay.
         time_viewer : bool | str
             Display time viewer GUI. Can also be 'auto', which will mean True
-            for the PyVista backend and False otherwise.
+            for the PyVista backend and False otherwise (including the
+            ``offscreen`` backend, which has no window).
 
             .. versionchanged:: 0.20.0
                "auto" mode added.
@@ -3642,6 +3654,12 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             within each label, applies a sign-flip to time series at vertices whose
             orientation is more than 90° different from the dominant direction, and
             then averages across vertices at each time point within each label.
+            The sign flip assumes signed source estimates, such as those from a fixed
+            orientation inverse or ``pick_ori="normal"``. For non-negative estimates,
+            such as dSPM, sLORETA, or eLORETA magnitudes from a free or loose
+            orientation inverse with ``pick_ori=None``, the flipped vertices partially
+            cancel the others, and the sign of the result can differ between subjects;
+            use ``'mean'`` for these instead.
         - ``'pca_flip'``
             Applies singular value decomposition to the time courses within each label,
             and uses the first right-singular vector as the representative label time
@@ -3653,7 +3671,9 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             similar STCs does not result in 180° direction/phase changes.
         - ``'auto'`` (default)
             Uses ``'mean_flip'`` when a standard source estimate is applied, and
-            ``'mean'`` when a vector source estimate is supplied.
+            ``'mean'`` when a vector source estimate is supplied. Standard source
+            estimates include non-negative ones, for which ``'mean'`` is usually
+            preferable (see ``'mean_flip'`` above).
         - ``None``
             No aggregation is performed, and an array of shape ``(n_vertices, n_times)``
             is returned.
@@ -4088,7 +4108,8 @@ class VolVectorSourceEstimate(_BaseVolSourceEstimate, _BaseVectorSourceEstimate)
             automatically determine a sane value.
         time_viewer : bool | str
             Display time viewer GUI. Can be "auto", which is True for the PyVista
-            backend and False otherwise.
+            backend and False otherwise (including the ``offscreen`` backend, which
+            has no window).
 
             .. versionchanged:: 0.20
                Added "auto" option and default.
@@ -5180,7 +5201,7 @@ def _gen_extract_label_time_course(
     if kind in ("mixed", "subcortical_surf"):
         # "mixed" need not start with cortex, e.g. subcortical + volume
         for s in src[:2]:
-            if s["type"] != "surf" or s["id"] >= FIFF.FIFFV_MNE_SURF_SUBCORTICAL_OFFSET:
+            if s["type"] != "surf" or _is_subcortical(s):
                 break
             n_cortex += 1
     if kind in ("surface", "mixed", "subcortical_surf"):
@@ -5380,6 +5401,12 @@ def extract_label_time_course(
         within each label, applies a sign-flip to time series at vertices whose
         orientation is more than 90° different from the dominant direction, and
         then averages across vertices at each time point within each label.
+        The sign flip assumes signed source estimates, such as those from a fixed
+        orientation inverse or ``pick_ori="normal"``. For non-negative estimates,
+        such as dSPM, sLORETA, or eLORETA magnitudes from a free or loose
+        orientation inverse with ``pick_ori=None``, the flipped vertices partially
+        cancel the others, and the sign of the result can differ between subjects;
+        use ``'mean'`` for these instead.
     - ``'pca_flip'``
         Applies singular value decomposition to the time courses within each label,
         and uses the first right-singular vector as the representative label time
@@ -5391,7 +5418,9 @@ def extract_label_time_course(
         similar STCs does not result in 180° direction/phase changes.
     - ``'auto'`` (default)
         Uses ``'mean_flip'`` when a standard source estimate is applied, and
-        ``'mean'`` when a vector source estimate is supplied.
+        ``'mean'`` when a vector source estimate is supplied. Standard source
+        estimates include non-negative ones, for which ``'mean'`` is usually
+        preferable (see ``'mean_flip'`` above).
     - ``None``
         No aggregation is performed, and an array of shape ``(n_vertices, n_times)``
         is returned.

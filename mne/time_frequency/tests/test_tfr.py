@@ -19,13 +19,7 @@ from numpy.testing import (
 )
 
 import mne
-from mne import (
-    Epochs,
-    EpochsArray,
-    create_info,
-    pick_types,
-    read_events,
-)
+from mne import Epochs, EpochsArray, create_info, pick_types, read_events
 from mne.epochs import equalize_epoch_counts
 from mne.io import read_raw_fif
 from mne.time_frequency import (
@@ -587,7 +581,7 @@ def test_tfr_multitaper():
         pytest.param("stockwell", freqs_linspace[[0, -1]], id="stockwell"),
     ),
 )
-@pytest.mark.parametrize("decim", (4, slice(0, 200), slice(1, 200, 3)))
+@pytest.mark.parametrize("decim", (10, slice(0, 200), slice(1, 200, 10)))
 def test_tfr_decim_and_shift_time(epochs, method, freqs, decim):
     """Test TFR decimation; slices must be long-ish to be longer than the wavelets."""
     tfr = epochs.compute_tfr(method, freqs=freqs, decim=decim)
@@ -598,6 +592,8 @@ def test_tfr_decim_and_shift_time(epochs, method, freqs, decim):
     assert tfr.shape[-1] == want
     # Check that decim changes sfreq
     assert tfr.sfreq == epochs.info["sfreq"] / (decim.step or 1)
+    # Check that decim doesn't prevent instantiation from state dict (gh #14618)
+    tfr.__setstate__(tfr.__getstate__())
     # check after-the-fact decimation. The mixin .decimate method doesn't allow slices
     if isinstance(decim, int):
         tfr2 = epochs.compute_tfr(method, freqs=freqs, decim=1)
@@ -789,17 +785,11 @@ def test_tfr_init_errors(inst, request, average_tfr):
         TFR(inst=state | dict(times=inst.times[:-1]))
     with pytest.raises(ValueError, match="Frequency axis of.*doesn't match freqs attr"):
         TFR(inst=state | dict(freqs=inst.freqs[:-1]))
-    TFRArray = dict(
-        RawTFR=RawTFRArray, EpochsTFR=EpochsTFRArray, AverageTFR=AverageTFRArray
-    )[inst_name]
-    nyq = inst.info["sfreq"] / 2
-    TFRArray(inst.info, inst.data, inst.times, np.linspace(0, nyq, len(inst.freqs)))
-    for val, match in (
-        (-1, "Frequencies must be non-negative"),
-        (nyq + 1, "cannot exceed the Nyquist frequency"),
-    ):
-        with pytest.raises(ValueError, match=match):
-            TFRArray(inst.info, inst.data, inst.times, np.full_like(inst.freqs, val))
+    with pytest.raises(ValueError, match="Frequencies must be non-negative"):
+        TFR(
+            inst=state
+            | dict(freqs=np.linspace(-1, inst.info["sfreq"] / 2, len(inst.freqs)))
+        )
 
 
 @pytest.mark.parametrize(

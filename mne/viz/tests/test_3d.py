@@ -57,6 +57,7 @@ from mne.viz import (
     ui_events,
 )
 from mne.viz._3d import _get_map_ticks, _linearize_map, _process_clim
+from mne.viz._brain.tests.test_brain import TstVTKPicker
 from mne.viz.utils import _fake_keypress, _fake_scroll, _get_cmap
 
 data_dir = testing.data_path(download=False)
@@ -187,7 +188,7 @@ def test_plot_evoked_field(renderer):
     """Test plotting evoked field."""
     evoked = read_evokeds(evoked_fname, condition="Left Auditory", baseline=(-0.2, 0.0))
     evoked.pick(evoked.ch_names[::10])  # speed
-    lite = renderer.get_3d_backend() == "jupyterlite_notebook"
+    lite = renderer.get_3d_backend() == "notebook_js"
     for t, n_contours, up in zip(["meg", None], [21, 0], [2, 1]):
         with pytest.warns(RuntimeWarning, match="projection"), catch_logging() as log:
             maps = make_field_map(
@@ -206,13 +207,21 @@ def test_plot_evoked_field(renderer):
             assert "Upsampling" not in log
         else:
             assert "Upsampling" in log
-        if lite:  # field maps need contours, which the browser cannot color
+        if lite and n_contours:  # contours are what the browser cannot color
             with pytest.raises(NotImplementedError, match="browser"):
                 evoked.plot_field(maps, time=0.1, n_contours=n_contours)
             continue
         evoked.plot_field(maps, time=0.1, n_contours=n_contours)
     renderer.backend._close_all()
-    if lite:  # and Brain needs the dock widgets the browser does not draw
+    if lite:  # and the rest draws contours, into an existing Brain
+        return
+    if renderer.get_3d_backend() == "offscreen":  # draws, but has no widgets
+        brain = Brain("fsaverage", "lh", "inflated", subjects_dir=subjects_dir)
+        fig = evoked.plot_field(maps, time=0.1, fig=brain)
+        assert fig is brain._renderer.figure  # no time viewer, so the Figure3D
+        with pytest.raises(RuntimeError, match="time viewer is not available"):
+            EvokedField(evoked, maps, time_viewer=True)
+        renderer.backend._close_all()
         return
 
     # Test plotting inside an existing Brain figure. Check that units are taken into
@@ -580,12 +589,7 @@ def test_plot_alignment_meg(renderer, system):
             eeg=False,
             sensor_colors=dict(meg=rng.random((n_meg, 4))),
         )
-        # ... except in the browser, which cannot color per instance and so
-        # draws one solid mesh per distinct color
-        if renderer.get_3d_backend() == "jupyterlite_notebook":
-            _assert_n_actors(fig2, renderer, n_meg + 2)
-        else:
-            _assert_n_actors(fig2, renderer, n_shapes + 2)
+        _assert_n_actors(fig2, renderer, n_shapes + 2)
 
     # check error raising for wrong meg value:
     info = read_info(evoked_fname)
@@ -998,7 +1002,7 @@ def test_plot_alignment_mixed_src(renderer, evoked, mixed_fwd_cov_evoked):
         show_channel_names=True,
     )
     assert isinstance(fig, Figure3D)
-    if renderer.get_3d_backend() != "jupyterlite_notebook":  # no 3D text in vtk.js
+    if renderer.get_3d_backend() != "notebook_js":  # no 3D text in vtk.js
         from vtkmodules.vtkRenderingCore import vtkActor2D
 
         # one batched label actor covering every plotted (non-bad MEG/EEG) channel
@@ -1182,6 +1186,8 @@ def test_process_clim_plot(renderer_interactive, brain_gc):
     # Test for simple use cases
     brain = stc.plot(**kwargs)
     assert brain.data["center"] is None
+    brain.data["lh"]["array"] = None  # brain.data is for reference only
+    assert brain._data.hemis["lh"].array is not None
     brain.close()
     with pytest.raises(TypeError, match="block must be an instance of bool"):
         stc.plot(block="yes", **kwargs)
@@ -1562,7 +1568,10 @@ def test_mixed_sources_plot_surface(renderer_interactive):
 
     # cortex + subcortical surface source space
     src += setup_subcortical_source_space(
-        "sample", label="Left-Amygdala", aseg="aseg", subjects_dir=subjects_dir
+        "sample",
+        label=["Left-Amygdala", "Left-Hippocampus"],
+        aseg="aseg",
+        subjects_dir=subjects_dir,
     )
     assert src.kind == "mixed"
     src[2]["inuse"][1::2] = 0
@@ -1570,6 +1579,7 @@ def test_mixed_sources_plot_surface(renderer_interactive):
     src[2]["nuse"] = len(src[2]["vertno"])
     vertno = [s["vertno"] for s in src]
     data = rng.standard_normal((sum(len(v) for v in vertno), 3, T))
+    data[-1] *= 100  # the peak is in the second structure
     stc = MixedVectorSourceEstimate(data, vertno, 0, 1, subject="sample")
     src_head = src.copy()._transform_to("head", read_trans(trans_fname))
     brain = stc.plot(
@@ -1579,10 +1589,12 @@ def test_mixed_sources_plot_surface(renderer_interactive):
         colorbar=False,
         brain_alpha=0.1,
     )
-    mesh = brain._data["vol"]["subcortical_mesh"]
-    assert_allclose(mesh._polydata.points, src[2]["rr"] * 1000, atol=1e-2)
-    glyphs = brain._data["vol"]["glyph_dataset"]
-    assert_allclose(glyphs.points, src[2]["rr"][src[2]["vertno"]] * 1000, atol=1e-2)
+    mesh = brain._data.hemis["vol"].subcortical_mesh
+    rr = np.concatenate([s["rr"] for s in src[2:]])
+    assert_allclose(mesh._polydata.points, rr * 1000, atol=1e-2)
+    glyphs = brain._data.hemis["vol"].glyph_dataset
+    rr = np.concatenate([s["rr"][s["vertno"]] for s in src[2:]])
+    assert_allclose(glyphs.points, rr * 1000, atol=1e-2)
     # gray base layer with the cortex alpha, data layer with the volume alpha
     assert mesh._overlays["curv"]._opacity == 0.1
     assert mesh._overlays[brain._active_data_key]._opacity == 0.4  # for vectors
@@ -1594,10 +1606,19 @@ def test_mixed_sources_plot_surface(renderer_interactive):
     colors = mesh._current_colors.copy()
     brain.set_time_point(1)
     assert not np.array_equal(colors, mesh._current_colors)
-    vol_data = data[-len(vertno[2]) :]
+    # picking: the peak and a clicked vertex of the mesh get time courses
+    assert brain._peak_vertices["vol"] == src[2]["np"] + vertno[3][-1]
+    picker = TstVTKPicker(mesh._polydata, 0, "subcortical", brain)
+    brain._on_pick(picker, None)
+    assert brain._picked_points[("vol", picker.point_id)][0]["line"] is not None
+    vol_vertno = np.concatenate(vertno[2:])
     with pytest.raises(ValueError, match="must be provided with the trans"):
         brain.add_data(
-            vol_data, hemi="vol", vertices=vertno[2], src=src_head[2:], key="no_trans"
+            data[-len(vol_vertno) :],
+            hemi="vol",
+            vertices=vol_vertno,
+            src=src_head[2:],
+            key="no_trans",
         )
     brain.close()
     del brain
