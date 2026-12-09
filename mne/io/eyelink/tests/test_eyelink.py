@@ -542,3 +542,75 @@ def test_href_eye_events(tmp_path):
     # Just check that we actually parsed the Saccade and Fixation events
     assert "saccade" in raw.annotations.description
     assert "fixation" in raw.annotations.description
+
+
+def _write_synthetic_eyelink_asc(path, include_htarget_cols=False):
+    """Write a minimal binocular EyeLink .asc file with HTARGET in SAMPLES."""
+    lines = [
+        "** CONVERTED FROM test.edf using edfapi 4.1",
+        "** DATE: Wed Mar 10 12:00:00 2022",
+        "START\t1000\tLEFT\tRIGHT\tSAMPLES\tEVENTS",
+        "PRESCALER\t1",
+        "VPRESCALER\t1",
+        "PUPIL\tAREA",
+        "EVENTS\tGAZE\tLEFT\tRIGHT\tRATE\t500.00\tTRACKING\tCR\tFILTER\t2",
+        "SAMPLES\tGAZE\tLEFT\tRIGHT\tRATE\t500.00\tTRACKING\tCR\tFILTER\t2\tHTARGET",
+    ]
+    for idx in range(5):
+        ts = 1000 + idx * 2
+        row = f"{ts}\t100.0\t200.0\t500.0\t110.0\t210.0\t510.0"
+        if include_htarget_cols:
+            row += "\t10.0\t20.0\t600.0"
+        row += "\t....."
+        lines.append(row)
+    lines.append("END\t1008\tSAMPLES\tEVENTS\tRES\t30.00\t30.00")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_missing_htarget_and_exclude(tmp_path):
+    """Test missing HTARGET headpos columns and exclude parameter (#12516)."""
+    asc_missing = tmp_path / "missing_htarget.asc"
+    _write_synthetic_eyelink_asc(asc_missing, include_htarget_cols=False)
+
+    with pytest.warns(RuntimeWarning, match=r"Head-position \(HTARGET\)"):
+        raw = read_raw_eyelink(asc_missing, create_annotations=False)
+    assert raw.ch_names == [
+        "xpos_left",
+        "ypos_left",
+        "pupil_left",
+        "xpos_right",
+        "ypos_right",
+        "pupil_right",
+    ]
+    assert raw.n_times == 5
+
+    # Explicit exclude suppresses the missing-HTARGET warning
+    with _record_warnings() as w:
+        raw_excl = read_raw_eyelink(
+            asc_missing,
+            create_annotations=False,
+            exclude=["x_head", "y_head", "distance"],
+        )
+    assert not any("HTARGET" in str(msg.message) for msg in w)
+    assert raw_excl.ch_names == raw.ch_names
+
+    # When HTARGET columns are actually present, exclude drops them (list or regex)
+    asc_present = tmp_path / "present_htarget.asc"
+    _write_synthetic_eyelink_asc(asc_present, include_htarget_cols=True)
+    raw_full = read_raw_eyelink(asc_present, create_annotations=False)
+    assert raw_full.ch_names[-3:] == ["x_head", "y_head", "distance"]
+
+    raw_no_head = read_raw_eyelink(
+        asc_present,
+        create_annotations=False,
+        exclude=["x_head", "y_head", "distance"],
+    )
+    assert raw_no_head.ch_names == raw.ch_names
+
+    raw_regex = read_raw_eyelink(
+        asc_present, create_annotations=False, exclude=r".*_head|distance"
+    )
+    assert raw_regex.ch_names == raw.ch_names
+
+    with pytest.raises(ValueError, match="All channels were excluded"):
+        read_raw_eyelink(asc_present, create_annotations=False, exclude=".*")
