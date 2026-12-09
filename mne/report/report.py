@@ -1396,7 +1396,13 @@ class Report:
         self.include += script
         self._unsaved_changes = True
 
-    @fill_doc_static("projs_report", "topomap_kwargs", "tags_report", "replace_report")
+    @fill_doc_static(
+        "projs_report",
+        "topomap_kwargs",
+        "tags_report",
+        "replace_report",
+        "section_report",
+    )
     def add_epochs(
         self,
         epochs,
@@ -1409,6 +1415,7 @@ class Report:
         drop_log_ignore=("IGNORED",),
         tags=("epochs",),
         replace=False,
+        section=None,
     ):
         """Add `~mne.Epochs` to the report.
 
@@ -1460,6 +1467,21 @@ class Report:
             ``section`` will be replaced. Defaults to ``False``, which will cause
             duplicate entries in the table of contents if an entry for ``title``
             already exists.
+        section : str | None
+            The name of the section (or content block) to add the content to. This
+            feature is useful for grouping multiple related content elements
+            together under a single, collapsible section. Each content element will
+            retain its own title and functionality, but not appear separately in the
+            table of contents. Hence, using sections is a way to declutter the table
+            of contents, and to easy navigation of the report.
+
+            .. versionadded:: 1.1
+
+            If ``None`` (default), ``title`` is used as the section name. Otherwise,
+            ``title`` is prepended to the name of each element added, e.g.
+            ``"my epochs: Info"``.
+
+            .. versionadded:: 1.14
 
         Notes
         -----
@@ -1467,6 +1489,10 @@ class Report:
         """
         tags = _check_tags(tags)
         add_projs = self.projs if projs is None else projs
+        if section is None:
+            section, title_prefix = title, ""
+        else:
+            title_prefix = f"{title}: "
         self._add_epochs(
             epochs=epochs,
             psd=psd,
@@ -1474,14 +1500,20 @@ class Report:
             image_kwargs=image_kwargs,
             topomap_kwargs=topomap_kwargs,
             drop_log_ignore=drop_log_ignore,
-            section=title,
+            section=section,
+            title_prefix=title_prefix,
             tags=tags,
             image_format=self.image_format,
             replace=replace,
         )
 
     @fill_doc_static(
-        "projs_report", "tags_report", "replace_report", "topomap_kwargs", "n_jobs"
+        "projs_report",
+        "tags_report",
+        "replace_report",
+        "section_report",
+        "topomap_kwargs",
+        "n_jobs",
     )
     def add_evokeds(
         self,
@@ -1493,6 +1525,7 @@ class Report:
         n_time_points=None,
         tags=("evoked",),
         replace=False,
+        section=None,
         topomap_kwargs=None,
         n_jobs=None,
     ):
@@ -1526,6 +1559,23 @@ class Report:
             ``section`` will be replaced. Defaults to ``False``, which will cause
             duplicate entries in the table of contents if an entry for ``title``
             already exists.
+        section : str | None
+            The name of the section (or content block) to add the content to. This
+            feature is useful for grouping multiple related content elements
+            together under a single, collapsible section. Each content element will
+            retain its own title and functionality, but not appear separately in the
+            table of contents. Hence, using sections is a way to declutter the table
+            of contents, and to easy navigation of the report.
+
+            .. versionadded:: 1.1
+
+            If ``None`` (default), each title in ``titles`` is used as the name of its
+            own section. Otherwise, all evokeds are added to ``section``, and each
+            title is prepended to the names of the elements added for that evoked,
+            e.g. ``"my evoked: Info"``.
+
+            .. versionadded:: 1.14
+        topomap_kwargs : dict | None
         topomap_kwargs : dict | None
             Keyword arguments to pass to the topomap-generating functions.
         n_jobs : int | None
@@ -1577,6 +1627,10 @@ class Report:
         add_projs = self.projs if projs is None else projs
 
         for evoked, title in zip(evokeds, titles):
+            if section is None:
+                this_section, title_prefix = title, ""
+            else:
+                this_section, title_prefix = section, f"{title}: "
             self._add_evoked(
                 evoked=evoked,
                 noise_cov=noise_cov,
@@ -1584,13 +1638,19 @@ class Report:
                 add_projs=add_projs,
                 n_time_points=n_time_points,
                 tags=tags,
-                section=title,
+                section=this_section,
+                title_prefix=title_prefix,
                 topomap_kwargs=topomap_kwargs,
                 replace=replace,
             )
 
     @fill_doc_static(
-        "projs_report", "scalings", "tags_report", "replace_report", "topomap_kwargs"
+        "projs_report",
+        "scalings",
+        "tags_report",
+        "replace_report",
+        "section_report",
+        "topomap_kwargs",
     )
     def add_raw(
         self,
@@ -1603,6 +1663,7 @@ class Report:
         scalings=None,
         tags=("raw",),
         replace=False,
+        section=None,
         topomap_kwargs=None,
     ):
         """Add `~mne.io.Raw` objects to the report.
@@ -1652,6 +1713,21 @@ class Report:
             ``section`` will be replaced. Defaults to ``False``, which will cause
             duplicate entries in the table of contents if an entry for ``title``
             already exists.
+        section : str | None
+            The name of the section (or content block) to add the content to. This
+            feature is useful for grouping multiple related content elements
+            together under a single, collapsible section. Each content element will
+            retain its own title and functionality, but not appear separately in the
+            table of contents. Hence, using sections is a way to declutter the table
+            of contents, and to easy navigation of the report.
+
+            .. versionadded:: 1.1
+
+            If ``None`` (default), ``title`` is used as the section name. Otherwise,
+            ``title`` is prepended to the name of each element added, e.g.
+            ``"my raw: Info"``.
+
+            .. versionadded:: 1.14
         topomap_kwargs : dict | None
             Keyword arguments to pass to the topomap-generating functions.
 
@@ -1670,6 +1746,11 @@ class Report:
 
         add_projs = self.projs if projs is None else projs
 
+        if section is None:
+            section, title_prefix = title, ""
+        else:
+            title_prefix = f"{title}: "
+
         self._add_raw(
             raw=raw,
             add_psd=add_psd,
@@ -1679,7 +1760,8 @@ class Report:
             image_format=self.image_format,
             tags=tags,
             topomap_kwargs=topomap_kwargs,
-            section=title,
+            section=section,
+            title_prefix=title_prefix,
             replace=replace,
         )
 
@@ -2188,7 +2270,9 @@ class Report:
             joint=joint,
         )
 
-    def _add_ica_overlay(self, *, ica, inst, image_format, section, tags, replace):
+    def _add_ica_overlay(
+        self, *, ica, inst, image_format, section, tags, replace, title_prefix=""
+    ):
         if isinstance(inst, BaseRaw):
             inst_ = inst
         else:  # Epochs
@@ -2198,7 +2282,7 @@ class Report:
         del inst_
         self._add_figure(
             fig=fig,
-            title="Original and cleaned signal",
+            title=f"{title_prefix}Original and cleaned signal",
             caption=None,
             image_format=image_format,
             section=section,
@@ -2208,7 +2292,17 @@ class Report:
         )
 
     def _add_ica_properties(
-        self, *, ica, picks, inst, n_jobs, image_format, section, tags, replace
+        self,
+        *,
+        ica,
+        picks,
+        inst,
+        n_jobs,
+        image_format,
+        section,
+        tags,
+        replace,
+        title_prefix="",
     ):
         ch_type = _get_plot_ch_type(inst=ica.info, ch_type=None)
         if not _check_ch_locs(info=ica.info, ch_type=ch_type):
@@ -2237,7 +2331,7 @@ class Report:
             caption = f"ICA component {picks[idx]}."
             captions.append(caption)
 
-        title = "ICA component properties"
+        title = f"{title_prefix}ICA component properties"
         # Only render a slider if we have more than 1 component.
         if len(figs) == 1:
             self._add_figure(
@@ -2265,13 +2359,22 @@ class Report:
             )
 
     def _add_ica_artifact_sources(
-        self, *, ica, inst, artifact_type, image_format, section, tags, replace
+        self,
+        *,
+        ica,
+        inst,
+        artifact_type,
+        image_format,
+        section,
+        tags,
+        replace,
+        title_prefix="",
     ):
         with use_browser_backend("matplotlib"):
             fig = ica.plot_sources(inst=inst, show=False)
         self._add_figure(
             fig=fig,
-            title=f"Original and cleaned {artifact_type} epochs",
+            title=f"{title_prefix}Original and cleaned {artifact_type} epochs",
             caption=None,
             image_format=image_format,
             tags=tags,
@@ -2281,7 +2384,16 @@ class Report:
         )
 
     def _add_ica_artifact_scores(
-        self, *, ica, scores, artifact_type, image_format, section, tags, replace
+        self,
+        *,
+        ica,
+        scores,
+        artifact_type,
+        image_format,
+        section,
+        tags,
+        replace,
+        title_prefix="",
     ):
         assert artifact_type in ("EOG", "ECG")
         fig = ica.plot_scores(
@@ -2289,7 +2401,7 @@ class Report:
         )
         self._add_figure(
             fig=fig,
-            title=f"Scores for matching {artifact_type} patterns",
+            title=f"{title_prefix}Scores for matching {artifact_type} patterns",
             caption=None,
             image_format=image_format,
             tags=tags,
@@ -2298,7 +2410,9 @@ class Report:
             own_figure=True,
         )
 
-    def _add_ica_components(self, *, ica, picks, image_format, section, tags, replace):
+    def _add_ica_components(
+        self, *, ica, picks, image_format, section, tags, replace, title_prefix=""
+    ):
         ch_type = _get_plot_ch_type(inst=ica.info, ch_type=None)
         if not _check_ch_locs(info=ica.info, ch_type=ch_type):
             ch_type_name = _handle_default("titles")[ch_type]
@@ -2312,7 +2426,7 @@ class Report:
         if not isinstance(figs, list):
             figs = [figs]
 
-        title = "ICA component topographies"
+        title = f"{title_prefix}ICA component topographies"
         if len(figs) == 1:
             fig = figs[0]
             self._add_figure(
@@ -2351,6 +2465,7 @@ class Report:
         section,
         tags,
         replace,
+        title_prefix="",
     ):
         import matplotlib.pyplot as plt
 
@@ -2396,7 +2511,7 @@ class Report:
         sources = [ica.get_sources(this_inst).get_data() for this_inst in insts[1:]]
         with use_browser_backend("matplotlib"):
             for chunk in chunks:
-                title = "Sources"
+                title = f"{title_prefix}Sources"
                 if len(chunks) > 1:
                     title += f" (ICs {chunk[0]}–{chunk[-1]})"
                 fig = ica.plot_sources(
@@ -2483,6 +2598,7 @@ class Report:
         plot_sources=False,
         source_segments=None,
         source_duration=20.0,
+        title_prefix="",
     ):
         _validate_type(source_segments, ("int-like", None), "source_segments")
         if source_segments is not None and source_segments < 1:
@@ -2540,7 +2656,7 @@ class Report:
         # Summary table
         self._add_html_repr(
             inst=ica,
-            title="Info",
+            title=f"{title_prefix}Info",
             tags=tags,
             section=section,
             replace=replace,
@@ -2556,6 +2672,7 @@ class Report:
                 section=section,
                 tags=tags,
                 replace=replace,
+                title_prefix=title_prefix,
             )
 
         # ECG artifact
@@ -2568,6 +2685,7 @@ class Report:
                 section=section,
                 tags=tags,
                 replace=replace,
+                title_prefix=title_prefix,
             )
         if ecg_evoked:
             self._add_ica_artifact_sources(
@@ -2578,6 +2696,7 @@ class Report:
                 section=section,
                 tags=tags,
                 replace=replace,
+                title_prefix=title_prefix,
             )
 
         # EOG artifact
@@ -2590,6 +2709,7 @@ class Report:
                 section=section,
                 tags=tags,
                 replace=replace,
+                title_prefix=title_prefix,
             )
         if eog_evoked:
             self._add_ica_artifact_sources(
@@ -2600,6 +2720,7 @@ class Report:
                 section=section,
                 tags=tags,
                 replace=replace,
+                title_prefix=title_prefix,
             )
 
         # Component topography plots
@@ -2610,6 +2731,7 @@ class Report:
             section=section,
             tags=tags,
             replace=replace,
+            title_prefix=title_prefix,
         )
 
         # Properties plots
@@ -2623,6 +2745,7 @@ class Report:
                 section=section,
                 tags=tags,
                 replace=replace,
+                title_prefix=title_prefix,
             )
 
         # Sources plot
@@ -2646,9 +2769,12 @@ class Report:
                 section=section,
                 tags=tags,
                 replace=replace,
+                title_prefix=title_prefix,
             )
 
-    @fill_doc_static("picks_ica", "n_jobs", "tags_report", "replace_report")
+    @fill_doc_static(
+        "picks_ica", "n_jobs", "tags_report", "replace_report", "section_report"
+    )
     def add_ica(
         self,
         ica,
@@ -2664,6 +2790,7 @@ class Report:
         n_jobs=None,
         tags=("ica",),
         replace=False,
+        section=None,
         plot_sources=False,
         source_segments=None,
         source_duration=20.0,
@@ -2716,6 +2843,21 @@ class Report:
             ``section`` will be replaced. Defaults to ``False``, which will cause
             duplicate entries in the table of contents if an entry for ``title``
             already exists.
+        section : str | None
+            The name of the section (or content block) to add the content to. This
+            feature is useful for grouping multiple related content elements
+            together under a single, collapsible section. Each content element will
+            retain its own title and functionality, but not appear separately in the
+            table of contents. Hence, using sections is a way to declutter the table
+            of contents, and to easy navigation of the report.
+
+            .. versionadded:: 1.1
+
+            If ``None`` (default), ``title`` is used as the section name. Otherwise,
+            ``title`` is prepended to the name of each element added, e.g.
+            ``"my ica: Info"``.
+
+            .. versionadded:: 1.14
         plot_sources : bool
             Whether to add a plot of the ICA source time-courses using
             :meth:`mne.preprocessing.ICA.plot_sources`. Requires ``inst``
@@ -2740,6 +2882,10 @@ class Report:
         .. versionadded:: 0.24.0
         """
         tags = _check_tags(tags)
+        if section is None:
+            section, title_prefix = title, ""
+        else:
+            title_prefix = f"{title}: "
         self._add_ica(
             ica=ica,
             inst=inst,
@@ -2752,7 +2898,8 @@ class Report:
             title=title,
             image_format=self.image_format,
             tags=tags,
-            section=title,
+            section=section,
+            title_prefix=title_prefix,
             n_jobs=n_jobs,
             replace=replace,
             plot_sources=plot_sources,
@@ -4064,6 +4211,7 @@ class Report:
         tags,
         section,
         replace,
+        title_prefix="",
     ):
         # Pick n_segments + 2 equally-spaced 1-second time slices, but omit
         # the first and last slice, so we end up with n_segments slices
@@ -4110,7 +4258,7 @@ class Report:
         self._add_slider(
             figs=None,
             imgs=images,
-            title="Time series",
+            title=f"{title_prefix}Time series",
             captions=captions,
             start_idx=0,
             image_format=image_format,
@@ -4132,6 +4280,7 @@ class Report:
         topomap_kwargs,
         section,
         replace,
+        title_prefix="",
     ):
         """Render raw."""
         if isinstance(raw, BaseRaw):
@@ -4146,7 +4295,7 @@ class Report:
         # Summary table
         self._add_html_repr(
             inst=raw,
-            title="Info",
+            title=f"{title_prefix}Info",
             tags=tags,
             section=section,
             replace=replace,
@@ -4164,6 +4313,7 @@ class Report:
                 tags=tags,
                 replace=replace,
                 section=section,
+                title_prefix=title_prefix,
             )
 
         # PSD
@@ -4185,7 +4335,7 @@ class Report:
                 fig = raw.compute_psd(**init_kwargs).plot(**plot_kwargs)
             self._add_figure(
                 fig=fig,
-                title="PSD",
+                title=f"{title_prefix}PSD",
                 caption=None,
                 image_format=image_format,
                 tags=tags,
@@ -4199,7 +4349,7 @@ class Report:
             self._add_projs(
                 info=raw,
                 projs=None,
-                title="Projectors",
+                title=f"{title_prefix}Projectors",
                 image_format=image_format,
                 tags=tags,
                 topomap_kwargs=topomap_kwargs,
@@ -4424,7 +4574,16 @@ class Report:
         )
 
     def _add_evoked_joint(
-        self, *, evoked, ch_types, image_format, section, tags, topomap_kwargs, replace
+        self,
+        *,
+        evoked,
+        ch_types,
+        image_format,
+        section,
+        tags,
+        topomap_kwargs,
+        replace,
+        title_prefix="",
     ):
         for ch_type in ch_types:
             if not _check_ch_locs(info=evoked.info, ch_type=ch_type):
@@ -4447,7 +4606,7 @@ class Report:
                     )
                 )
 
-            title = f"Time course ({_handle_default('titles')[ch_type]})"
+            title = f"{title_prefix}Time course ({_handle_default('titles')[ch_type]})"
             self._add_figure(
                 fig=fig,
                 title=title,
@@ -4525,6 +4684,7 @@ class Report:
         tags,
         topomap_kwargs,
         replace,
+        title_prefix="",
     ):
         if n_time_points is None:
             n_time_points = min(len(evoked.times), 21)
@@ -4585,7 +4745,7 @@ class Report:
                 figs=fig_arrays,
                 imgs=None,
                 captions=captions,
-                title="Topographies",
+                title=f"{title_prefix}Topographies",
                 image_format=image_format,
                 start_idx=t_zero_idx,
                 section=section,
@@ -4594,7 +4754,7 @@ class Report:
             )
 
     def _add_evoked_gfp(
-        self, *, evoked, ch_types, image_format, section, tags, replace
+        self, *, evoked, ch_types, image_format, section, tags, replace, title_prefix=""
     ):
         # Make legend labels shorter by removing the multiplicative factors
         pattern = r"\d\.\d* × "
@@ -4626,7 +4786,7 @@ class Report:
             if idx < len(ch_types) - 1:
                 ax[idx].set_xlabel(None)
 
-        title = "Global field power"
+        title = f"{title_prefix}Global field power (GFP)"
         self._add_figure(
             fig=fig,
             title=title,
@@ -4639,11 +4799,19 @@ class Report:
         )
 
     def _add_evoked_whitened(
-        self, *, evoked, noise_cov, image_format, section, tags, replace
+        self,
+        *,
+        evoked,
+        noise_cov,
+        image_format,
+        section,
+        tags,
+        replace,
+        title_prefix="",
     ):
         """Render whitened evoked."""
         fig = evoked.plot_white(noise_cov=noise_cov, show=False)
-        title = "Whitened"
+        title = f"{title_prefix}Whitened"
 
         self._add_figure(
             fig=fig,
@@ -4669,11 +4837,12 @@ class Report:
         tags,
         topomap_kwargs,
         replace,
+        title_prefix="",
     ):
         # Summary table
         self._add_html_repr(
             inst=evoked,
-            title="Info",
+            title=f"{title_prefix}Info",
             tags=tags,
             section=section,
             replace=replace,
@@ -4690,6 +4859,7 @@ class Report:
             tags=tags,
             topomap_kwargs=topomap_kwargs,
             replace=replace,
+            title_prefix=title_prefix,
         )
 
         # Topomaps
@@ -4702,6 +4872,7 @@ class Report:
             tags=tags,
             topomap_kwargs=topomap_kwargs,
             replace=replace,
+            title_prefix=title_prefix,
         )
 
         # GFP
@@ -4712,6 +4883,7 @@ class Report:
             section=section,
             tags=tags,
             replace=replace,
+            title_prefix=title_prefix,
         )
 
         # Whitened evoked
@@ -4723,6 +4895,7 @@ class Report:
                 section=section,
                 tags=tags,
                 replace=replace,
+                title_prefix=title_prefix,
             )
 
         # SSP projectors
@@ -4779,7 +4952,9 @@ class Report:
         )
 
     @_use_agg
-    def _add_epochs_psd(self, *, epochs, psd, image_format, tags, section, replace):
+    def _add_epochs_psd(
+        self, *, epochs, psd, image_format, tags, section, replace, title_prefix=""
+    ):
         epoch_duration = epochs.tmax - epochs.tmin
 
         if psd is True:  # Entire time range -> all epochs
@@ -4824,7 +4999,7 @@ class Report:
         self._add_figure(
             fig=fig,
             image_format=image_format,
-            title="PSD",
+            title=f"{title_prefix}PSD",
             caption=caption,
             tags=tags,
             section=section,
@@ -4849,7 +5024,7 @@ class Report:
             replace=replace,
         )
 
-    def _add_epochs_metadata(self, *, epochs, section, tags, replace):
+    def _add_epochs_metadata(self, *, epochs, section, tags, replace, title_prefix=""):
         metadata = epochs.metadata.copy()
 
         # Ensure we have a named index
@@ -4863,13 +5038,13 @@ class Report:
         self._add_html_element(
             div_klass="epochs",
             tags=tags,
-            title="Metadata",
+            title=f"{title_prefix}Metadata",
             html=html,
             section=section,
             replace=replace,
         )
 
-    def _add_epochs_reject(self, *, epochs, section, tags, replace):
+    def _add_epochs_reject(self, *, epochs, section, tags, replace, title_prefix=""):
         reject = epochs.reject or dict()
         flat = epochs.flat or dict()
         scalings = _handle_default("scalings")
@@ -4898,7 +5073,7 @@ class Report:
         self._add_html_element(
             div_klass="epochs",
             tags=tags,
-            title="Rejection thresholds",
+            title=f"{title_prefix}Rejection thresholds",
             html=html,
             section=section,
             replace=replace,
@@ -4918,6 +5093,7 @@ class Report:
         section,
         tags,
         replace,
+        title_prefix="",
     ):
         """Render epochs."""
         if isinstance(epochs, BaseEpochs):
@@ -4929,7 +5105,7 @@ class Report:
         # Summary table
         self._add_html_repr(
             inst=epochs,
-            title="Info",
+            title=f"{title_prefix}Info",
             tags=tags,
             section=section,
             replace=replace,
@@ -4939,7 +5115,11 @@ class Report:
         # Metadata table
         if epochs.metadata is not None:
             self._add_epochs_metadata(
-                epochs=epochs, tags=tags, section=section, replace=replace
+                epochs=epochs,
+                tags=tags,
+                section=section,
+                replace=replace,
+                title_prefix=title_prefix,
             )
 
         # ERP/ERF image(s)
@@ -4966,7 +5146,9 @@ class Report:
                 assert "eeg" in ch_type
                 title_start = "ERP image"
 
-            title = f"{title_start} ({_handle_default('titles')[ch_type]})"
+            title = (
+                f"{title_prefix}{title_start} ({_handle_default('titles')[ch_type]})"
+            )
 
             self._add_figure(
                 fig=fig,
@@ -4989,10 +5171,14 @@ class Report:
         if epochs._bad_dropped:
             if epochs.reject is not None or epochs.flat is not None:
                 self._add_epochs_reject(
-                    epochs=epochs, tags=tags, section=section, replace=replace
+                    epochs=epochs,
+                    tags=tags,
+                    section=section,
+                    replace=replace,
+                    title_prefix=title_prefix,
                 )
 
-            title = "Drop log"
+            title = f"{title_prefix}Drop log"
 
             if epochs.drop_log_stats(ignore=drop_log_ignore) == 0:  # No drops
                 self._add_html_element(
@@ -5027,12 +5213,13 @@ class Report:
                 tags=tags,
                 section=section,
                 replace=replace,
+                title_prefix=title_prefix,
             )
         if add_projs:
             self._add_projs(
                 info=epochs,
                 projs=None,
-                title="Projections",
+                title=f"{title_prefix}Projections",
                 image_format=image_format,
                 tags=tags,
                 topomap_kwargs=topomap_kwargs,
