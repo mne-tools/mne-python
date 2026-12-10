@@ -143,12 +143,9 @@ ax.legend()
 # :func:`mne.compute_source_morph` with ``src_to``. The cortex is morphed on
 # the sphere as usual. Each subcortical structure is warped with a volume
 # registration of the two MRIs and matched to the nearest ``fsaverage``
-# vertex. This uses the positions of the sources, so the source space of the
-# inverse is first brought back from head to MRI coordinates.
+# vertex. This uses the positions of the sources, and the source space of the
+# inverse is in head coordinates, so ``trans`` is needed here too.
 
-src_from = inverse_operator["src"].copy()
-for s in src_from:
-    mne.transform_surface_to(s, "mri", trans)
 src_to = mne.read_source_spaces(
     subjects_dir / "fsaverage" / "bem" / "fsaverage-ico-5-src.fif"
 )
@@ -159,11 +156,12 @@ src_to += mne.setup_subcortical_source_space(
     subjects_dir=subjects_dir,
 )
 morph = mne.compute_source_morph(
-    src_from,
+    inverse_operator["src"],
     subject_from="sample",
     subject_to="fsaverage",
     src_to=src_to,
     subjects_dir=subjects_dir,
+    trans=trans,
 )
 stc_fsaverage = morph.apply(stc)
 brain = stc_fsaverage.plot(
