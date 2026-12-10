@@ -251,7 +251,8 @@ class GetEpochsMixin:
                 for idx in np.setdiff1d(inst.selection, key_selection):
                     drop_log[idx] = reason
                 # When selecting by event name, also mark epochs dropped earlier
-                # whose original event is not among the requested ones (gh-12953)
+                # whose original event is not among the requested ones (gh-12953),
+                # unless the event codes have been modified in the meantime
                 orig_events = getattr(inst, "_orig_events", None)
                 codes = _event_name_codes(inst.event_id, item)
                 if (
@@ -259,6 +260,9 @@ class GetEpochsMixin:
                     and codes is not None
                     and orig_events is not None
                     and len(orig_events) == len(drop_log)
+                    and np.array_equal(
+                        orig_events[inst.selection, 2], inst.events[:, 2]
+                    )
                 ):
                     dropped = np.setdiff1d(np.arange(len(drop_log)), inst.selection)
                     for idx in dropped[~np.isin(orig_events[dropped, 2], codes)]:

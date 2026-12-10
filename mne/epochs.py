@@ -212,12 +212,8 @@ def _save_part(fid, epochs, fmt, n_parts, next_fname, next_idx):
     start_block(fid, FIFF.FIFFB_MNE_EVENTS)
     write_int(fid, FIFF.FIFF_MNE_EVENT_LIST, epochs.events.T)
     write_string(fid, FIFF.FIFF_DESCRIPTION, _event_id_string(epochs.event_id))
-    # the original events (before any dropping), so that subsetting a
-    # reloaded object can tell which condition a dropped epoch belonged
-    # to (gh-12953); FIFF_MNE_EVENT_LIST keeps its current meaning
-    orig_events = getattr(epochs, "_orig_events", None)
-    if orig_events is not None:
-        write_int(fid, FIFF.FIFF_EVENT_LIST, orig_events.T)
+    if epochs._orig_events is not None:
+        write_int(fid, FIFF.FIFF_EVENT_LIST, epochs._orig_events.T)
     end_block(fid, FIFF.FIFFB_MNE_EVENTS)
 
     # Metadata
@@ -680,16 +676,12 @@ class BaseEpochs(
         annotations: Annotations | None = None,
         verbose: bool | str | int | None = None,
     ):
-        # The original events, aligned 1-to-1 with drop_log (gh-12953).
-        # Captured from the input events below when this is a fresh
-        # construction (drop_log is None); otherwise left as None here and
-        # set by the caller afterwards when known (e.g., the FIF reader).
-        orig_events = None
+        # The events before any dropping, aligned with drop_log, so that
+        # subselecting by event name knows the condition of dropped epochs
+        # (gh-12953). None if unknown (e.g., when read from an old file).
+        self._orig_events = None
         if events is not None:  # RtEpochs can have events=None
             events = _ensure_events(events)
-            # Copy: _ensure_events does not copy, and the caller's array
-            # must not be modified by later remapping of event codes.
-            orig_events = np.array(events, copy=True)
             # Allow reading empty epochs (ToDo: Maybe not anymore in the future)
             if len(events) == 0:
                 self._allow_empty = True
@@ -738,12 +730,10 @@ class BaseEpochs(
                     () if k in self.selection else ("IGNORED",)
                     for k in range(max(len(self.events), max(self.selection) + 1))
                 )
-                self._orig_events = orig_events
+                if len(self.events) == len(self.drop_log):
+                    self._orig_events = self.events.copy()
             else:
-                self.drop_log = drop_log
-                # original events are set by the caller afterwards when
-                # known (e.g., the FIF reader passing what it read)
-                self._orig_events = None
+                self.drop_log = drop_log  # caller sets _orig_events if known
 
             self.events = self.events[selected]
 
@@ -759,6 +749,8 @@ class BaseEpochs(
                 self.selection,
                 self.drop_log,
             )
+            if self._orig_events is not None:  # codes can change with "merge"
+                self._orig_events[self.selection] = self.events
 
             # Handle events outside the data range
             self._check_events_outside_data(on_outside, raw)
@@ -796,7 +788,6 @@ class BaseEpochs(
             self.drop_log = tuple()
             self.selection = np.array([], int)
             self.metadata = metadata
-            self._orig_events = None
             # do not set self.events here, let subclass do it
 
         if (detrend not in [None, 0, 1]) or isinstance(detrend, bool):
@@ -1040,7 +1031,6 @@ class BaseEpochs(
         """
         self.selection = np.arange(len(self.events))
         self.drop_log = (tuple(),) * len(self.events)
-        # The current events are now the original ones (gh-12953)
         self._orig_events = self.events.copy()
         self._check_consistency()
 
@@ -3477,6 +3467,8 @@ class BaseEpochs(
         drop_size = len(json.dumps(self.drop_log)) + 16
         drop_size += 8 * (len(self.selection) - 1)  # worst case: all but one
         over_size += drop_size
+        if self._orig_events is not None:  # also written to each
+            over_size += self._orig_events.size * 4 + 16
         # 7. reject params
         reject_params = _pack_reject_params(self)
         if reject_params:
@@ -5753,13 +5745,9 @@ def combine_event_ids(
     )
     # replace the event numbers in the events list
     epochs.events[inds, 2] = new_event_num
-    # and in the original events, so subsetting still knows which
-    # condition a dropped epoch belonged to (gh-12953)
-    orig_events = getattr(epochs, "_orig_events", None)
+    orig_events = epochs._orig_events
     if orig_events is not None:
-        orig_inds = np.isin(orig_events[:, 2], old_event_nums)
-        # assign through the narrowed local (same object as the attribute)
-        orig_events[orig_inds, 2] = new_event_num
+        orig_events[np.isin(orig_events[:, 2], old_event_nums), 2] = new_event_num
     # delete old entries
     for key in old_event_id_arr:
         epochs.event_id.pop(key)
@@ -6008,7 +5996,6 @@ def _read_one_epoch_file(f, tree, preload):
                 mappings = dict()
             else:
                 raise
-        # original events (None for files saved before they were stored)
         orig_events = _read_orig_events_fif(fid, tree)
         #   Metadata
         metadata = None
@@ -6345,7 +6332,6 @@ class EpochsFIF(BaseEpochs):
                 verbose=False,
                 raw_sfreq=raw_sfreq,
             )
-            # original events read from this file (None for old files)
             epoch._orig_events = orig_events
             epoch.baseline = baseline
             epoch._do_baseline = False  # might be superfluous but won't hurt
@@ -6402,7 +6388,6 @@ class EpochsFIF(BaseEpochs):
                 if a == ("IGNORED",) and b != ("IGNORED",):
                     drop_log[k] = b
         drop_log = tuple(drop_log[:step])
-        # the original events collapse the same way (gh-12953)
         if orig_events is not None:
             orig_events = orig_events[:step]
         _check_event_id_unique(
@@ -6436,7 +6421,6 @@ class EpochsFIF(BaseEpochs):
             annotations=annotations,
             **reject_params,
         )
-        # original events read from the file(s) (None for old files)
         self._orig_events = orig_events
         self.baseline = baseline
         self._do_baseline = False
@@ -6581,12 +6565,8 @@ def _concatenate_epochs(
     drop_log = out.drop_log
     event_id = deepcopy(out.event_id)
     selection = out.selection
-    # original events, kept aligned with drop_log (gh-12953); None when any
-    # part does not know them (e.g., read from an old file)
-    orig_events = getattr(out, "_orig_events", None)
-    if orig_events is None or len(orig_events) != len(drop_log):
-        orig_events = None
-    else:
+    orig_events = out._orig_events  # None if any of them is None
+    if orig_events is not None:
         orig_events = orig_events.copy()
     # offset is the last epoch + tmax + 10 second
     shift = np.int64((10 + tmax) * out.info["sfreq"])
@@ -6639,14 +6619,11 @@ def _concatenate_epochs(
             epochs.drop_bad()
             offsets.append(len(epochs))
         evs = epochs.events.copy()
-        this_orig_events = getattr(epochs, "_orig_events", None)
-        if orig_events is not None:
-            if this_orig_events is None or len(this_orig_events) != len(
-                epochs.drop_log
-            ):
-                orig_events = None
-            else:
-                this_orig_events = this_orig_events.copy()
+        this_orig_events = epochs._orig_events
+        if this_orig_events is None:
+            orig_events = None
+        else:
+            this_orig_events = this_orig_events.copy()
         if len(epochs.events) == 0:
             warn("One of the Epochs objects to concatenate was empty.")
         elif add_offset:
@@ -6666,8 +6643,6 @@ def _concatenate_epochs(
                 events_overflow = True
                 add_offset = False  # we no longer need to add offset
         events.append(evs)
-        # `this_orig_events` is not None whenever `orig_events` survived
-        # the check above; the extra guard is for the type checker
         if orig_events is not None and this_orig_events is not None:
             orig_events = np.concatenate((orig_events, this_orig_events), axis=0)
         selection = np.concatenate((selection, epochs.selection))
@@ -6804,8 +6779,6 @@ def concatenate_epochs(
         metadata=metadata,
         raw_sfreq=raw_sfreq,
     )
-    # keep the original events (gh-12953); set after construction because
-    # the constructor only captures them for freshly built objects
     out._orig_events = orig_events
     # Don't reapply baseline correction. Restore the original baseline metadata.
     out.baseline = baseline

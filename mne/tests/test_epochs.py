@@ -130,6 +130,8 @@ def test_event_repeated():
     epochs = mne.Epochs(raw, events, event_repeated="merge")
     assert epochs.drop_log == ((), ("MERGE DUPLICATE",))
     assert_array_equal(epochs.selection, [0])
+    # the original events use the merged code, too (gh-12953)
+    assert_array_equal(epochs._orig_events[0], epochs.events[0])
 
 
 def test_handle_event_repeated():
@@ -533,9 +535,14 @@ def test_drop_log_ignored_on_subset(tmp_path):
     # combine_event_ids remaps the original events, too
     combined = combine_event_ids(epochs, ["stim/left", "stim/right"], {"stim": 4})
     assert combined["stim"].drop_log == want["stim"]
-    # without original events (e.g., old files), the old behavior is kept
+    # with hand-modified event codes or without original events (e.g., old
+    # files), the old behavior is kept
+    recoded = epochs.copy()
+    recoded.events[:, 2] += 10
+    recoded.event_id = {key: val + 10 for key, val in event_id.items()}
     epochs._orig_events = None
-    assert epochs["stim"].drop_log == ((), bad, bad, (), bad, ign)
+    for inst in (recoded, epochs):
+        assert inst["stim"].drop_log == ((), bad, bad, (), bad, ign)
 
 
 def test_reject():
