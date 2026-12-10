@@ -13,6 +13,7 @@ import numpy as np
 from ..utils import (
     _check_fname,
     _file_like,
+    _on_missing,
     _validate_type,
     logger,
     verbose_static,
@@ -63,48 +64,48 @@ def _fiff_get_fid(fname):
     return fid
 
 
-def _get_next_fname(fid, fname, tree):
+def _get_next_fname(fid, fname, tree, *, on_split_missing="raise"):
     """Get the next filename in split files."""
     _validate_type(fname, (Path, None), "fname")
     nodes_list = dir_tree_find(tree, FIFF.FIFFB_REF)
     next_fname = None
     for nodes in nodes_list:
         next_fname = None
+        next_num = None
         for ent in nodes["directory"]:
             if ent.kind == FIFF.FIFF_REF_ROLE:
                 tag = read_tag(fid, ent.pos)
                 role = int(tag.data.item())
                 if role != FIFF.FIFFV_ROLE_NEXT_FILE:
-                    next_fname = None
+                    next_fname = next_num = None
                     break
-            if ent.kind not in (FIFF.FIFF_REF_FILE_NAME, FIFF.FIFF_REF_FILE_NUM):
-                continue
-            # If we can't resolve it, assume/hope it's in the current directory
-            if fname is None:
-                fname = Path().resolve()
-            if ent.kind == FIFF.FIFF_REF_FILE_NAME:
+            elif ent.kind == FIFF.FIFF_REF_FILE_NAME:
                 tag = read_tag(fid, ent.pos)
-                next_fname = fname.parent / tag.data
-            if ent.kind == FIFF.FIFF_REF_FILE_NUM:
-                # Some files don't have the name, just the number. So
-                # we construct the name from the current name.
-                if next_fname is not None:
-                    continue
+                next_fname = (Path.cwd() if fname is None else fname.parent) / tag.data
+            elif ent.kind == FIFF.FIFF_REF_FILE_NUM and next_fname is None:
                 next_num = read_tag(fid, ent.pos).data.item()
-                base = fname.name
-                idx = base.find(".")
-                idx2 = base.rfind("-")
-                num_str = base[idx2 + 1 : idx]
-                if not num_str.isdigit():
-                    idx2 = -1
+        # Some files only store the split number.
+        if next_fname is None and next_num is not None:
+            if fname is None:
+                _on_missing(
+                    on_split_missing,
+                    "Cannot resolve a numbered split without a source filename",
+                    name="on_split_missing",
+                )
+                return None
+            base = fname.name
+            idx = base.find(".")
+            idx2 = base.rfind("-")
+            num_str = base[idx2 + 1 : idx]
+            if not num_str.isdigit():
+                idx2 = -1
 
-                if idx2 < 0 and next_num == 1:
-                    # this is the first file, which may not be numbered
-                    next_fname = (
-                        fname.parent / f"{base[:idx]}-{next_num:d}.{base[idx + 1 :]}"
-                    )
-                    continue
-
+            if idx2 < 0 and next_num == 1:
+                # this is the first file, which may not be numbered
+                next_fname = (
+                    fname.parent / f"{base[:idx]}-{next_num:d}.{base[idx + 1 :]}"
+                )
+            else:
                 next_fname = (
                     fname.parent / f"{base[:idx2]}-{next_num:d}.{base[idx + 1 :]}"
                 )
