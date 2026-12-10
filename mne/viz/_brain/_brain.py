@@ -13,11 +13,10 @@ from io import BytesIO
 import numpy as np
 from scipy.interpolate import interp1d
 
-from ..._fiff.constants import FIFF
 from ..._freesurfer import _estimate_talxfm_rigid
 from ...defaults import _handle_default
 from ...surface import _decimate_surface_ico_oct, _mesh_borders, mesh_edges
-from ...transforms import _get_trans, apply_trans
+from ...transforms import apply_trans
 from ...utils import (
     Bunch,
     _auto_weakref,
@@ -1351,6 +1350,8 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
         return actor_pos, actor_neg
 
     def _add_subcortical_surf_data(self, hemi, src, trans):
+        from ...source_space._source_space import _subcortical_head_mri_t
+
         hemi_data = self._data.hemis[hemi]
         mesh = hemi_data.subcortical_mesh
         if mesh is not None:  # already created in another view
@@ -1361,13 +1362,8 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
         rr = np.concatenate([s["rr"] for s in src])
         nn = np.concatenate([s["nn"] for s in src])
         scale = 1000.0 if self._units == "mm" else 1.0
-        if src[0]["coord_frame"] == FIFF.FIFFV_COORD_HEAD:  # e.g., fwd["src"]
-            if trans is None:
-                raise ValueError(
-                    "The subcortical source spaces are in head coordinates, so the "
-                    "head<->MRI transform must be provided with the trans parameter"
-                )
-            head_mri_t = _get_trans(trans, "head", "mri")[0]
+        head_mri_t = _subcortical_head_mri_t(src, trans)
+        if head_mri_t is not None:  # e.g., fwd["src"]
             rr = apply_trans(head_mri_t, rr)
             nn = apply_trans(head_mri_t, nn, move=False)
         rr = rr * scale
