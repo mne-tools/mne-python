@@ -644,6 +644,8 @@ class BaseEpochs(
     used as a constructor for Epochs objects (use instead :class:`mne.Epochs`).
     """
 
+    _orig_events: np.ndarray | None = None  # e.g., for instances pickled before 1.14
+
     @_verbose_control
     def __init__(
         self,
