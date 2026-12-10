@@ -23,6 +23,7 @@ from .source_space._source_space import (
     _ensure_src,
     _grid_interp,
     _is_subcortical,
+    _subcortical_head_mri_t,
 )
 from .surface import _compute_nearest, mesh_edges, read_surface
 from .utils import (
@@ -47,7 +48,7 @@ from .utils import (
 from .utils import warn as warn_
 
 
-@verbose_static("subjects_dir")
+@verbose_static("subjects_dir", "trans_subcortical")
 def compute_source_morph(
     src,
     subject_from=None,
@@ -63,6 +64,7 @@ def compute_source_morph(
     sparse=False,
     src_to=None,
     precompute=False,
+    trans=None,
     verbose=None,
 ):
     """Create a SourceMorph from one subject to another.
@@ -165,6 +167,15 @@ def compute_source_morph(
         later if desired) for more information.
 
         .. versionadded:: 0.22
+    trans : path-like | instance of Transform | ``"fsaverage"`` | None
+        If str, the path to the head<->MRI transform ``*-trans.fif`` file produced
+        during coregistration. Can also be ``'fsaverage'`` to use the built-in
+        fsaverage transformation.
+        Only needed when ``src`` contains subcortical surface source spaces (see
+        :func:`mne.setup_subcortical_source_space`) in head coordinates, such as
+        ``fwd["src"]``.
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -241,12 +252,18 @@ def compute_source_morph(
                 "same order"
             )
     same_mesh = all(_same_mesh(s1, s2) for s1, s2 in zip(src_sub, src_to_sub))
-    if not same_mesh and any(
-        s["coord_frame"] != FIFF.FIFFV_COORD_MRI for s in src_sub + src_to_sub
-    ):
-        raise ValueError(
-            "Subcortical source spaces must be in MRI coordinates to be morphed, "
-            "convert them first, e.g., with mne.transform_surface_to(s, 'mri', trans)"
+    if not same_mesh:  # the source positions are used, they must be in MRI coords
+        from .transforms import apply_trans
+
+        head_mri_t = _subcortical_head_mri_t(src_sub + src_to_sub, trans)
+        src_sub, src_to_sub = (
+            [
+                dict(s, rr=apply_trans(head_mri_t, s["rr"]))
+                if s["coord_frame"] == FIFF.FIFFV_COORD_HEAD
+                else s
+                for s in sub
+            ]
+            for sub in (src_sub, src_to_sub)
         )
     has_vol = "interpolator" in src_data
 
