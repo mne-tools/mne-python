@@ -1,0 +1,1 @@
+Preserve acquisition gaps in EDF+D recordings using NaN samples and BAD_ACQ_SKIP annotations. By `Vivin Anitha Thambidurai`_.
