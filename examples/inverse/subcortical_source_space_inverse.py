@@ -91,7 +91,7 @@ brain = stc.plot(
 # --------------------------
 # For the cortex we pass labels from a parcellation. Each subcortical
 # structure gives one more time course, after the cortical ones. With
-# ``mode="mean_flip"``, a dominant orientation is determined for the subcortical source space, and the signs of sources with opposing orientation (more than 90 degree difference) are flipped to prevent signal cancellation between vertices on opposite sides of the source space.  
+# ``mode="mean_flip"``, a dominant orientation is determined for the subcortical source space, and the signs of sources with opposing orientation (more than 90 degree difference) are flipped to prevent signal cancellation between vertices on opposite sides of the source space.
 # aligned first, so their activity does not cancel out. The peak in the right
 # hippocampus coincides with the auditory response. Deep structures lie close
 # to the temporal cortex and pick up some of its activity, so such time
