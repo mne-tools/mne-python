@@ -32,6 +32,8 @@
 .. _Andrew Quinn: https://github.com/ajquinn
 .. _Aniket Pradhan: https://github.com/Aniket-Pradhan
 .. _Aniket Singh Yadav: https://github.com/Aniketsy
+.. _Aniket Underiya: https://github.com/underiya-ai
+.. _Aniruddh Vijayvargia: https://github.com/ANIRUDDH-001
 .. _Anna Padee: https://github.com/apadee/
 .. _Annalisa Pascarella: https://github.com/annapasca
 .. _Anne-Sophie Dubarry: https://github.com/annesodub
@@ -222,7 +224,7 @@
 .. _Johannes Niediek: https://github.com/jniediek
 .. _John Griffiths: https://www.grifflab.com
 .. _John Samuelsson: https://github.com/johnsam7
-.. _John Veillette: https://psychology.uchicago.edu/directory/john-veillette
+.. _John Veillette: https://github.com/john-veillette
 .. _Jon Houck: https://www.mrn.org/people/jon-m.-houck/principal-investigators
 .. _Jona Sassenhagen: https://github.com/jona-sassenhagen
 .. _Jonas Mago: https://github.com/jonasmago
@@ -468,6 +470,7 @@
 .. _Susanna Aro: https://www.linkedin.com/in/susanna-aro
 .. _Svea Marie Meyer: https://github.com/SveaMeyer13
 .. _sviter: https://github.com/sviter
+.. _Syed Arzaan: https://github.com/arzaanxeng
 .. _T. Wang: https://github.com/twang5
 .. _Tal Linzen: https://tallinzen.net/
 .. _Tamas Fehervari: https://github.com/zEdS15B3GCwq

@@ -175,8 +175,20 @@ def _n_colors(n, bytes_=False, cmap="hsv"):
     return colors
 
 
+class BaseLabel:
+    """Base class for anatomical regions of interest (labels).
+
+    .. warning:: This class should not be instantiated directly. Use, e.g.,
+                 :class:`~mne.Label` or :class:`~mne.BiHemiLabel` instead.
+
+    Notes
+    -----
+    .. versionadded:: 1.14
+    """
+
+
 @fill_doc_static("subject_label", "verbose")
-class Label:
+class Label(BaseLabel):
     """A FreeSurfer/MNE label with vertices restricted to one hemisphere.
 
     Labels can be combined with the ``+`` operator:
@@ -1080,7 +1092,7 @@ def _get_label_src(label, src):
     return hemi_src
 
 
-class BiHemiLabel:
+class BiHemiLabel(BaseLabel):
     """A freesurfer/MNE label with vertices in both hemispheres.
 
     Parameters

@@ -26,6 +26,7 @@ from .source_space._source_space import (
     _ensure_src_subject,
     _get_morph_src_reordering,
     _get_src_nn,
+    _is_subcortical,
     get_decimated_surfaces,
 )
 from .surface import _get_ico_surface, _project_onto_surface, mesh_edges, read_surface
@@ -1019,7 +1020,8 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             Alpha value to apply globally to the overlay.
         time_viewer : bool | str
             Display time viewer GUI. Can also be 'auto', which will mean True
-            for the PyVista backend and False otherwise.
+            for the PyVista backend and False otherwise (including the
+            ``offscreen`` backend, which has no window).
 
             .. versionchanged:: 0.20.0
                "auto" mode added.
@@ -2956,7 +2958,8 @@ class _BaseVectorSourceEstimate(_BaseSourceEstimate):
             automatically determine a sane value.
         time_viewer : bool | str
             Display time viewer GUI. Can be "auto", which is True for the PyVista
-            backend and False otherwise.
+            backend and False otherwise (including the ``offscreen`` backend, which
+            has no window).
 
             .. versionchanged:: 0.20
                Added "auto" option and default.
@@ -3204,7 +3207,8 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             Alpha value to apply globally to the overlay.
         time_viewer : bool | str
             Display time viewer GUI. Can also be 'auto', which will mean True
-            for the PyVista backend and False otherwise.
+            for the PyVista backend and False otherwise (including the
+            ``offscreen`` backend, which has no window).
 
             .. versionchanged:: 0.20.0
                "auto" mode added.
@@ -4104,7 +4108,8 @@ class VolVectorSourceEstimate(_BaseVolSourceEstimate, _BaseVectorSourceEstimate)
             automatically determine a sane value.
         time_viewer : bool | str
             Display time viewer GUI. Can be "auto", which is True for the PyVista
-            backend and False otherwise.
+            backend and False otherwise (including the ``offscreen`` backend, which
+            has no window).
 
             .. versionchanged:: 0.20
                Added "auto" option and default.
@@ -5196,7 +5201,7 @@ def _gen_extract_label_time_course(
     if kind in ("mixed", "subcortical_surf"):
         # "mixed" need not start with cortex, e.g. subcortical + volume
         for s in src[:2]:
-            if s["type"] != "surf" or s["id"] >= FIFF.FIFFV_MNE_SURF_SUBCORTICAL_OFFSET:
+            if s["type"] != "surf" or _is_subcortical(s):
                 break
             n_cortex += 1
     if kind in ("surface", "mixed", "subcortical_surf"):

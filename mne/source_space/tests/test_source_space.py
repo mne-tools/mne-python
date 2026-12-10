@@ -45,7 +45,10 @@ from mne.source_space import (
     compute_distance_to_sensors,
     get_decimated_surfaces,
 )
-from mne.source_space._source_space import _compare_source_spaces
+from mne.source_space._source_space import (
+    _compare_source_spaces,
+    _set_source_space_vertices,
+)
 from mne.surface import _accumulate_normals, _triangle_neighbors
 from mne.utils import _record_warnings, copytree_rw, requires_mne, run_subprocess
 
@@ -164,6 +167,15 @@ def test_add_patch_info(monkeypatch):
             s[key] = None
     add_source_space_distances(src_new, dist_limit=0)
     _compare_source_spaces(src, src_new, "approx")
+
+    # Keep use_tris intact across _set_source_space_vertices for adjacency (gh-11820)
+    src_sub = _set_source_space_vertices(src.copy(), [s["vertno"][:10] for s in src])
+    for s_sub, s_orig in zip(src_sub, src):
+        assert_array_equal(s_sub["use_tris"], s_orig["use_tris"])
+        assert_array_equal(s_sub["nuse_tri"], s_orig["nuse_tri"])
+    with pytest.warns(RuntimeWarning, match="will have holes"):
+        adj = mne.spatial_src_adjacency(src_sub)
+    assert adj.shape == (20, 20)
 
 
 # We could test "src_py" here, but we can rely on our existing tests to

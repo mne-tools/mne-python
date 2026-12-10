@@ -39,7 +39,7 @@ def test_nihon_eeg():
 
     assert len(raw.annotations) == len(raw_edf.annotations)
     for an1, an2 in zip(raw.annotations, raw_edf.annotations):
-        assert an1["onset"] == an2["onset"]
+        np.testing.assert_allclose(an1["onset"], an2["onset"], rtol=0, atol=1e-12)
         assert an1["duration"] == an2["duration"]
         assert an1["description"] == an2["description"].rstrip()
 

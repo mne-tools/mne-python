@@ -4,7 +4,6 @@
 
 import datetime
 import os.path as op
-import re
 import time
 import uuid
 from collections.abc import Generator, Iterable, Sequence
@@ -50,13 +49,16 @@ def _write(fid, data, kind, data_size, FIFFT_TYPE, dtype):
 def _get_split_size(split_size):
     """Convert human-readable bytes to machine-readable bytes."""
     if isinstance(split_size, str):
-        exp = dict(MB=20, GB=30).get(split_size[-2:], None)
-        if exp is None:
-            raise ValueError('split_size has to end with either "MB" or "GB"')
-        split_size = int(float(split_size[:-2]) * 2**exp)
+        # Keep MB/GB binary for backward compatibility alongside MiB/GiB.
+        for suffix, exp in (("MiB", 20), ("GiB", 30), ("MB", 20), ("GB", 30)):
+            if split_size.endswith(suffix):
+                split_size = int(float(split_size[: -len(suffix)]) * 2**exp)
+                break
+        else:
+            raise ValueError('split_size has to end with "MB", "GB", "MiB", or "GiB"')
 
     if split_size > 2147483648:
-        raise ValueError("split_size cannot be larger than 2GB")
+        raise ValueError("split_size cannot be larger than 2GB (2 GiB)")
     return split_size
 
 
@@ -248,16 +250,8 @@ def get_machid() -> np.ndarray[tuple[int], np.dtype[np.int32]]:
     ids : array (length 2, int32)
         The machine identifier used in MNE.
     """
-    mac = f"{uuid.getnode():012x}".encode()  # byte conversion for Py3
-    mac = re.findall(b"..", mac)  # split string
-    mac += [b"00", b"00"]  # add two more fields
-
-    # Convert to integer in reverse-order (for some reason)
-    from codecs import encode
-
-    mac = b"".join([encode(h, "hex_codec") for h in mac[::-1]])
-    ids = np.flipud(np.frombuffer(mac, np.int32, count=2))
-    return ids
+    mac = bytes.fromhex(f"{uuid.getnode():012x}0000")
+    return np.frombuffer(mac, dtype=">i4", count=2).astype(np.int32)
 
 
 def get_new_file_id() -> dict[str, int | np.ndarray]:
