@@ -1508,15 +1508,13 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         stc += a
         return stc
 
-    def _merge_provenance(self, other, *, preserve_magnitude=True):
+    def _merge_provenance(self, other, *, product=False):
         if self.method != other.method:
             self.method = None
-        if preserve_magnitude:
-            if self.is_magnitude != other.is_magnitude:
-                self.is_magnitude = None
-        elif self.is_magnitude is True and other.is_magnitude is True:
-            self.is_magnitude = True
-        else:
+        # a product of signed values is no longer oriented, so only keep True
+        if self.is_magnitude != other.is_magnitude or (
+            product and not self.is_magnitude
+        ):
             self.is_magnitude = None
 
     def __iadd__(self, a):  # noqa: D105
@@ -1620,7 +1618,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         self._remove_kernel_sens_data_()
         if isinstance(a, _BaseSourceEstimate):
             _verify_source_estimate_compat(self, a)
-            self._merge_provenance(a, preserve_magnitude=False)
+            self._merge_provenance(a, product=True)
             self.data /= a.data
         else:
             self.data /= a
@@ -1648,7 +1646,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         self._remove_kernel_sens_data_()
         if isinstance(a, _BaseSourceEstimate):
             _verify_source_estimate_compat(self, a)
-            self._merge_provenance(a, preserve_magnitude=False)
+            self._merge_provenance(a, product=True)
             self.data *= a.data
         else:
             self.data *= a
@@ -2560,8 +2558,9 @@ class SourceEstimate(_BaseSurfaceSourceEstimate):
 
         .. versionadded:: 1.14
     is_magnitude : bool | None
-        Whether the source estimate values are unsigned magnitudes (``True``),
-        signed/directional (``False``), or unknown (``None``).
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
     verbose : bool | str | int | None
@@ -2588,8 +2587,9 @@ class SourceEstimate(_BaseSurfaceSourceEstimate):
 
         .. versionadded:: 1.14
     is_magnitude : bool | None
-        Whether the source estimate values are unsigned magnitudes (``True``),
-        signed/directional (``False``), or unknown (``None``).
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
 
@@ -4043,8 +4043,9 @@ class VolSourceEstimate(_BaseVolSourceEstimate):
 
         .. versionadded:: 1.14
     is_magnitude : bool | None
-        Whether the source estimate values are unsigned magnitudes (``True``),
-        signed/directional (``False``), or unknown (``None``).
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
     verbose : bool | str | int | None
@@ -4072,8 +4073,9 @@ class VolSourceEstimate(_BaseVolSourceEstimate):
 
         .. versionadded:: 1.14
     is_magnitude : bool | None
-        Whether the source estimate values are unsigned magnitudes (``True``),
-        signed/directional (``False``), or unknown (``None``).
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
 
@@ -4186,8 +4188,9 @@ class VolVectorSourceEstimate(_BaseVolSourceEstimate, _BaseVectorSourceEstimate)
 
         .. versionadded:: 1.14
     is_magnitude : bool | None
-        Whether the source estimate values are unsigned magnitudes (``True``),
-        signed/directional (``False``), or unknown (``None``).
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
     verbose : bool | str | int | None
@@ -4215,8 +4218,9 @@ class VolVectorSourceEstimate(_BaseVolSourceEstimate, _BaseVectorSourceEstimate)
 
         .. versionadded:: 1.14
     is_magnitude : bool | None
-        Whether the source estimate values are unsigned magnitudes (``True``),
-        signed/directional (``False``), or unknown (``None``).
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
 
@@ -4518,8 +4522,9 @@ class VectorSourceEstimate(_BaseVectorSourceEstimate, _BaseSurfaceSourceEstimate
 
         .. versionadded:: 1.14
     is_magnitude : bool | None
-        Whether the source estimate values are unsigned magnitudes (``True``),
-        signed/directional (``False``), or unknown (``None``).
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
     verbose : bool | str | int | None
@@ -4542,8 +4547,9 @@ class VectorSourceEstimate(_BaseVectorSourceEstimate, _BaseSurfaceSourceEstimate
 
         .. versionadded:: 1.14
     is_magnitude : bool | None
-        Whether the source estimate values are unsigned magnitudes (``True``),
-        signed/directional (``False``), or unknown (``None``).
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
 
@@ -4677,8 +4683,9 @@ class MixedSourceEstimate(_BaseMixedSourceEstimate):
 
         .. versionadded:: 1.14
     is_magnitude : bool | None
-        Whether the source estimate values are unsigned magnitudes (``True``),
-        signed/directional (``False``), or unknown (``None``).
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
     verbose : bool | str | int | None
@@ -4706,8 +4713,9 @@ class MixedSourceEstimate(_BaseMixedSourceEstimate):
 
         .. versionadded:: 1.14
     is_magnitude : bool | None
-        Whether the source estimate values are unsigned magnitudes (``True``),
-        signed/directional (``False``), or unknown (``None``).
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
 
@@ -4750,8 +4758,9 @@ class MixedVectorSourceEstimate(_BaseVectorSourceEstimate, _BaseMixedSourceEstim
 
         .. versionadded:: 1.14
     is_magnitude : bool | None
-        Whether the source estimate values are unsigned magnitudes (``True``),
-        signed/directional (``False``), or unknown (``None``).
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
     verbose : bool | str | int | None
@@ -4778,8 +4787,9 @@ class MixedVectorSourceEstimate(_BaseVectorSourceEstimate, _BaseMixedSourceEstim
 
         .. versionadded:: 1.14
     is_magnitude : bool | None
-        Whether the source estimate values are unsigned magnitudes (``True``),
-        signed/directional (``False``), or unknown (``None``).
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
 
@@ -5527,10 +5537,10 @@ def _gen_extract_label_time_course(
         if mode == "auto":
             mode = (
                 "mean_flip"
-                if "mean_flip" in allowed_modes and stc.is_magnitude is not True
+                if "mean_flip" in allowed_modes and not stc.is_magnitude
                 else "mean"
             )
-        elif stc.is_magnitude is True and mode in ("mean_flip", "pca_flip"):
+        elif stc.is_magnitude and mode in ("mean_flip", "pca_flip"):
             msg = (
                 f"Cannot use mode={mode!r} with a magnitude source estimate "
                 "(stc.is_magnitude is True); use mode='mean' or mode='max', "

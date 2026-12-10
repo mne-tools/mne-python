@@ -2404,8 +2404,9 @@ inversion : 'single' | 'matrix'
 
 docdict["is_magnitude_stc"] = """
 is_magnitude : bool | None
-    Whether the source estimate values are unsigned magnitudes (``True``),
-    signed/directional (``False``), or unknown (``None``).
+    Whether the source estimate values are orientation-free magnitudes such as
+    amplitudes, power, or envelopes (``True``), signed values whose sign
+    reflects the source orientation (``False``), or unknown (``None``).
 
     .. versionadded:: 1.14
 """

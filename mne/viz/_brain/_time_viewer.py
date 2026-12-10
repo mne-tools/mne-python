@@ -583,6 +583,8 @@ class _TimeViewerMixin:
             modes = [
                 m for m in modes if m not in self.default_label_extract_modes["src"]
             ]
+        if stc.is_magnitude:  # flip modes are invalid for magnitudes
+            modes = [m for m in modes if m not in ("mean_flip", "pca_flip")]
         self.label_extract_mode = modes[-1]
         if self.traces_mode == "vertex":
             _set_annot("None")
