@@ -1195,6 +1195,10 @@ def test_apply_inverse_cov(method, pick_ori):
         prepared=True,
         lambda2=lambda2,
     )
+    assert stc_raw.method == method
+    assert stc_raw.is_magnitude is False
+    assert stc_cov.method == method
+    assert stc_cov.is_magnitude is True
     n_sources = np.prod(stc_cov.data.shape[:-1])
     raw_data = stc_raw.data.reshape(n_sources, -1)
     exp_res = np.diag(np.cov(raw_data, ddof=1)).copy()
@@ -1259,6 +1263,8 @@ def test_apply_mne_inverse_raw():
             assert np.all(stc2.data > 0)
 
         assert stc.subject == "sample"
+        assert stc.method == "dSPM"
+        assert stc.is_magnitude is (pick_ori is None)
         assert stc2.subject == "sample"
         assert_array_almost_equal(stc.times, times)
         assert_array_almost_equal(stc2.times, times)
@@ -1404,6 +1410,8 @@ def test_apply_mne_inverse_epochs():
         assert len(stcs) == 2
         assert 3 < stcs[0].data.max() < 10
         assert stcs[0].subject == "sample"
+        assert stcs[0].method == "dSPM"
+        assert stcs[0].is_magnitude is (pick_ori is None)
     inverse_operator = read_inverse_operator(fname_full)
 
     stcs = apply_inverse_epochs(
