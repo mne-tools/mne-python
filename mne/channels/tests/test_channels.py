@@ -684,7 +684,8 @@ def test_combine_channels():
         combine_channels(epochs1, groups={"foo": [0, 1]}, on_missing="ignore")
 
 
-def test_combine_channels_metadata():
+@pytest.mark.parametrize("subset", ["all", "drop", "slice"])
+def test_combine_channels_metadata(subset):
     """Test if metadata is correctly retained in combined object."""
     pd = pytest.importorskip("pandas")
     raw = read_raw_fif(raw_fname, preload=True)
@@ -692,10 +693,19 @@ def test_combine_channels_metadata():
 
     metadata = pd.DataFrame({"A": np.arange(len(epochs)), "B": np.ones(len(epochs))})
     epochs.metadata = metadata
+    if subset == "drop":
+        epochs.drop([1, 3])
+    elif subset == "slice":
+        epochs = epochs[[0, 2, 5]]
 
     good = dict(foo=[0, 1, 3, 4], bar=[5, 2])  # good grad and mag
     combined_epochs = combine_channels(epochs, good)
     pd.testing.assert_frame_equal(epochs.metadata, combined_epochs.metadata)
+    assert_array_equal(combined_epochs.selection, epochs.selection)
+    assert combined_epochs.drop_log == epochs.drop_log
+    assert_array_equal(combined_epochs.events, epochs.events)
+    assert_array_equal(combined_epochs._orig_events, epochs._orig_events)
+    assert combined_epochs._orig_events is not epochs._orig_events
 
 
 def test_pick_channels_orig_units_none():
