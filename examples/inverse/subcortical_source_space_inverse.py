@@ -55,7 +55,7 @@ print(src)
 # %%
 # Forward and inverse
 # -------------------
-# Subcortical sources are treated like cortical ones. Their orientations
+# Subcortical surface sources are treated like cortical ones. Their orientations
 # follow the surface normals, and ``loose`` applies to them too.
 
 evoked = mne.read_evokeds(fname_evoked, condition="Left Auditory", baseline=(None, 0))
