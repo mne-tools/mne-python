@@ -650,6 +650,9 @@ contain:
 Make sure that your name is included in the list of authors in
 :file:`doc/changes/names.inc`, otherwise the changelog check on your pull
 request (and later the documentation build) will fail.
+Use your full name, ideally the one in your GitHub profile, since that is
+the name GitHub puts on the commit when your pull request is merged (the
+changelog check tells you what to do if the two differ).
 To add an author name, append a line with the following pattern (note
 how the syntax is different from that used in the changelog):
 

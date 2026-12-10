@@ -1,0 +1,1 @@
+Fix subsetting epochs (e.g. ``epochs['stim']``) so that epochs dropped before subsetting are marked ``IGNORED`` in the subset ``drop_log`` only when their original event is excluded by the subset, by storing the original events on the object and in ``-epo.fif`` files, by :newcontrib:`Tanveer Rajput`.

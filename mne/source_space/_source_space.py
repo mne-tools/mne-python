@@ -111,6 +111,18 @@ def _is_subcortical(s):
     )
 
 
+def _subcortical_head_mri_t(src, trans):
+    """Get the head->MRI transform if subcortical source spaces are in head coords."""
+    if not any(s["coord_frame"] == FIFF.FIFFV_COORD_HEAD for s in src):
+        return None
+    if trans is None:
+        raise ValueError(
+            "The subcortical source spaces are in head coordinates, so the "
+            "head<->MRI transform must be provided with the trans parameter"
+        )
+    return _get_trans(trans, "head", "mri")[0]
+
+
 class SourceSpaces(list):
     """Represent a list of source space.
 
@@ -3617,8 +3629,7 @@ def _set_source_space_vertices(src, vertices):
         s["nuse"] = len(v)
         s["vertno"] = np.array(v)
         s["inuse"][s["vertno"]] = 1
-        s["use_tris"] = np.array([[]], int)
-        s["nuse_tri"] = np.array([0])
+        # Keep use_tris/nuse_tri intact (like mindist-filtered spaces) for adjacency
         # This will fix 'patch_info' and 'pinfo'
         _adjust_patch_info(s, verbose=False)
     return src

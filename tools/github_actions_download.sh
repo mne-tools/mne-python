@@ -1,4 +1,4 @@
-#!/bin/bash -ef
+#!/bin/bash -efx
 
 # Datasets the test suite needs. Downstream projects that reuse this script (e.g.
 # MNE-BIDS) can override it to fetch only what they actually use; whatever is

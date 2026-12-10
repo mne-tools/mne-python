@@ -35,7 +35,7 @@ from mne.datasets import testing
 from mne.fixes import _get_img_fdata
 from mne.minimum_norm import apply_inverse, make_inverse_operator, read_inverse_operator
 from mne.source_space._source_space import _add_interpolator, _grid_interp
-from mne.transforms import quat_to_rot
+from mne.transforms import Transform, quat_to_rot
 from mne.utils import _record_warnings, catch_logging
 
 # Setup paths
@@ -1094,13 +1094,8 @@ def test_subcortical_source_morph(tmp_path):
 
     # different meshes: volumetric registration, then the nearest vertex (affine
     # only, applying SDR to points is tested with apply_volume_registration_points)
-    morph = compute_source_morph(
-        src,
-        src_to=src_fs,
-        subjects_dir=subjects_dir,
-        niter_affine=[1, 0, 0],
-        niter_sdr=(),
-    )
+    reg_kwargs = dict(subjects_dir=subjects_dir, niter_affine=[1, 0, 0], niter_sdr=())
+    morph = compute_source_morph(src, src_to=src_fs, **reg_kwargs)
     # the morphed source positions (as data) match those of src_to
     rr = src[0]["rr"][src[0]["vertno"]]
     stc = VolSourceEstimate(rr, [src[0]["vertno"]], 0, 1)
@@ -1109,6 +1104,17 @@ def test_subcortical_source_morph(tmp_path):
     rr_fs = src_fs[0]["rr"][src_fs[0]["vertno"]]
     for ax in range(3):  # without the registration, Y and Z are below 0.65
         assert np.corrcoef(stc_fs.data[:, ax], rr_fs[:, ax])[0, 1] > 0.8
+    # in head coordinates (e.g., fwd["src"]), trans brings the sources back to MRI
+    trans = Transform("head", "mri")
+    trans["trans"][:3, 3] = [0.01, 0.02, 0.03]
+    src_head = src.copy()
+    mne.transform_surface_to(src_head[0], "head", trans)
+    with pytest.raises(ValueError, match="trans parameter"):
+        compute_source_morph(src_head, src_to=src_fs, **reg_kwargs)
+    morph_head = compute_source_morph(
+        src_head, src_to=src_fs, trans=trans, **reg_kwargs
+    )
+    assert_allclose(morph_head.apply(stc).data, stc_fs.data)
     with pytest.raises(ValueError, match="'output'"):
         morph.apply(stc, output="nifti1")
     morph.save(tmp_path / "subcortical-morph.h5")

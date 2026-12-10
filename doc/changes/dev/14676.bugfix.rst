@@ -1,0 +1,1 @@
+Fix :func:`mne.spatial_src_adjacency` failing on surface source spaces restricted with :func:`mne.forward.restrict_forward_to_label`, by `Ishaan Maheshwari`_.
