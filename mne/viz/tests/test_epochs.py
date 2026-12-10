@@ -244,14 +244,15 @@ def test_plot_overlapping_epochs_with_events(browser_backend, event_id, expected
     if browser_backend.name == "matplotlib":
         assert set(texts) == expected_texts
     # plot one epoch with its defining event plus events at its first & last sample
-    # (regression test for https://mne.discourse.group/t/6334)
-    events = np.vstack(([[0, 0, 4]], events[[0]], [[99, 0, 4]]))
+    # (regression test for https://mne.discourse.group/t/6334) and one event outside
+    # it, 30 samples after its last sample, which must not be drawn
+    events = np.vstack(([[0, 0, 4]], events[[0]], [[99, 0, 4]], [[130, 0, 5]]))
     fig = epochs[0].plot(events=events, picks="misc", event_id=event_id)
     expected_texts.add("4")
     for text in ("2", "3", "b", "c"):
         expected_texts.discard(text)
     lines, texts = _get_event_lines_and_texts(fig)
-    assert len(lines) == len(events)
+    assert len(lines) == len(events) - 1
     # TODO: Qt browser doesn't show event names, only integers
     if browser_backend.name == "matplotlib":
         assert set(texts) == expected_texts
