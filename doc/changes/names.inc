@@ -475,6 +475,7 @@
 .. _Tal Linzen: https://tallinzen.net/
 .. _Tamas Fehervari: https://github.com/zEdS15B3GCwq
 .. _Tanay Gahlot: https://github.com/TanayGahlot
+.. _Tanveer Rajput: https://github.com/tanveer-arch
 .. _Teemu Taivainen: https://github.com/ttaiv
 .. _Teon Brooks: https://github.com/teonbrooks
 .. _Thais Marchetti: https://github.com/thaismarchetti
