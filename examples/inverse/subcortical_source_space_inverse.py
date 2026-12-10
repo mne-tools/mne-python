@@ -36,7 +36,8 @@ trans = mne.read_trans(meg_dir / "sample_audvis_raw-trans.fif")
 # -----------------------
 # Each structure is extracted from the FreeSurfer segmentation (``aseg``) and
 # turned into a surface. ``spacing=5`` keeps a source about every 5 mm, which
-# is enough here and keeps the forward computation fast.
+# is enough here and keeps the forward computation fast. The cortical source
+# spaces must come first, so the subcortical ones are added after them.
 
 structures = [
     "Left-Hippocampus",
