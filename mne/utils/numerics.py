@@ -531,7 +531,13 @@ def _freq_mask(freqs, sfreq, fmin=None, fmax=None, raise_error=True):
     return mask
 
 
-def grand_average(all_inst, interpolate_bads=True, drop_bads=True):
+def grand_average(
+    all_inst,
+    interpolate_bads=True,
+    drop_bads=True,
+    *,
+    on_montage_mismatch="first",
+):
     """Make grand average of a list of Evoked, AverageTFR, or Spectrum data.
 
     For :class:`mne.Evoked` data, the function interpolates bad channels based on the
@@ -565,6 +571,17 @@ def grand_average(all_inst, interpolate_bads=True, drop_bads=True):
         channel marked as bad in at least one of the input files will be marked as bad,
         but no interpolation or dropping will be performed.
 
+    on_montage_mismatch : 'first' | 'warn' | 'raise' | 'average'
+        How to handle different EEG montages. The default, ``'first'``,
+        preserves the montage of the first dataset. Use ``'warn'`` to
+        warn about mismatched montages, ``'raise'`` to raise an error,
+        or ``'average'`` to average electrode and fiducial coordinates.
+        Warning and error modes support EEG-only and MEG-only data.
+        Averaging is currently supported for EEG-only data and
+        requires finite electrode and fiducial coordinates in the head
+        coordinate frame. When montages differ, additional head-shape
+        and HPI points must match, and EEG reference positions must be zero.
+
     Returns
     -------
     grand_average : Evoked | AverageTFR | Spectrum
@@ -578,9 +595,17 @@ def grand_average(all_inst, interpolate_bads=True, drop_bads=True):
     .. versionadded:: 0.11.0
     """
     # check if all elements in the given list are evoked data
+    from mne.utils.check import _check_option
+
     from ..channels.channels import equalize_channels
     from ..evoked import Evoked
     from ..time_frequency import AverageTFR, Spectrum
+
+    _check_option(
+        "on_montage_mismatch",
+        on_montage_mismatch,
+        ("first", "warn", "raise", "average"),
+    )
 
     _validate_type(all_inst, (list, tuple), "all_inst")
     if not all_inst:
@@ -621,11 +646,140 @@ def grand_average(all_inst, interpolate_bads=True, drop_bads=True):
     equalize_channels(all_inst, copy=False)
     # make grand_average object using combine_[evoked/tfr/spectrum]
     grand_average = combine(all_inst, weights="equal")
+
+    if on_montage_mismatch != "first":
+        _handle_grand_average_montage(all_inst, grand_average, on_montage_mismatch)
     # change the grand_average.nave to the number of datasets
     grand_average.nave = len(all_inst)
     # change comment field
     grand_average.comment = f"Grand average (n = {grand_average.nave})"
     return grand_average
+
+
+def _same_montage_points(first, other, *, atol):
+    """Compare optional digitization coordinates."""
+    if first is None or other is None:
+        return first is other
+    return np.shape(first) == np.shape(other) and np.allclose(
+        first, other, rtol=0, atol=atol, equal_nan=True
+    )
+
+
+def _handle_grand_average_montage(instances, result, mode):
+    """Handle montage differences after channel equalization."""
+    from mne.channels import make_dig_montage
+
+    channel_types = [set(inst.get_channel_types()) for inst in instances]
+    if mode in ("warn", "raise") and all(
+        types <= {"mag", "grad"} for types in channel_types
+    ):
+        first = instances[0].info["chs"]
+        mismatch = any(
+            any(ch[key] != ref[key] for key in ("kind", "coil_type", "coord_frame"))
+            or not _same_montage_points(ch["loc"], ref["loc"], atol=1e-6)
+            for inst in instances[1:]
+            for ch, ref in zip(inst.info["chs"], first, strict=True)
+        )
+        if mismatch:
+            message = "MEG sensor locations or metadata differ between datasets."
+            if mode == "raise":
+                raise ValueError(message)
+            warn(message + " Using the first sensor configuration.")
+        return
+
+    if any(types != {"eeg"} for types in channel_types):
+        raise ValueError(
+            "Non-default montage mismatch handling supports EEG-only data."
+        )
+
+    montages = [inst.info.get_montage() for inst in instances]
+    positions = [
+        montage.get_positions() if montage is not None else None for montage in montages
+    ]
+
+    first = positions[0]
+    names = result.ch_names
+    fiducials = ("nasion", "lpa", "rpa")
+    extra = ("hsp", "hpi")
+
+    references = [
+        np.array([ch["loc"][3:6] for ch in inst.info["chs"]]) for inst in instances
+    ]
+
+    # Averaging should not retain the first montage merely because
+    # coordinate differences fall below the mismatch detection tolerance.
+    atol = 0 if mode == "average" else 1e-6
+    mismatch = False
+
+    for pos, reference in zip(positions[1:], references[1:], strict=True):
+        if first is None or pos is None:
+            mismatch |= first is not pos
+            continue
+
+        pairs = [(first[key], pos[key]) for key in (*fiducials, *extra)]
+        pairs.extend(
+            (first["ch_pos"].get(name), pos["ch_pos"].get(name)) for name in names
+        )
+        pairs.append((references[0], reference))
+        mismatch |= first["coord_frame"] != pos["coord_frame"] or any(
+            not _same_montage_points(a, b, atol=atol) for a, b in pairs
+        )
+
+    if mode != "average":
+        if mismatch:
+            message = "EEG montages differ between datasets."
+            if mode == "raise":
+                raise ValueError(message)
+            warn(message + " Using the first montage.")
+        return
+
+    if any(pos is None for pos in positions):
+        raise ValueError("Cannot average EEG montages with missing montages.")
+
+    if any(pos["coord_frame"] != "head" for pos in positions):
+        raise ValueError("Averaging montages requires head coordinates.")
+
+    for pos in positions:
+        coordinates = [pos["ch_pos"].get(name) for name in names] + [
+            pos[key] for key in fiducials
+        ]
+
+        if any(xyz is None or not np.isfinite(xyz).all() for xyz in coordinates):
+            raise ValueError(
+                "Cannot average montages with missing or non-finite coordinates."
+            )
+
+    if not mismatch:
+        return
+
+    if any(
+        not _same_montage_points(first[key], pos[key], atol=atol)
+        for pos in positions[1:]
+        for key in extra
+    ):
+        raise ValueError(
+            "Cannot average montages with differing head-shape or HPI points."
+        )
+
+    if any(
+        not np.allclose(reference, 0, rtol=0, atol=1e-12) for reference in references
+    ):
+        raise ValueError(
+            "Cannot average montages with non-zero or unknown reference positions."
+        )
+
+    montage = make_dig_montage(
+        ch_pos={
+            name: np.mean([pos["ch_pos"][name] for pos in positions], axis=0)
+            for name in names
+        },
+        **{key: np.mean([pos[key] for pos in positions], axis=0) for key in fiducials},
+        hsp=first["hsp"],
+        hpi=first["hpi"],
+        coord_frame="head",
+    )
+
+    result.info.set_montage(montage)
 
 
 class _HashableNdarray(np.ndarray):

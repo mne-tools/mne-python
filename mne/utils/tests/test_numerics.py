@@ -639,3 +639,201 @@ def test_replace_md5(tmp_path):
     _replace_md5(str(new))
     assert old.read_text() == "abcde"
     assert not new.is_file()
+
+
+@pytest.fixture
+def montage_evokeds():
+    """Create an EEG dataset with known electrode positions."""
+    from mne import EvokedArray, create_info
+    from mne.channels import make_dig_montage
+
+    names = ["Fp1", "Fp2", "Cz"]
+    info = create_info(names, 100, "eeg")
+    evoked = EvokedArray(np.ones((3, 10)) * 1e-6, info)
+    evoked.set_montage(
+        make_dig_montage(
+            ch_pos={
+                "Fp1": [-0.03, 0.08, 0.04],
+                "Fp2": [0.03, 0.08, 0.04],
+                "Cz": [0.0, 0.0, 0.1],
+            },
+            nasion=[0, 0.1, 0],
+            lpa=[-0.08, 0, 0],
+            rpa=[0.08, 0, 0],
+            coord_frame="head",
+        )
+    )
+    return evoked
+
+
+@pytest.mark.parametrize(
+    "mode, scale",
+    [
+        ("first", 1.1),
+        ("warn", 1.1),
+        ("raise", 1.1),
+        ("average", 1.1),
+        ("average", 1.000001),
+        ("average", 1.0),
+    ],
+)
+def test_grand_average_montage_mismatch(montage_evokeds, mode, scale):
+    """Test grand averaging with different EEG montages."""
+    from mne.channels import make_dig_montage
+
+    first = montage_evokeds
+    second = first.copy()
+    second.data *= scale
+    pos = first.get_montage().get_positions()
+    second.set_montage(
+        make_dig_montage(
+            ch_pos={name: xyz * scale for name, xyz in pos["ch_pos"].items()},
+            nasion=pos["nasion"] * scale,
+            lpa=pos["lpa"] * scale,
+            rpa=pos["rpa"] * scale,
+            coord_frame="head",
+        )
+    )
+    evokeds = [first, second]
+    original = [inst.get_montage() for inst in evokeds]
+    original_data = [inst.data.copy() for inst in evokeds]
+    default = grand_average(evokeds)
+
+    assert default.get_montage() == original[0]
+
+    kwargs = dict(on_montage_mismatch=mode)
+    if mode == "raise":
+        with pytest.raises(ValueError, match="(?i)montage"):
+            grand_average(evokeds, **kwargs)
+        return
+    if mode == "warn":
+        with pytest.warns(RuntimeWarning, match="(?i)montage"):
+            result = grand_average(evokeds, **kwargs)
+    else:
+        result = grand_average(evokeds, **kwargs)
+
+    assert_allclose(result.data, np.mean(original_data, axis=0))
+    assert_allclose(result.data, default.data)
+    assert result.nave == default.nave
+    assert result.ch_names == default.ch_names
+
+    actual = result.get_montage().get_positions()
+    positions = [montage.get_positions() for montage in original]
+
+    for name in result.ch_names:
+        expected = positions[0]["ch_pos"][name]
+        if mode == "average":
+            expected = np.mean([p["ch_pos"][name] for p in positions], axis=0)
+        assert_allclose(actual["ch_pos"][name], expected, rtol=0, atol=1e-12)
+
+    for key in ("nasion", "lpa", "rpa"):
+        expected = positions[0][key]
+        if mode == "average":
+            expected = np.mean([p[key] for p in positions], axis=0)
+        assert_allclose(actual[key], expected, rtol=0, atol=1e-12)
+
+    if mode == "average":
+        reversed_result = grand_average(evokeds[::-1], **kwargs)
+        reversed_pos = reversed_result.get_montage().get_positions()
+        for name in result.ch_names:
+            assert_allclose(
+                actual["ch_pos"][name],
+                reversed_pos["ch_pos"][name],
+                rtol=0,
+                atol=1e-12,
+            )
+
+    for inst, montage, data in zip(evokeds, original, original_data, strict=True):
+        assert inst.get_montage() == montage
+        assert_allclose(inst.data, data)
+
+
+@pytest.mark.parametrize(
+    "mode, case, match",
+    [
+        ("raise", "identical", None),
+        ("warn", "identical", None),
+        ("average", "missing", "missing montage"),
+        ("raise", "missing", "montages differ"),
+        ("average", "nonfinite", "non-finite"),
+        ("average", "headshape", "head-shape"),
+        ("average", "reference", "reference positions"),
+        ("average", "non_eeg", "EEG-only"),
+        ("invalid", "identical", "on_montage_mismatch"),
+    ],
+)
+def test_grand_average_montage_validation(montage_evokeds, mode, case, match):
+    """Test validation of unsupported or incomplete montages."""
+    import warnings
+
+    from mne.channels import make_dig_montage
+
+    first = montage_evokeds
+    second = first.copy()
+    pos = second.get_montage().get_positions()
+
+    if case == "missing":
+        second.set_montage(None)
+    elif case == "nonfinite":
+        pos["ch_pos"]["Fp1"] = np.full(3, np.nan)
+        second.set_montage(make_dig_montage(**pos))
+    elif case == "headshape":
+        pos["hsp"] = np.array([[0.01, 0.02, 0.09]])
+        second.set_montage(make_dig_montage(**pos))
+    elif case == "reference":
+        second.info["chs"][0]["loc"][3:6] = [0.01, 0, 0]
+    elif case == "non_eeg":
+        with pytest.warns(RuntimeWarning, match="(?i)unit"):
+            first.set_channel_types({"Cz": "misc"})
+        with pytest.warns(RuntimeWarning, match="(?i)unit"):
+            second.set_channel_types({"Cz": "misc"})
+
+    kwargs = dict(on_montage_mismatch=mode)
+    if match is not None:
+        with pytest.raises(ValueError, match=match):
+            grand_average([first, second], **kwargs)
+    else:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = grand_average([first, second], **kwargs)
+        assert not caught
+        assert result.get_montage() == first.get_montage()
+        assert_allclose(result.data, first.data)
+
+
+@pytest.mark.parametrize("mode", ["warn", "raise"])
+@pytest.mark.parametrize("mismatch", [False, True])
+def test_grand_average_meg_mismatch(mode, mismatch):
+    """Test detection of different MEG sensor locations."""
+    import warnings
+
+    from mne import EvokedArray, create_info
+
+    info = create_info(["MEG0111", "MEG0121"], 100, "mag")
+    first = EvokedArray(np.ones((2, 10)) * 1e-12, info)
+    first.info["chs"][0]["loc"][:3] = [0.01, 0.02, 0.09]
+    first.info["chs"][1]["loc"][:3] = [-0.01, 0.02, 0.09]
+
+    second = first.copy()
+    if mismatch:
+        second.info["chs"][0]["loc"][0] += 0.005
+
+    kwargs = dict(on_montage_mismatch=mode)
+
+    if mismatch and mode == "raise":
+        with pytest.raises(ValueError, match="MEG sensor"):
+            grand_average([first, second], **kwargs)
+        return
+
+    if mismatch:
+        with pytest.warns(RuntimeWarning, match="MEG sensor"):
+            result = grand_average([first, second], **kwargs)
+    else:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = grand_average([first, second], **kwargs)
+        assert not caught
+
+    assert_allclose(result.data, first.data)
+    for actual, expected in zip(result.info["chs"], first.info["chs"], strict=True):
+        assert_allclose(actual["loc"], expected["loc"], equal_nan=True)
