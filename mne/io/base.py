@@ -872,12 +872,16 @@ class BaseRaw(
                 new_annotations.crop(0, annotation_end, emit_warning=emit_warning)
                 new_annotations.onset += self._first_time
             else:
-                tmin = meas_date + timedelta(0, self._first_time)
-                tmax = tmin + timedelta(seconds=annotation_end)
-                new_annotations.crop(tmin=tmin, tmax=tmax, emit_warning=emit_warning)
-                new_annotations.onset -= (
-                    meas_date - new_annotations.orig_time
-                ).total_seconds()
+                delta = (meas_date - new_annotations.orig_time).total_seconds()
+                tmin = delta + self._first_time
+                tmax = tmin + annotation_end
+                new_annotations.crop(
+                    tmin=tmin,
+                    tmax=tmax,
+                    emit_warning=emit_warning,
+                    use_orig_time=False,
+                )
+                new_annotations.onset -= delta
             new_annotations._orig_time = meas_date
 
             self._annotations = new_annotations

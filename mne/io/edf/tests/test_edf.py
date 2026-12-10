@@ -966,7 +966,12 @@ def test_edf_lowpass_zero():
 def test_edf_annot_sub_s_onset():
     """Test reading of sub-second annotation onsets."""
     raw = read_raw_edf(edf_annot_sub_s_path)
-    assert_allclose(raw.annotations.onset, [1.951172, 3.492188])
+    assert_allclose(
+        raw.annotations.onset,
+        [1.9511719, 3.4921875],
+        rtol=0,
+        atol=1e-12,
+    )
 
 
 def test_invalid_date(tmp_path):
