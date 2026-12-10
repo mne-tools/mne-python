@@ -2484,9 +2484,11 @@ def combine_channels(
             tmin=inst.times[0],
             baseline=inst.baseline,
             on_missing=on_missing,
+            metadata=inst.metadata,
+            selection=inst.selection,
+            drop_log=inst.drop_log,
         )
-        if inst.metadata is not None:
-            combined_inst.metadata = inst.metadata.copy()
+        combined_inst._orig_events = deepcopy(inst._orig_events)
     elif isinstance(inst, Evoked):
         combined_inst = EvokedArray(
             new_data, info, tmin=inst.times[0], baseline=inst.baseline
