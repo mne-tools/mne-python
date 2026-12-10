@@ -3993,6 +3993,121 @@ def test_concatenate_epochs():
     concatenate_epochs([epochs, epochs2], add_offset=True)
 
 
+@pytest.mark.parametrize(
+    "case",
+    ["first", "second", "both", "all", "unsorted", "bootstrap", "single", "reset"],
+)
+def test_concatenate_epochs_duplicates(case):
+    """Test concatenation of epochs sampled with replacement."""
+    pd = pytest.importorskip("pandas")
+    info = mne.create_info(["EEG001", "EEG002"], 100, "eeg")
+    data = np.arange(400.0).reshape(10, 2, 20) * 1e-9
+    events = np.column_stack([np.arange(10) * 100, np.zeros(10, int), np.ones(10, int)])
+    epochs = mne.EpochsArray(
+        data,
+        info,
+        events=events,
+        metadata=pd.DataFrame({"epoch_id": np.arange(10)}),
+    )
+    normal = epochs[:5]
+    epochs.drop([8, 9], reason="TEST_REJECTION")
+    repeated = epochs[[0, 1, 1, 2, 1]]
+
+    inputs = {
+        "first": [repeated, normal],
+        "second": [normal, repeated],
+        "both": [repeated, repeated],
+        "all": [normal, epochs[[0] * 5]],
+        "unsorted": [normal, epochs[[4, 1, 4, 0, 1]]],
+        "bootstrap": [normal, bootstrap(epochs, rng=42)],
+        "single": [repeated],
+        "reset": [normal, repeated],
+    }[case]
+    if case == "reset":
+        repeated.reset_index()
+
+    snapshots = [ep.copy() for ep in inputs]
+    reference = concatenate_epochs(
+        [
+            concatenate_epochs([ep[i] for i in range(len(ep))])
+            if len(np.unique(ep.events[:, 0])) != len(ep)
+            else ep
+            for ep in inputs
+        ]
+    )
+
+    with pytest.warns(RuntimeWarning, match="Repeated epochs"):
+        result = concatenate_epochs(inputs)
+
+    assert_array_equal(result.get_data(), reference.get_data())
+    assert_array_equal(result.events, reference.events)
+    assert_array_equal(result.metadata["epoch_id"], reference.metadata["epoch_id"])
+    assert_array_equal(result.metadata.index, result.selection)
+    assert len(np.unique(result.selection)) == len(result)
+    result._check_consistency()
+
+    assert result.drop_log.count(("TEST_REJECTION",)) == sum(
+        ep.drop_log.count(("TEST_REJECTION",)) for ep in inputs
+    )
+    for ep, original in zip(inputs, snapshots):
+        assert_array_equal(ep.events, original.events)
+        assert_array_equal(ep.selection, original.selection)
+        assert ep.drop_log == original.drop_log
+
+    with pytest.raises(ValueError, match="add_offset=True"):
+        concatenate_epochs(inputs, add_offset=False)
+
+
+@pytest.mark.parametrize("storage", ["preloaded", "raw", "fif"])
+def test_concatenate_duplicates_storage(storage, tmp_path):
+    """Test repeated epochs with preloaded and file-backed data."""
+    info = mne.create_info(["EEG001"], 100, "eeg")
+    raw = mne.io.RawArray(np.arange(1000)[None] * 1e-9, info)
+    events = np.column_stack([np.arange(1, 6) * 100, np.zeros(5, int), np.ones(5, int)])
+    epochs = mne.Epochs(
+        raw,
+        events,
+        tmin=0,
+        tmax=0.19,
+        baseline=None,
+        preload=storage != "raw",
+    )
+    epochs.drop_bad()
+    if storage == "fif":
+        fname = tmp_path / "test-epo.fif"
+        epochs.save(fname, fmt="double")
+        epochs = mne.read_epochs(fname, preload=False)
+
+    repeated = epochs[[0, 1, 1, 2, 1]]
+    original = repeated.copy()
+    with pytest.warns(RuntimeWarning, match="Repeated epochs"):
+        result = concatenate_epochs([repeated])
+
+    assert_array_equal(result.get_data(), original.get_data())
+    assert_array_equal(repeated.events, original.events)
+    assert_array_equal(repeated.selection, original.selection)
+    assert repeated.preload == original.preload
+    result._check_consistency()
+
+
+def test_concatenate_duplicates_overflow():
+    """Test repeated epochs near the FIFF event sample limit."""
+    info = mne.create_info(["EEG001"], 100, "eeg")
+    samples = np.iinfo(np.int32).max - np.arange(5, 0, -1) * 100
+    events = np.column_stack([samples, np.zeros(5, int), np.ones(5, int)])
+    epochs = mne.EpochsArray(
+        np.arange(100.0).reshape(5, 1, 20) * 1e-9,
+        info,
+        events=events,
+    )[[0, 1, 1]]
+    with pytest.warns(RuntimeWarning, match="Repeated epochs"):
+        result = concatenate_epochs([epochs])
+
+    assert_array_equal(result.events[:, 0], [1, 2, 3])
+    assert_array_equal(result.get_data(), epochs.get_data())
+    result._check_consistency()
+
+
 def test_concatenate_epochs_cropped_baseline():
     """Test concatenating epochs cropped after baseline correction."""
     data = np.arange(21.0)[np.newaxis, np.newaxis]

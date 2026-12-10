@@ -6706,6 +6706,48 @@ def _concatenate_epochs(
     )
 
 
+def _normalize_duplicate_epochs(epochs):
+    """Assign unique selection and event samples to repeated epochs."""
+    epochs = epochs.copy()
+    epochs.drop_bad()
+    epochs.load_data()
+
+    drop_log = list(epochs.drop_log)
+    selection = epochs.selection.copy()
+    seen = set()
+
+    for idx, original in enumerate(selection):
+        if original in seen:
+            selection[idx] = len(drop_log)
+            drop_log.append(())
+        else:
+            seen.add(original)
+
+    epochs.selection = selection
+    epochs.drop_log = tuple(drop_log)
+
+    shift = np.int64((10 + epochs.tmax) * epochs.info["sfreq"])
+    samples = np.cumsum(epochs.events[:, 0], dtype=np.int64)
+    samples += shift * np.arange(len(samples), dtype=np.int64)
+
+    if (
+        np.any(samples > INT32_MAX)
+        or np.any(samples < np.iinfo(np.int32).min)
+        or np.any(samples[1:] + shift > INT32_MAX)
+        or np.any(np.diff(samples) <= 0)
+    ):
+        samples = np.arange(1, len(samples) + 1)
+
+    epochs.events[:, 0] = samples
+
+    if epochs.metadata is not None:
+        epochs.metadata = epochs.metadata
+
+    epochs._check_consistency()
+
+    return epochs
+
+
 @verbose_static("on_mismatch_info")
 def concatenate_epochs(
     epochs_list: list,
@@ -6728,6 +6770,9 @@ def concatenate_epochs(
         Epochs sets, such that they are easy to distinguish after the
         concatenation.
         If False, the event times are unaltered during the concatenation.
+        Epochs sampled with replacement require ``add_offset=True`` if
+        they contain repeated events. In this case, new event sample
+        numbers are assigned and a warning is emitted.
     on_mismatch : 'raise' | 'warn' | 'ignore'
         Can be ``'raise'`` (default) to raise an error, ``'warn'`` to emit a
         warning, or ``'ignore'`` to ignore
@@ -6752,6 +6797,28 @@ def concatenate_epochs(
     -----
     .. versionadded:: 0.9.0
     """
+    normalized = False
+    if isinstance(epochs_list, list | tuple) and all(
+        isinstance(ep, BaseEpochs) for ep in epochs_list
+    ):
+        prepared = []
+        for ep in epochs_list:
+            if len(np.unique(ep.selection)) != len(ep.selection) or len(
+                np.unique(ep.events[:, 0])
+            ) != len(ep.events):
+                if not add_offset:
+                    raise ValueError("Repeated epochs require add_offset=True.")
+                ep = _normalize_duplicate_epochs(ep)
+                normalized = True
+            prepared.append(ep)
+
+        if normalized:
+            epochs_list = prepared
+            warn(
+                "Repeated epochs required new event sample numbers "
+                "during concatenation."
+            )
+
     (
         info,
         data,
@@ -6771,7 +6838,14 @@ def concatenate_epochs(
         add_offset=add_offset,
         on_mismatch=on_mismatch,
     )
-    selection = np.where([len(d) == 0 for d in drop_log])[0]
+    if normalized:
+        offsets = np.cumsum([0] + [len(ep.drop_log) for ep in epochs_list[:-1]])
+        selection = np.concatenate(
+            [ep.selection + offset for ep, offset in zip(epochs_list, offsets)]
+        )
+    else:
+        selection = np.where([len(d) == 0 for d in drop_log])[0]
+
     out = EpochsArray(
         data=data,
         info=info,
