@@ -89,13 +89,16 @@ brain = stc.plot(
 # %%
 # Time courses per structure
 # --------------------------
-# For the cortex we pass labels from a parcellation. Each subcortical
-# structure gives one more time course, after the cortical ones. With
-# ``mode="mean_flip"``, a dominant orientation is determined for the subcortical source space, and the signs of sources with opposing orientation (more than 90 degree difference) are flipped to prevent signal cancellation between vertices on opposite sides of the source space.
-# aligned first, so their activity does not cancel out. The peak in the right
-# hippocampus coincides with the auditory response. Deep structures lie close
-# to the temporal cortex and pick up some of its activity, so such time
-# courses need careful interpretation.
+# For the cortex we pass labels from a parcellation. After applying
+# :func:`mne.extract_label_time_course`, each subcortical structure gives one
+# time course, after the cortical label time courses. With
+# ``mode="mean_flip"``, a dominant orientation is determined for each
+# structure, and the signs of sources whose orientation differs from it by more
+# than 90 degrees are flipped, to prevent signal cancellation between vertices
+# on opposite sides of the structure. The peak in the right hippocampus
+# coincides with the auditory response. Deep structures lie close to the
+# temporal cortex and pick up some of its activity, so such time courses need
+# careful interpretation.
 
 labels = mne.read_labels_from_annot("sample", parc="aparc", subjects_dir=subjects_dir)
 label_tc = mne.extract_label_time_course(
