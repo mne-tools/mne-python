@@ -250,24 +250,20 @@ class GetEpochsMixin:
                 reason = tuple(reason)
                 for idx in np.setdiff1d(inst.selection, key_selection):
                     drop_log[idx] = reason
-                if reason == ("IGNORED",):
-                    # Epochs dropped before this selection are not in
-                    # `selection` anymore, so they were not marked above.
-                    # Only mark the ones whose original event is not part
-                    # of this subset, so that e.g. a dropped "stim" epoch
-                    # is not marked IGNORED in epochs["stim"] (gh-12953).
-                    # If the original events are unknown (e.g., an old
-                    # file), keep the previous behavior and mark none.
-                    orig_events = getattr(inst, "_orig_events", None)
-                    if orig_events is not None and len(orig_events) == len(drop_log):
-                        subset_codes = np.unique(inst.events[select][:, 2])
-                        for idx in np.setdiff1d(
-                            np.arange(len(drop_log)), inst.selection
-                        ):
-                            if orig_events[idx, 2] not in subset_codes:
-                                drop_log[idx] = drop_log[idx] + tuple(
-                                    r for r in reason if r not in drop_log[idx]
-                                )
+                # When selecting by event name, also mark epochs dropped earlier
+                # whose original event is not among the requested ones (gh-12953)
+                orig_events = getattr(inst, "_orig_events", None)
+                codes = _event_name_codes(inst.event_id, item)
+                if (
+                    reason == ("IGNORED",)
+                    and codes is not None
+                    and orig_events is not None
+                    and len(orig_events) == len(drop_log)
+                ):
+                    dropped = np.setdiff1d(np.arange(len(drop_log)), inst.selection)
+                    for idx in dropped[~np.isin(orig_events[dropped, 2], codes)]:
+                        if "IGNORED" not in drop_log[idx]:
+                            drop_log[idx] += ("IGNORED",)
             inst.drop_log = tuple(drop_log)
             inst.selection = key_selection
             del drop_log
@@ -510,6 +506,19 @@ class GetEpochsMixin:
             action = "Not setting" if metadata is None else "Adding"
         logger.info(f"{action} metadata{n_col}")
         self._metadata = metadata
+
+
+def _event_name_codes(event_id, item):
+    """Get the event codes requested by event name(s), or None if not by name."""
+    from ..event import match_event_names  # avoid circular import
+
+    keys = [item] if isinstance(item, str) else item
+    if not (isinstance(keys, list | tuple) and len(keys) and isinstance(keys[0], str)):
+        return None  # e.g., an integer index or slice
+    try:
+        return [event_id[k] for k in match_event_names(event_id, keys)]
+    except KeyError:  # e.g., a metadata query
+        return None
 
 
 def _check_decim(info, decim, offset, check_filter=True):

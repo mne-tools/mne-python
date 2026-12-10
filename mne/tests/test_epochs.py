@@ -503,77 +503,39 @@ def _assert_drop_log_types(drop_log):
     )
 
 
-def _get_epochs_with_dropped():
-    """Get EpochsArray with epoch 2 dropped for EEG044 (gh-12953)."""
-    rng = np.random.default_rng(0)
-    data = rng.standard_normal((5, 2, 10)) * 1e-6
-    data[2, 1, 5] = 1e-3  # huge deflection on EEG044 in epoch 2
-    info = mne.create_info(["EEG001", "EEG044"], 100.0, "eeg")
-    events = np.array([[0, 0, 1], [10, 0, 2], [20, 0, 1], [30, 0, 2], [40, 0, 1]])
-    event_id = {"stim": 1, "blank": 2}
-    epochs = EpochsArray(data, info, events, tmin=0, event_id=event_id)
-    epochs.drop_bad(reject=dict(eeg=100e-6))
-    assert epochs.drop_log == ((), (), ("EEG044",), (), ())
-    return epochs
-
-
-def test_drop_log_ignored_on_subset():
-    """Test that bad epochs are marked IGNORED when subsetting (gh-12953)."""
-    epochs = _get_epochs_with_dropped()
-    # epoch 2 is a "stim" epoch, so it keeps only its real drop reason
-    # in epochs["stim"] and gains "IGNORED" in epochs["blank"]
-    assert epochs["stim"].drop_log == (
-        (),
-        ("IGNORED",),
-        ("EEG044",),
-        ("IGNORED",),
-        (),
-    )
-    assert epochs["blank"].drop_log == (
-        ("IGNORED",),
-        (),
-        ("EEG044", "IGNORED"),
-        (),
-        ("IGNORED",),
-    )
-
-
-def test_drop_log_ignored_on_subset_fif(tmp_path):
-    """Test that original events survive a FIF round trip (gh-12953)."""
-    epochs = _get_epochs_with_dropped()
+def test_drop_log_ignored_on_subset(tmp_path):
+    """Test that dropped epochs are marked IGNORED only if excluded (gh-12953)."""
+    data = np.zeros((6, 1, 10))
+    data[[1, 2, 4], 0, 5] = 1.0  # both "stim/right" epochs and one "blank" are bad
+    events = np.array([[10 * ii, 0, code] for ii, code in enumerate([1, 2, 3] * 2)])
+    event_id = {"stim/left": 1, "stim/right": 2, "blank": 3}
+    info = create_info(["EEG044"], 100.0, "eeg")
+    epochs = EpochsArray(data, info, events, event_id=event_id)
+    epochs.drop_bad(reject=dict(eeg=0.5))
+    bad, ign = ("EEG044",), ("IGNORED",)
+    assert epochs.drop_log == ((), bad, bad, (), bad, ())
+    want = {
+        "stim": ((), bad, bad + ign, (), bad, ign),
+        "blank": (ign, bad + ign, bad, ign, bad + ign, ()),
+    }
+    for key, drop_log in want.items():
+        assert epochs[key].drop_log == drop_log
+    # selecting by index (not by event name) does not use the event codes
+    assert epochs[:1].drop_log == ((), bad, bad, ign, bad, ign)
+    # original events survive a FIF round trip
     fname = tmp_path / "test-epo.fif"
-    epochs.save(fname, overwrite=True)
+    epochs.save(fname)
     epochs_read = read_epochs(fname)
     assert_array_equal(epochs_read._orig_events, epochs._orig_events)
-    assert epochs_read["stim"].drop_log == epochs["stim"].drop_log
-    assert epochs_read["blank"].drop_log == epochs["blank"].drop_log
-
-
-def test_drop_log_ignored_on_subset_no_orig_events():
-    """Test subsetting without original events keeps old behavior (gh-12953)."""
-    epochs = _get_epochs_with_dropped()
-    epochs._orig_events = None  # as for files saved before gh-12953
-    assert epochs["stim"].drop_log[2] == ("EEG044",)
-    assert epochs["blank"].drop_log[2] == ("EEG044",)
-
-
-def test_drop_log_ignored_combine_event_ids():
-    """Test combine_event_ids remaps the original events (gh-12953)."""
-    epochs = _get_epochs_with_dropped()
-    epochs = combine_event_ids(epochs, ["stim", "blank"], {"all": 3})
-    assert_array_equal(epochs._orig_events[:, 2], [3, 3, 3, 3, 3])
-    assert epochs["all"].drop_log[2] == ("EEG044",)
-
-
-def test_drop_log_ignored_concatenate_epochs():
-    """Test concatenate_epochs keeps the original events (gh-12953)."""
-    epochs = _get_epochs_with_dropped()
-    epochs_cat = concatenate_epochs([epochs, epochs])
-    assert epochs_cat._orig_events is not None
-    assert len(epochs_cat._orig_events) == len(epochs_cat.drop_log) == 10
-    assert epochs_cat["stim"].drop_log[2] == ("EEG044",)
-    assert epochs_cat["stim"].drop_log[7] == ("EEG044",)
-    assert epochs_cat["blank"].drop_log[2] == ("EEG044", "IGNORED")
+    assert epochs_read["stim"].drop_log == want["stim"]
+    # ... and concatenation
+    assert concatenate_epochs([epochs] * 2)["stim"].drop_log == want["stim"] * 2
+    # combine_event_ids remaps the original events, too
+    combined = combine_event_ids(epochs, ["stim/left", "stim/right"], {"stim": 4})
+    assert combined["stim"].drop_log == want["stim"]
+    # without original events (e.g., old files), the old behavior is kept
+    epochs._orig_events = None
+    assert epochs["stim"].drop_log == ((), bad, bad, (), bad, ign)
 
 
 def test_reject():
