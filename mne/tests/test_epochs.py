@@ -2,8 +2,9 @@
 # License: BSD-3-Clause
 # Copyright the MNE-Python contributors.
 
+import gc
 import pickle
-from copy import deepcopy
+from copy import copy, deepcopy
 from datetime import timedelta
 from functools import partial
 from io import BytesIO
@@ -1701,6 +1702,68 @@ def test_split_saving_and_loading_back(tmp_path, epochs_to_split):
         epochs2 = mne.read_epochs(fname, preload=preload)
         assert_allclose(epochs2.get_data(), epochs_data)
         assert_array_equal(epochs.events, epochs2.events)
+        # One case with three FIF parts is enough to exercise lazy reopening.
+        if not preload and len(epochs) == 15:
+            restored = pickle.loads(pickle.dumps(epochs2))
+            assert restored.preload is False
+            assert_allclose(restored.get_data(), epochs_data)
+            # Consolidate the splits into their original first file.
+            restored.save(fname, overwrite=True)
+            assert_allclose(mne.read_epochs(fname).get_data(), epochs_data)
+
+
+def test_epochs_split_stream_and_missing_part(tmp_path, epochs_factory, monkeypatch):
+    """Read anonymous splits and save a slice backed by the remaining part."""
+    epochs = epochs_factory(8, False, False)
+    fname = tmp_path / "test-epo.fif"
+    parts = epochs.save(fname, split_size="2MB")
+    assert len(parts) > 1
+    monkeypatch.chdir(tmp_path)
+    fiff_open = mne.epochs.fiff_open
+    with monkeypatch.context() as patch, BytesIO(fname.read_bytes()) as stream:
+        paths = []
+
+        def track_open(source, **kwargs):
+            paths.append(source)
+            return fiff_open(source, **kwargs)
+
+        patch.setattr(mne.epochs, "fiff_open", track_open)
+        assert_allclose(read_epochs(stream).get_data(), epochs.get_data())
+        assert paths == [stream, *parts[1:]]
+
+    lazy = read_epochs(fname, preload=False)
+    opened = []
+    opener = mne.epochs._fiff_get_fid
+
+    def track_split(path):
+        opened.append(path)
+        return opener(path)
+
+    monkeypatch.setattr(mne.epochs, "_fiff_get_fid", track_split)
+    assert_allclose(lazy.get_data(), epochs.get_data())
+    assert opened == parts
+    parts[-1].unlink()
+    dest = tmp_path / "other-epo.fif"
+    dest.touch()
+    lazy[:1].save(dest, overwrite=True)
+    assert_allclose(read_epochs(dest).get_data(), epochs.get_data()[:1])
+    with pytest.raises(FileNotFoundError):
+        lazy[-1:].get_data()
+
+    # Some writers store only the next file number.
+    write_string = mne.epochs.write_string
+
+    def omit_split_name(fid, kind, value):
+        if kind != FIFF.FIFF_REF_FILE_NAME:
+            write_string(fid, kind, value)
+
+    monkeypatch.setattr(mne.epochs, "write_string", omit_split_name)
+    epochs.save(fname, split_size="2MB", overwrite=True)
+    with BytesIO(fname.read_bytes()) as stream:
+        with pytest.raises(
+            ValueError, match="numbered split without a source filename"
+        ):
+            read_epochs(stream)
 
 
 @pytest.mark.parametrize(
@@ -4587,6 +4650,157 @@ def test_no_epochs(tmp_path):
     assert len(epochs) == 0  # all dropped
 
 
+@pytest.mark.parametrize("suffix", (".fif", ".fif.gz"))
+def test_pickle_epochs_fif(tmp_path, suffix, monkeypatch):
+    """Test pickling FIF epochs without preloading."""
+    fname = tmp_path / f"test-epo{suffix}"
+    data = np.arange(16.0).reshape(4, 1, 4)
+    events = np.column_stack((np.arange(4), np.zeros(4, int), np.arange(1, 5)))
+    epochs = EpochsArray(data, create_info(1, 100.0), events=events)
+    epochs.drop([1]).save(fname)
+    epochs = read_epochs(fname, preload=False)
+    want = epochs.get_data()
+
+    opened = []
+    opener = mne.epochs._fiff_get_fid
+
+    def track_open(fname):
+        fid = opener(fname)
+        opened.append(fid)
+        return fid
+
+    monkeypatch.setattr(mne.epochs, "_fiff_get_fid", track_open)
+    for read in (
+        lambda: epochs.get_data(),
+        lambda: epochs.copy().load_data(),
+        lambda: list(epochs),
+        lambda: list(epochs.iter_evoked()),
+    ):
+        opened.clear()
+        read()
+        assert len(opened) == 1
+        assert opened[0].closed
+
+    for obj in (epochs, epochs.copy().load_data(), EpochsArray(want, epochs.info)):
+        it = iter(obj)
+        epoch, event = it.next(return_event_id=True)
+        assert_allclose(epoch, want[0])
+        assert event == obj.events[0, -1]
+        if hasattr(it, "close"):
+            assert iter(it) is it
+            it.close()
+
+    for consume in (iter, lambda obj: obj.iter_evoked()):
+        for _ in consume(epochs):
+            assert_allclose(epochs.get_data(), want)
+            break
+        assert all(fid.closed for fid in opened)
+    next(iter(epochs))
+    assert opened[-1].closed
+
+    with monkeypatch.context() as patch:
+
+        def fail(*args):
+            raise RuntimeError("injected failure")
+
+        patch.setattr(epochs, "_project_epoch", fail)
+        with pytest.raises(RuntimeError, match="injected failure"):
+            next(iter(epochs))
+        assert opened[-1].closed
+
+    for finish in ("exhaust", "load", "save", "gc"):
+        obj = read_epochs(fname, preload=False)
+        opened.clear()
+        for idx in range(len(obj) if finish == "exhaust" else 1):
+            epoch, event = obj.next(return_event_id=True)
+            assert_allclose(epoch, want[idx])
+            assert event == obj.events[idx, -1]
+        assert len(opened) == 1
+        fid = opened[0]
+        if finish == "exhaust":
+            with pytest.raises(StopIteration):
+                obj.next()
+        elif finish == "load":
+            obj.load_data()
+        elif finish == "save":
+            for copied in (obj.copy(), pickle.loads(pickle.dumps(obj))):
+                assert_allclose(copied.get_data(), want)
+            obj.save(tmp_path / "other-epo.fif")
+        else:
+            del obj
+            gc.collect()
+        assert fid.closed
+
+    iterator = epochs.iter_evoked()
+    next(iterator)
+    assert not opened[-1].closed
+    copies = [epochs.copy(), pickle.loads(pickle.dumps(epochs))]
+    iterator.close()
+    assert opened[-1].closed
+    for copied in copies:
+        assert_allclose(copied.get_data(), want)
+
+    opened.clear()
+    it = pickle.loads(pickle.dumps(iter(epochs)))
+    assert_allclose(list(it), want)
+    it.close()
+    assert len(opened) == 1
+    assert opened[0].closed
+    del it
+
+    for restore in (lambda it: pickle.loads(pickle.dumps(it)), copy, deepcopy):
+        opened.clear()
+        it = iter(epochs)
+        assert_allclose(next(it), want[0])
+        restored = restore(it)
+        assert len(opened) == 1
+        assert not opened[0].closed
+        it.close()
+        assert opened[0].closed
+        assert_allclose(list(restored), want[1:])
+        assert len(opened) == 2
+        assert opened[1].closed
+        del it, restored
+
+    it = pickle.loads(pickle.dumps(iter(epochs)))
+    assert_allclose(next(it), want[0])
+    assert not opened[-1].closed
+    del it
+    gc.collect()
+    assert opened[-1].closed
+
+    renamed = fname.with_name("renamed" + suffix)
+    fname.rename(renamed)
+    renamed.rename(fname)
+
+    restored = pickle.loads(pickle.dumps(epochs))
+    assert restored.preload is False
+    actual = restored.get_data()
+    assert actual.dtype == want.dtype
+    assert_allclose(actual, want)
+    assert_array_equal(restored.events, epochs.events)
+    assert_array_equal(restored.selection, epochs.selection)
+    assert restored.drop_log == epochs.drop_log
+
+    assert epochs.preload is False
+    assert_allclose(epochs.get_data(), want)
+    assert_allclose(restored.copy().get_data(), want)
+    assert_allclose(restored[0].get_data(), want[:1])
+
+    payload = pickle.dumps(restored)
+    restored = pickle.loads(payload)
+    assert restored.preload is False
+    restored.load_data()
+    assert restored.preload is True
+    assert_allclose(restored.get_data(), want)
+
+    fname.unlink()
+    restored = pickle.loads(payload)
+    with pytest.raises(FileNotFoundError) as exc:
+        restored.get_data()
+    assert Path(exc.value.filename) == fname
+
+
 def test_readonly_times():
     """Test that the times property is read only."""
     raw, events = _get_data()[:2]
@@ -4755,6 +4969,10 @@ def test_file_like(kind, preload, tmp_path):
         assert not file_fid.closed
         with pytest.raises(ValueError, match="preload must be used with file"):
             read_epochs(fid, preload=False)
+        loaded = read_epochs(fid, preload=True)
+        assert_allclose(
+            pickle.loads(pickle.dumps(loaded)).get_data(), epochs.get_data()
+        )
         assert not fid.closed
         assert not file_fid.closed
     assert file_fid.closed

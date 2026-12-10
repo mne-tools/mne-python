@@ -406,6 +406,9 @@ class GetEpochsMixin:
         event_id : int
             The event id. Only returned if ``return_event_id`` is ``True``.
         """
+        return self._next_epoch(return_event_id, None)
+
+    def _next_epoch(self, return_event_id, read_epoch):
         if not hasattr(self, "_current_detrend_picks"):
             self.__iter__()  # ensure we're ready to iterate
         if self.preload:
@@ -414,11 +417,13 @@ class GetEpochsMixin:
             epoch = self._data[self._current]
             self._current += 1
         else:
+            if read_epoch is None:
+                read_epoch = self._get_epoch_from_raw
             is_good = False
             while not is_good:
                 if self._current >= len(self.events):
                     self._stop_iter()
-                epoch_noproj = self._get_epoch_from_raw(self._current)
+                epoch_noproj = read_epoch(self._current)
                 epoch_noproj = self._detrend_offset_decim(
                     epoch_noproj, self._current_detrend_picks
                 )
