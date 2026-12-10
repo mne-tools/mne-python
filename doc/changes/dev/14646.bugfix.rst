@@ -1,0 +1,1 @@
+Fix silent loss of EyeLink recording blocks when END markers are missing in :func:`mne.io.read_raw_eyelink`, by `Vivin Anitha Thambidurai`_.

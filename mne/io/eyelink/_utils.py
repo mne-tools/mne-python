@@ -98,6 +98,28 @@ def _parse_eyelink_ascii(
     return eye_ch_data, info, raw_extras
 
 
+def _finalize_recording_block(block, data_blocks):
+    """Finalize a recording block."""
+    block["info"] = _get_metadata(block)
+    data_blocks.append(block)
+
+
+def _recover_incomplete_block(block, data_blocks):
+    """Recover samples from a recording block missing its END marker."""
+    warn(
+        "EyeLink recording block is missing an END marker. "
+        "The end of the available sample data will be estimated "
+        "if samples and recording metadata are present."
+    )
+    if not block["samples"] or not block["events"]["SAMPLES"]:
+        return
+
+    sfreq = _get_sfreq_from_ascii(block["events"]["SAMPLES"][0])
+    last_sample = float(block["samples"][-1][0])
+    block["events"]["END"].append([str(last_sample + 1000 / sfreq)])
+    _finalize_recording_block(block, data_blocks)
+
+
 def _parse_recording_blocks(fname):
     """Parse Eyelink ASCII file.
 
@@ -127,11 +149,19 @@ def _parse_recording_blocks(fname):
         data_blocks = []
 
         is_recording_block = False
+        current_block: dict[str, Any] = {}
         for line in file:
-            if line.startswith("START"):  # start of recording block
+            is_start = line.startswith("START")
+            is_calibration = line.lstrip().startswith(">>>>>>> CALIBRATION")
+
+            if is_recording_block and (is_start or is_calibration):
+                _recover_incomplete_block(current_block, data_blocks)
+                is_recording_block = False
+
+            if is_start:  # start of recording block
                 is_recording_block = True
                 # Initialize container for new block data
-                current_block: dict[str, Any] = {
+                current_block = {
                     "samples": [],
                     "events": {
                         "START": [],
@@ -160,9 +190,11 @@ def _parse_recording_blocks(fname):
                     event_key, event_info = tokens[0], tokens[1:]
                     current_block["events"][event_key].append(event_info)
                     if tokens[0] == "END":  # end of recording block
-                        current_block["info"] = _get_metadata(current_block)
-                        data_blocks.append(current_block)
+                        _finalize_recording_block(current_block, data_blocks)
                         is_recording_block = False
+        if is_recording_block:
+            _recover_incomplete_block(current_block, data_blocks)
+
         if not data_blocks:  # no samples parsed
             raise ValueError(f"Couldn't find any samples in {fname}")
         return data_blocks
