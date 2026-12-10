@@ -54,6 +54,31 @@ src += mne.setup_subcortical_source_space(
 print(src)
 
 # %%
+# Check the source orientations
+# -----------------------------
+# Each source points along the outward normal of its structure's surface, here
+# shown as arrows for the left hippocampus. Checking these is worthwhile, e.g.,
+# before using ``mode="mean_flip"`` below on long, narrow structures.
+
+hippocampus = src[2]
+pos = hippocampus["rr"][hippocampus["vertno"]] * 1000  # mm
+ori = hippocampus["nn"][hippocampus["vertno"]]
+renderer = mne.viz.backends.renderer.create_3d_figure(
+    size=(600, 400), bgcolor="k", scene=False
+)
+renderer.mesh(
+    *(hippocampus["rr"] * 1000).T,
+    triangles=hippocampus["tris"],
+    color=(0.85, 0.85, 0.85),
+    opacity=0.35,
+)
+renderer.quiver3d(*pos.T, *ori.T, color="#ffd23f", scale=3.5, mode="arrow")
+mne.viz.set_3d_view(
+    renderer.figure, azimuth=180, elevation=90, distance=90, focalpoint=pos.mean(0)
+)
+renderer.show()
+
+# %%
 # Forward and inverse
 # -------------------
 # Subcortical surface sources are treated like cortical ones. Their orientations
