@@ -603,7 +603,7 @@ def test_io_stc(tmp_path):
 @pytest.mark.parametrize("vector", (True, False))
 def test_io_stc_h5(tmp_path, is_complex, vector):
     """Test IO for STC files using HDF5."""
-    pytest.importorskip("h5io")
+    h5io = pytest.importorskip("h5io")
     if vector:
         stc = _fake_vec_stc(is_complex=is_complex)
         stc.method = "LCMV"
@@ -639,8 +639,6 @@ def test_io_stc_h5(tmp_path, is_complex, vector):
         for v1, v2 in zip(stc_new.vertices, stc.vertices):
             assert_array_equal(v1, v2)
     # Legacy .h5 files without provenance keys default to None
-    import h5io
-
     h5_data = h5io.read_hdf5(
         out_name.with_name(out_name.name + "-stc.h5"), title="mnepython"
     )
