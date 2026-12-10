@@ -350,7 +350,7 @@ def source_band_induced_power(
             subject=subject,
             src_type=inverse_operator["src"].kind,
             method=method,
-            is_signed=False,
+            is_magnitude=True,
         )
         stcs[name] = stc
 
@@ -1147,7 +1147,7 @@ def _compute_source_psd_epochs(
             subject=subject,
             src_type=inverse_operator["src"].kind,
             method=method,
-            is_signed=False,
+            is_magnitude=True,
         )
 
         if return_sensor:

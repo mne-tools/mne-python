@@ -186,7 +186,7 @@ def _make_sparse_stc(
         vector=vector,
         source_nn=source_nn,
         method=method,
-        is_signed=is_fixed_orient(forward) or vector,
+        is_magnitude=not (is_fixed_orient(forward) or vector),
     )
 
 

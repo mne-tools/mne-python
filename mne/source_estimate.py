@@ -249,7 +249,7 @@ def read_source_estimate(fname, subject=None):
         It is good practice to set this attribute to avoid combining
         incompatible labels and SourceEstimates (e.g., ones from other
         subjects). Note that due to file specification limitations, the
-        subject name, ``method``, and ``is_signed`` attributes aren't saved
+        subject name, ``method``, and ``is_magnitude`` attributes aren't saved
         to or loaded from ``.stc`` or ``.w`` files (only HDF5 ``.h5`` files).
 
     Returns
@@ -368,8 +368,8 @@ def read_source_estimate(fname, subject=None):
         ftype = kwargs.pop("src_type", "surface")
         if isinstance(kwargs["vertices"], np.ndarray):
             kwargs["vertices"] = [kwargs["vertices"]]
-        if kwargs.get("is_signed") is not None:
-            kwargs["is_signed"] = bool(kwargs["is_signed"])
+        if kwargs.get("is_magnitude") is not None:
+            kwargs["is_magnitude"] = bool(kwargs["is_magnitude"])
 
     if ftype != "volume":
         # Make sure the vertices are ordered
@@ -443,7 +443,7 @@ def _make_stc(
     source_nn=None,
     warn_text=None,
     method=None,
-    is_signed=None,
+    is_magnitude=None,
 ):
     """Generate a surface, vector-surface, volume or mixed source estimate."""
 
@@ -491,7 +491,7 @@ def _make_stc(
         tstep=tstep,
         subject=subject,
         method=method,
-        is_signed=is_signed,
+        is_magnitude=is_magnitude,
     )
 
 
@@ -528,7 +528,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         subject=None,
         *,
         method=None,
-        is_signed=None,
+        is_magnitude=None,
         verbose=None,
     ):
         assert hasattr(self, "_data_ndim"), self.__class__.__name__
@@ -595,9 +595,9 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         self._update_times()
         self.subject = _check_subject(None, subject, raise_error=False)
         _validate_type(method, (str, None), "method")
-        _validate_type(is_signed, (bool, np.bool_, None), "is_signed")
+        _validate_type(is_magnitude, (bool, np.bool_, None), "is_magnitude")
         self.method = method
-        self.is_signed = None if is_signed is None else bool(is_signed)
+        self.is_magnitude = None if is_magnitude is None else bool(is_magnitude)
 
     def __repr__(self):  # noqa: D105
         s = f"{sum(len(v) for v in self.vertices)} vertices"
@@ -605,8 +605,8 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             s += f", subject : {self.subject}"
         if self.method is not None:
             s += f", method : {self.method}"
-        if self.is_signed is not None:
-            s += ", signed" if self.is_signed else ", unsigned"
+        if self.is_magnitude is not None:
+            s += ", magnitude" if self.is_magnitude else ", signed"
         s += f", tmin : {1e3 * self.tmin} (ms)"
         s += f", tmax : {1e3 * self.times[-1]} (ms)"
         s += f", tstep : {1e3 * self.tstep} (ms)"
@@ -718,8 +718,8 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
                Support for "ignore".
         on_bad_mode : 'raise' | 'warn' | 'ignore'
             What to do if ``mode`` is incompatible with the source estimate's
-            ``is_signed`` attribute (for example, ``mode='mean_flip'`` or
-            ``mode='pca_flip'`` when ``stc.is_signed is False``). Can be ``'raise'``
+            ``is_magnitude`` attribute (for example, ``mode='mean_flip'`` or
+            ``mode='pca_flip'`` when ``stc.is_magnitude is True``). Can be ``'raise'``
             (default) to raise an error, ``'warn'`` to emit a warning, or ``'ignore'``
             to ignore.
 
@@ -774,8 +774,8 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         - ``'auto'`` (default)
             Uses ``'mean_flip'`` when a signed (or unknown) scalar surface or
             subcortical source estimate is applied, and ``'mean'`` when a vector,
-            volume, or unsigned/magnitude (``stc.is_signed is False``) source estimate
-            is supplied.
+            volume, or magnitude (``stc.is_magnitude is True``) source estimate is
+            supplied.
         - ``None``
             No aggregation is performed, and an array of shape ``(n_vertices, n_times)``
             is returned.
@@ -994,7 +994,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
                 subject=self.subject,
                 src_type=self._src_type,
                 method=self.method,
-                is_signed=self.is_signed,
+                is_magnitude=self.is_magnitude,
             ),
             title="mnepython",
             overwrite=True,
@@ -1508,16 +1508,16 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         stc += a
         return stc
 
-    def _merge_provenance(self, other, *, preserve_signed=True):
+    def _merge_provenance(self, other, *, preserve_magnitude=True):
         if self.method != other.method:
             self.method = None
-        if preserve_signed:
-            if self.is_signed != other.is_signed:
-                self.is_signed = None
-        elif self.is_signed is False and other.is_signed is False:
-            self.is_signed = False
+        if preserve_magnitude:
+            if self.is_magnitude != other.is_magnitude:
+                self.is_magnitude = None
+        elif self.is_magnitude is True and other.is_magnitude is True:
+            self.is_magnitude = True
         else:
-            self.is_signed = None
+            self.is_magnitude = None
 
     def __iadd__(self, a):  # noqa: D105
         self._remove_kernel_sens_data_()
@@ -1560,7 +1560,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             tstep=tstep,
             subject=self.subject,
             method=self.method,
-            is_signed=self.is_signed,
+            is_magnitude=self.is_magnitude,
         )
         return sum_stc
 
@@ -1620,7 +1620,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         self._remove_kernel_sens_data_()
         if isinstance(a, _BaseSourceEstimate):
             _verify_source_estimate_compat(self, a)
-            self._merge_provenance(a, preserve_signed=False)
+            self._merge_provenance(a, preserve_magnitude=False)
             self.data /= a.data
         else:
             self.data /= a
@@ -1648,7 +1648,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         self._remove_kernel_sens_data_()
         if isinstance(a, _BaseSourceEstimate):
             _verify_source_estimate_compat(self, a)
-            self._merge_provenance(a, preserve_signed=False)
+            self._merge_provenance(a, preserve_magnitude=False)
             self.data *= a.data
         else:
             self.data *= a
@@ -1662,8 +1662,8 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
     def __ipow__(self, a):  # noqa: D105
         self._remove_kernel_sens_data_()
         self.data **= a
-        if self.is_signed is True and a != 1:
-            self.is_signed = False if a in (2, 0.5) else None
+        if self.is_magnitude is False and a != 1:
+            self.is_magnitude = True if a in (2, 0.5) else None
         return self
 
     def __radd__(self, a):  # noqa: D105
@@ -1709,7 +1709,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             stc._data = abs(stc._data)
         else:
             np.abs(stc._data, out=stc._data)
-        stc.is_signed = False
+        stc.is_magnitude = True
         return stc
 
     def sqrt(self):
@@ -1948,7 +1948,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
                         self.tstep,
                         self.subject,
                         method=self.method,
-                        is_signed=self.is_signed,
+                        is_magnitude=self.is_magnitude,
                     )
                     for a in range(data_t.shape[-1])
                 ]
@@ -2235,7 +2235,7 @@ class _BaseSurfaceSourceEstimate(_BaseSourceEstimate):
             tstep=self.tstep,
             subject=self.subject,
             method=self.method,
-            is_signed=self.is_signed,
+            is_magnitude=self.is_magnitude,
         )
         return label_stc
 
@@ -2455,7 +2455,7 @@ class _BaseSurfaceSourceEstimate(_BaseSourceEstimate):
             self.tstep,
             subject_orig,
             method=self.method,
-            is_signed=self.is_signed,
+            is_magnitude=self.is_magnitude,
         )
 
     @fill_doc_static("get_peak_parameters")
@@ -2525,7 +2525,7 @@ class _BaseSurfaceSourceEstimate(_BaseSourceEstimate):
 
 
 @fill_doc_static(
-    "tmin", "tstep", "subject_optional", "method_stc", "is_signed_stc", "verbose"
+    "tmin", "tstep", "subject_optional", "method_stc", "is_magnitude_stc", "verbose"
 )
 class SourceEstimate(_BaseSurfaceSourceEstimate):
     """Container for surface source estimates.
@@ -2559,9 +2559,9 @@ class SourceEstimate(_BaseSurfaceSourceEstimate):
         (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
 
         .. versionadded:: 1.14
-    is_signed : bool | None
-        Whether the source estimate values are signed (``True``),
-        unsigned/magnitude (``False``), or unknown (``None``).
+    is_magnitude : bool | None
+        Whether the source estimate values are unsigned magnitudes (``True``),
+        signed/directional (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
     verbose : bool | str | int | None
@@ -2587,9 +2587,9 @@ class SourceEstimate(_BaseSurfaceSourceEstimate):
         (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
 
         .. versionadded:: 1.14
-    is_signed : bool | None
-        Whether the source estimate values are signed (``True``),
-        unsigned/magnitude (``False``), or unknown (``None``).
+    is_magnitude : bool | None
+        Whether the source estimate values are unsigned magnitudes (``True``),
+        signed/directional (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
 
@@ -2887,7 +2887,7 @@ class _BaseVectorSourceEstimate(_BaseSourceEstimate):
         subject=None,
         *,
         method=None,
-        is_signed=None,
+        is_magnitude=None,
         verbose=None,
     ):
         assert hasattr(self, "_scalar_class")
@@ -2898,7 +2898,7 @@ class _BaseVectorSourceEstimate(_BaseSourceEstimate):
             tstep,
             subject,
             method=method,
-            is_signed=is_signed,
+            is_magnitude=is_magnitude,
             verbose=verbose,
         )
 
@@ -2918,7 +2918,7 @@ class _BaseVectorSourceEstimate(_BaseSourceEstimate):
             self.tstep,
             self.subject,
             method=self.method,
-            is_signed=False,
+            is_magnitude=True,
         )
 
     def _get_src_normals(self, src, use_cps):
@@ -3013,7 +3013,7 @@ class _BaseVectorSourceEstimate(_BaseSourceEstimate):
             self.tstep,
             self.subject,
             method=self.method,
-            is_signed=True,
+            is_magnitude=False,
         )
         return stc, directions
 
@@ -3765,8 +3765,8 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             .. versionadded:: 0.21.0
         on_bad_mode : 'raise' | 'warn' | 'ignore'
             What to do if ``mode`` is incompatible with the source estimate's
-            ``is_signed`` attribute (for example, ``mode='mean_flip'`` or
-            ``mode='pca_flip'`` when ``stc.is_signed is False``). Can be ``'raise'``
+            ``is_magnitude`` attribute (for example, ``mode='mean_flip'`` or
+            ``mode='pca_flip'`` when ``stc.is_magnitude is True``). Can be ``'raise'``
             (default) to raise an error, ``'warn'`` to emit a warning, or ``'ignore'``
             to ignore.
 
@@ -3821,8 +3821,8 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
         - ``'auto'`` (default)
             Uses ``'mean_flip'`` when a signed (or unknown) scalar surface or
             subcortical source estimate is applied, and ``'mean'`` when a vector,
-            volume, or unsigned/magnitude (``stc.is_signed is False``) source estimate
-            is supplied.
+            volume, or magnitude (``stc.is_magnitude is True``) source estimate is
+            supplied.
         - ``None``
             No aggregation is performed, and an array of shape ``(n_vertices, n_times)``
             is returned.
@@ -3899,7 +3899,7 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             tstep=self.tstep,
             subject=self.subject,
             method=self.method,
-            is_signed=self.is_signed,
+            is_magnitude=self.is_magnitude,
         )
         return label_stc
 
@@ -4014,7 +4014,7 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
     "tstep",
     "subject_optional",
     "method_stc",
-    "is_signed_stc",
+    "is_magnitude_stc",
     "verbose",
 )
 class VolSourceEstimate(_BaseVolSourceEstimate):
@@ -4042,9 +4042,9 @@ class VolSourceEstimate(_BaseVolSourceEstimate):
         (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
 
         .. versionadded:: 1.14
-    is_signed : bool | None
-        Whether the source estimate values are signed (``True``),
-        unsigned/magnitude (``False``), or unknown (``None``).
+    is_magnitude : bool | None
+        Whether the source estimate values are unsigned magnitudes (``True``),
+        signed/directional (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
     verbose : bool | str | int | None
@@ -4071,9 +4071,9 @@ class VolSourceEstimate(_BaseVolSourceEstimate):
         (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
 
         .. versionadded:: 1.14
-    is_signed : bool | None
-        Whether the source estimate values are signed (``True``),
-        unsigned/magnitude (``False``), or unknown (``None``).
+    is_magnitude : bool | None
+        Whether the source estimate values are unsigned magnitudes (``True``),
+        signed/directional (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
 
@@ -4159,7 +4159,7 @@ class VolSourceEstimate(_BaseVolSourceEstimate):
     "tstep",
     "subject_optional",
     "method_stc",
-    "is_signed_stc",
+    "is_magnitude_stc",
     "verbose",
 )
 class VolVectorSourceEstimate(_BaseVolSourceEstimate, _BaseVectorSourceEstimate):
@@ -4185,9 +4185,9 @@ class VolVectorSourceEstimate(_BaseVolSourceEstimate, _BaseVectorSourceEstimate)
         (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
 
         .. versionadded:: 1.14
-    is_signed : bool | None
-        Whether the source estimate values are signed (``True``),
-        unsigned/magnitude (``False``), or unknown (``None``).
+    is_magnitude : bool | None
+        Whether the source estimate values are unsigned magnitudes (``True``),
+        signed/directional (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
     verbose : bool | str | int | None
@@ -4214,9 +4214,9 @@ class VolVectorSourceEstimate(_BaseVolSourceEstimate, _BaseVectorSourceEstimate)
         (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
 
         .. versionadded:: 1.14
-    is_signed : bool | None
-        Whether the source estimate values are signed (``True``),
-        unsigned/magnitude (``False``), or unknown (``None``).
+    is_magnitude : bool | None
+        Whether the source estimate values are unsigned magnitudes (``True``),
+        signed/directional (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
 
@@ -4488,7 +4488,7 @@ class VolVectorSourceEstimate(_BaseVolSourceEstimate, _BaseVectorSourceEstimate)
 
 
 @fill_doc_static(
-    "tmin", "tstep", "subject_optional", "method_stc", "is_signed_stc", "verbose"
+    "tmin", "tstep", "subject_optional", "method_stc", "is_magnitude_stc", "verbose"
 )
 class VectorSourceEstimate(_BaseVectorSourceEstimate, _BaseSurfaceSourceEstimate):
     """Container for vector surface source estimates.
@@ -4517,9 +4517,9 @@ class VectorSourceEstimate(_BaseVectorSourceEstimate, _BaseSurfaceSourceEstimate
         (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
 
         .. versionadded:: 1.14
-    is_signed : bool | None
-        Whether the source estimate values are signed (``True``),
-        unsigned/magnitude (``False``), or unknown (``None``).
+    is_magnitude : bool | None
+        Whether the source estimate values are unsigned magnitudes (``True``),
+        signed/directional (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
     verbose : bool | str | int | None
@@ -4541,9 +4541,9 @@ class VectorSourceEstimate(_BaseVectorSourceEstimate, _BaseSurfaceSourceEstimate
         (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
 
         .. versionadded:: 1.14
-    is_signed : bool | None
-        Whether the source estimate values are signed (``True``),
-        unsigned/magnitude (``False``), or unknown (``None``).
+    is_magnitude : bool | None
+        Whether the source estimate values are unsigned magnitudes (``True``),
+        signed/directional (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
 
@@ -4580,7 +4580,7 @@ class _BaseMixedSourceEstimate(_BaseSourceEstimate):
         subject=None,
         *,
         method=None,
-        is_signed=None,
+        is_magnitude=None,
         verbose=None,
     ):
         if not isinstance(vertices, list) or len(vertices) < 2:
@@ -4595,7 +4595,7 @@ class _BaseMixedSourceEstimate(_BaseSourceEstimate):
             tstep=tstep,
             subject=subject,
             method=method,
-            is_signed=is_signed,
+            is_magnitude=is_magnitude,
             verbose=verbose,
         )
 
@@ -4622,7 +4622,7 @@ class _BaseMixedSourceEstimate(_BaseSourceEstimate):
             self.tstep,
             self.subject,
             method=self.method,
-            is_signed=self.is_signed,
+            is_magnitude=self.is_magnitude,
         )
 
     def volume(self):
@@ -4644,12 +4644,12 @@ class _BaseMixedSourceEstimate(_BaseSourceEstimate):
             self.tstep,
             self.subject,
             method=self.method,
-            is_signed=self.is_signed,
+            is_magnitude=self.is_magnitude,
         )
 
 
 @fill_doc_static(
-    "tmin", "tstep", "subject_optional", "method_stc", "is_signed_stc", "verbose"
+    "tmin", "tstep", "subject_optional", "method_stc", "is_magnitude_stc", "verbose"
 )
 class MixedSourceEstimate(_BaseMixedSourceEstimate):
     """Container for mixed surface and volume source estimates.
@@ -4676,9 +4676,9 @@ class MixedSourceEstimate(_BaseMixedSourceEstimate):
         (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
 
         .. versionadded:: 1.14
-    is_signed : bool | None
-        Whether the source estimate values are signed (``True``),
-        unsigned/magnitude (``False``), or unknown (``None``).
+    is_magnitude : bool | None
+        Whether the source estimate values are unsigned magnitudes (``True``),
+        signed/directional (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
     verbose : bool | str | int | None
@@ -4705,9 +4705,9 @@ class MixedSourceEstimate(_BaseMixedSourceEstimate):
         (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
 
         .. versionadded:: 1.14
-    is_signed : bool | None
-        Whether the source estimate values are signed (``True``),
-        unsigned/magnitude (``False``), or unknown (``None``).
+    is_magnitude : bool | None
+        Whether the source estimate values are unsigned magnitudes (``True``),
+        signed/directional (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
 
@@ -4725,7 +4725,7 @@ class MixedSourceEstimate(_BaseMixedSourceEstimate):
 
 
 @fill_doc_static(
-    "tmin", "tstep", "subject_optional", "method_stc", "is_signed_stc", "verbose"
+    "tmin", "tstep", "subject_optional", "method_stc", "is_magnitude_stc", "verbose"
 )
 class MixedVectorSourceEstimate(_BaseVectorSourceEstimate, _BaseMixedSourceEstimate):
     """Container for volume source estimates.
@@ -4749,9 +4749,9 @@ class MixedVectorSourceEstimate(_BaseVectorSourceEstimate, _BaseMixedSourceEstim
         (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
 
         .. versionadded:: 1.14
-    is_signed : bool | None
-        Whether the source estimate values are signed (``True``),
-        unsigned/magnitude (``False``), or unknown (``None``).
+    is_magnitude : bool | None
+        Whether the source estimate values are unsigned magnitudes (``True``),
+        signed/directional (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
     verbose : bool | str | int | None
@@ -4777,9 +4777,9 @@ class MixedVectorSourceEstimate(_BaseVectorSourceEstimate, _BaseMixedSourceEstim
         (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
 
         .. versionadded:: 1.14
-    is_signed : bool | None
-        Whether the source estimate values are signed (``True``),
-        unsigned/magnitude (``False``), or unknown (``None``).
+    is_magnitude : bool | None
+        Whether the source estimate values are unsigned magnitudes (``True``),
+        signed/directional (``False``), or unknown (``None``).
 
         .. versionadded:: 1.14
 
@@ -5527,14 +5527,14 @@ def _gen_extract_label_time_course(
         if mode == "auto":
             mode = (
                 "mean_flip"
-                if "mean_flip" in allowed_modes and stc.is_signed is not False
+                if "mean_flip" in allowed_modes and stc.is_magnitude is not True
                 else "mean"
             )
-        elif stc.is_signed is False and mode in ("mean_flip", "pca_flip"):
+        elif stc.is_magnitude is True and mode in ("mean_flip", "pca_flip"):
             msg = (
-                f"Cannot use mode={mode!r} with an unsigned/magnitude source "
-                "estimate (stc.is_signed is False); use mode='mean' or "
-                "mode='max', or pass on_bad_mode='warn' or 'ignore' to override"
+                f"Cannot use mode={mode!r} with a magnitude source estimate "
+                "(stc.is_magnitude is True); use mode='mean' or mode='max', "
+                "or pass on_bad_mode='warn' or 'ignore' to override"
             )
             _on_missing(on_bad_mode, msg, name="on_bad_mode")
         if vertno is None:
@@ -5679,8 +5679,8 @@ def extract_label_time_course(
         .. versionadded:: 0.21.0
     on_bad_mode : 'raise' | 'warn' | 'ignore'
         What to do if ``mode`` is incompatible with the source estimate's
-        ``is_signed`` attribute (for example, ``mode='mean_flip'`` or
-        ``mode='pca_flip'`` when ``stc.is_signed is False``). Can be ``'raise'``
+        ``is_magnitude`` attribute (for example, ``mode='mean_flip'`` or
+        ``mode='pca_flip'`` when ``stc.is_magnitude is True``). Can be ``'raise'``
         (default) to raise an error, ``'warn'`` to emit a warning, or ``'ignore'``
         to ignore.
 
@@ -5731,8 +5731,8 @@ def extract_label_time_course(
     - ``'auto'`` (default)
         Uses ``'mean_flip'`` when a signed (or unknown) scalar surface or
         subcortical source estimate is applied, and ``'mean'`` when a vector,
-        volume, or unsigned/magnitude (``stc.is_signed is False``) source estimate
-        is supplied.
+        volume, or magnitude (``stc.is_magnitude is True``) source estimate is
+        supplied.
     - ``None``
         No aggregation is performed, and an array of shape ``(n_vertices, n_times)``
         is returned.

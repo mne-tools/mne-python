@@ -86,7 +86,7 @@ def test_sparse_morph():
     ]
     data = rng.standard_normal((10, 1))
     stc_fs = SourceEstimate(
-        data, vertices_fs, 1, 1, "fsaverage", method="dSPM", is_signed=False
+        data, vertices_fs, 1, 1, "fsaverage", method="dSPM", is_magnitude=True
     )
     spheres_fs = [
         mne.read_surface(subjects_dir / "fsaverage" / "surf" / f"{hemi}.sphere.reg")[0]
@@ -106,7 +106,7 @@ def test_sparse_morph():
     )
     stc_sample = morph_fs_sample.apply(stc_fs)
     assert stc_sample.method == "dSPM"
-    assert stc_sample.is_signed is False
+    assert stc_sample.is_magnitude is True
     offset = 0
     orders = list()
     for v1, s1, v2, s2 in zip(

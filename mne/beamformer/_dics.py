@@ -496,7 +496,7 @@ def _apply_dics(data, filters, info, tmin, tfr=False):
                     source_nn=filters["source_nn"],
                     warn_text=warn_text,
                     method=filters["kind"],
-                    is_signed=not (
+                    is_magnitude=(
                         filters["is_free_ori"] and filters["pick_ori"] != "vector"
                     ),
                 )
@@ -785,7 +785,7 @@ def apply_dics_csd(csd, filters, verbose=None):
             subject=subject,
             warn_text=warn_text,
             method=filters["kind"],
-            is_signed=False,
+            is_magnitude=True,
         ),
         frequencies,
     )

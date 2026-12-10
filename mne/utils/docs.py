@@ -1373,8 +1373,8 @@ Valid values for ``mode`` are:
 - ``'auto'`` (default)
     Uses ``'mean_flip'`` when a signed (or unknown) scalar surface or
     subcortical source estimate is applied, and ``'mean'`` when a vector,
-    volume, or unsigned/magnitude (``stc.is_signed is False``) source estimate
-    is supplied.
+    volume, or magnitude (``stc.is_magnitude is True``) source estimate is
+    supplied.
 - ``None``
     No aggregation is performed, and an array of shape ``(n_vertices, n_times)``
     is returned.
@@ -2402,10 +2402,10 @@ inversion : 'single' | 'matrix'
     Defaults to ``'matrix'``.
 """
 
-docdict["is_signed_stc"] = """
-is_signed : bool | None
-    Whether the source estimate values are signed (``True``),
-    unsigned/magnitude (``False``), or unknown (``None``).
+docdict["is_magnitude_stc"] = """
+is_magnitude : bool | None
+    Whether the source estimate values are unsigned magnitudes (``True``),
+    signed/directional (``False``), or unknown (``None``).
 
     .. versionadded:: 1.14
 """
@@ -3243,8 +3243,8 @@ on_bad_hpi_match : str
 docdict["on_bad_mode_eltc"] = """
 on_bad_mode : 'raise' | 'warn' | 'ignore'
     What to do if ``mode`` is incompatible with the source estimate's
-    ``is_signed`` attribute (for example, ``mode='mean_flip'`` or
-    ``mode='pca_flip'`` when ``stc.is_signed is False``). Can be ``'raise'``
+    ``is_magnitude`` attribute (for example, ``mode='mean_flip'`` or
+    ``mode='pca_flip'`` when ``stc.is_magnitude is True``). Can be ``'raise'``
     (default) to raise an error, ``'warn'`` to emit a warning, or ``'ignore'``
     to ignore.
 

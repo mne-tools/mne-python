@@ -1724,6 +1724,6 @@ def _apply_morph_data(morph, stc_from):
         stc_from.tstep,
         morph.subject_to,
         method=stc_from.method,
-        is_signed=stc_from.is_signed,
+        is_magnitude=stc_from.is_magnitude,
     )
     return stc_to

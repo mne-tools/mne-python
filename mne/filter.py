@@ -3440,7 +3440,7 @@ class FilterMixin:
             and envelope
             and len(picks) == len(self._data)
         ):
-            self.is_signed = False
+            self.is_magnitude = True
         return self
 
 

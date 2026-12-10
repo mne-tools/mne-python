@@ -1185,7 +1185,7 @@ def _apply_inverse(
         source_nn=source_nn,
         src_type=src_type,
         method=method,
-        is_signed=not (is_free_ori and pick_ori != "vector"),
+        is_magnitude=is_free_ori and pick_ori != "vector",
     )
 
     return (stc, residual) if return_residual else stc
@@ -1370,7 +1370,7 @@ def apply_inverse_raw(
         source_nn=source_nn,
         src_type=src_type,
         method=method,
-        is_signed=not (is_free_ori and pick_ori != "vector"),
+        is_magnitude=is_free_ori and pick_ori != "vector",
     )
     logger.info("[done]")
 
@@ -1461,7 +1461,7 @@ def _apply_inverse_epochs_gen(
             source_nn=source_nn,
             src_type=src_type,
             method=method,
-            is_signed=not (is_free_ori and pick_ori != "vector"),
+            is_magnitude=is_free_ori and pick_ori != "vector",
         )
 
         yield stc
@@ -1848,7 +1848,7 @@ def apply_inverse_cov(
         stc.tstep,
         stc.subject,
         method=method,
-        is_signed=False,
+        is_magnitude=True,
     )
     if combine:  # combine the three directions
         logger.info("    Combining the current components...")

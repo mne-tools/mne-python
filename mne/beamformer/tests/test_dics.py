@@ -502,7 +502,7 @@ def test_apply_dics_ori_inv(_load_forward, pick_ori, inversion, idx):
     )
     power, f = apply_dics_csd(csd, filters)
     assert power.method == "DICS"
-    assert power.is_signed is False
+    assert power.is_magnitude is True
     assert f == [10, 20]
     dist = _fwd_dist(power, fwd_surf, vertices, source_ind)
     # This is 0. for unit-noise-gain-invariant:
@@ -532,7 +532,7 @@ def test_apply_dics_ori_inv(_load_forward, pick_ori, inversion, idx):
     )
     power, f = apply_dics_csd(csd, filters)
     assert power.method == "DICS"
-    assert power.is_signed is False
+    assert power.is_magnitude is True
     assert f == [10, 20]
     dist = _fwd_dist(power, fwd_surf, vertices, source_ind)
     mat_tol = {0: 0.055, 100: 0.20, 200: 0.015, 233: 0.035}[idx]
