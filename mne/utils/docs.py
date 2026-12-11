@@ -4145,6 +4145,15 @@ res : int
     The resolution of the topomap image (number of pixels along each side).
 """
 
+docdict["return_generator_psd"] = """
+return_generator : bool
+    If ``True``, return the spectra as a generator over the first dimension of
+    ``x``. This avoids holding the spectra of all items in memory at once. Has no
+    effect if ``x`` is 1-D array of shape ``(times, )``.
+
+    .. versionadded:: 1.14
+"""
+
 docdict["return_pca_vars_pctf"] = """
 return_pca_vars : bool
     Whether or not to return the explained variances across the specified

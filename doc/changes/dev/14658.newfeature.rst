@@ -1,0 +1,1 @@
+Add ``return_generator`` parameter to :func:`mne.time_frequency.psd_array_welch` and :func:`mne.time_frequency.psd_array_multitaper` to return spectra as a generator over the first dimension of the input data, by `Thomas Binns`_.
