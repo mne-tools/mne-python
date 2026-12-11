@@ -20,7 +20,7 @@ from mne import (
 )
 from mne.channels import equalize_channels
 from mne.io import RawArray
-from mne.time_frequency import read_spectrum
+from mne.time_frequency import psd_array_welch, read_spectrum
 from mne.time_frequency.multitaper import _psd_from_mt
 from mne.time_frequency.spectrum import (
     EpochsSpectrumArray,
@@ -315,6 +315,23 @@ def test_spectrum_reject_by_annot(raw):
     assert spect_no_annot == spect_benign_annot
     assert spect_no_annot == spect_ignored_annot
     assert spect_no_annot != spect_reject_annot
+
+    # Incomplete windows at the ends of each span cannot cross the annotation.
+    sfreq = 128
+    data = np.random.default_rng(0).standard_normal((2, 129))
+    raw = RawArray(data, create_info(2, sfreq, "eeg"))
+    raw.set_annotations(Annotations(48 / sfreq, 1 / sfreq, "bad_test"))
+    kw = dict(n_fft=32, average=None)
+    spectrum = raw.compute_psd(**kw)
+    first, freqs = psd_array_welch(data[:, :48], sfreq, **kw)
+    second, _ = psd_array_welch(data[:, 49:], sfreq, **kw)
+    assert_array_equal(spectrum.freqs, freqs)
+    assert_allclose(
+        spectrum.get_data(),
+        np.concatenate((first, second), axis=-1),
+        rtol=1e-15,
+        atol=0,
+    )
 
 
 def test_spectrum_bads_exclude(raw):

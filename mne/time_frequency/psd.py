@@ -280,13 +280,7 @@ def psd_array_welch(
         good_mask = ~nan_mask_full
         t_onsets, t_offsets = _mask_to_onsets_offsets(good_mask[0])
         x_splits = [x[..., t_ons:t_off] for t_ons, t_off in zip(t_onsets, t_offsets)]
-        # Weights reflect the number of samples used from each span (trailing
-        # samples that do not fill a whole window are discarded).
-        step = n_per_seg - n_overlap
         span_lengths = [span.shape[-1] for span in x_splits]
-        weights = [
-            w if w < n_per_seg else w - ((w - n_overlap) % step) for w in span_lengths
-        ]
         # A span shorter than n_per_seg is analyzed with a window shrunk to its
         # length and n_overlap clamped below it (SciPy shrinks nperseg but not
         # noverlap, then raises; gh-13039). n_fft is unchanged, and SciPy zero-pads
@@ -310,7 +304,17 @@ def psd_array_welch(
             partial(_func, nperseg=min(w, n_per_seg), noverlap=min(n_overlap, w - 1))
             for w in span_lengths
         ]
-        agg_func = partial(np.average, weights=weights)
+        if average is None:
+            agg_func = partial(np.concatenate, axis=-1)
+        else:
+            # Weights reflect the number of samples used from each span (trailing
+            # samples that do not fill a whole window are discarded).
+            step = n_per_seg - n_overlap
+            weights = [
+                w if w < n_per_seg else w - ((w - n_overlap) % step)
+                for w in span_lengths
+            ]
+            agg_func = partial(np.average, weights=weights, axis=0)
         if n_jobs > 1:
             logger.info(
                 f"Data split into {len(x_splits)} (probably unequal) chunks due to "
@@ -325,13 +329,13 @@ def psd_array_welch(
                 "per-channel contamination."
             )
         x_splits = [arr for arr in np.array_split(x, n_jobs) if arr.size != 0]
-        agg_func = np.concatenate
+        agg_func = partial(np.concatenate, axis=0)
         funcs = [_func] * len(x_splits)
     f_spect = parallel(
         my_spect_func(d, func=fn, freq_sl=freq_sl, average=average, output=output)
         for d, fn in zip(x_splits, funcs)
     )
-    psds = agg_func(f_spect, axis=0)
+    psds = agg_func(f_spect)
     shape = dshape + (len(freqs),)
     if average is None:
         shape = shape + (-1,)

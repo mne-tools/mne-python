@@ -40,24 +40,29 @@ def test_psd_nan():
     assert "hamming window" in log
 
 
-def test_bad_annot_handling():
+@pytest.mark.parametrize(
+    "average, output", [("mean", "power"), (None, "power"), (None, "complex")]
+)
+@pytest.mark.parametrize("n_first", (1, 2))
+def test_bad_annot_handling(average, output, n_first):
     """Make sure results equivalent with/without Annotations."""
     n_per_seg = 256
     n_chan = 3
-    n_times = 5 * n_per_seg
+    n_times = 4 * n_per_seg
     x = np.random.default_rng(seed=42).standard_normal(size=(n_chan, n_times))
-    want = psd_array_welch(x, sfreq=100)
-    # now simulate an annotation that breaks up the array into unequal spans. Using
-    # `n_per_seg` as the cut point is unrealistic/idealized, but it allows us to test
-    # whether we get results ~identical to `want` (which we should in this edge case)
-    x2 = np.concatenate(
-        (x[..., :n_per_seg], np.full((n_chan, 1), np.nan), x[..., n_per_seg:]), axis=-1
-    )
-    got = psd_array_welch(x2, sfreq=100)
-    # freqs should be identical
-    np.testing.assert_array_equal(got[1], want[1])
-    # powers should be very very close
-    np.testing.assert_allclose(got[0], want[0], rtol=1e-15, atol=0)
+    first, second = np.split(x, [n_first * n_per_seg], axis=-1)
+    x_annot = np.concatenate((first, np.full((n_chan, 1), np.nan), second), axis=-1)
+    kwargs = dict(sfreq=100, average=average, output=output)
+    got, freqs = psd_array_welch(x_annot, **kwargs)
+    if average is None:
+        first_psd, want_freqs = psd_array_welch(first, **kwargs)
+        second_psd, _ = psd_array_welch(second, **kwargs)
+        want = np.concatenate((first_psd, second_psd), axis=-1)
+    else:
+        # The gap falls between windows, so it does not affect the mean PSD.
+        want, want_freqs = psd_array_welch(x, **kwargs)
+    assert_array_equal(freqs, want_freqs)
+    assert_allclose(got, want, rtol=1e-15, atol=0)
 
 
 def test_psd_welch_short_spans():
