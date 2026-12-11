@@ -93,6 +93,7 @@ def plot_raw(
     splash=True,
     verbose=None,
     figure_class=None,
+    overlay=None,
 ):
     """Plot raw data.
 
@@ -344,6 +345,15 @@ def plot_raw(
         used to pass a subclass in order to customize the plot. This parameter
         requires cooperation from the backend, and is currently only supported by
         the ``matplotlib`` backend.
+    overlay : instance of Raw | None
+        Another :class:`~mne.io.Raw` instance representing an equivalent
+        recording span (matching number of time points, sampling frequency,
+        ``first_samp``, channels, and channel types) whose traces will be
+        superimposed on top of ``raw``. Useful for comparing processed vs.
+        unprocessed data on identical scales. Currently only supported by the
+        ``matplotlib`` backend. Default is ``None``.
+
+        .. versionadded:: 1.14
 
     Returns
     -------
@@ -413,6 +423,7 @@ def plot_raw(
     if scalings["whitened"] == "auto":
         scalings["whitened"] = 1.0
     _validate_type(raw, BaseRaw, "raw", "Raw")
+    overlay_ch_order = _validate_overlay(raw, overlay)
     decim, picks_data = _handle_decim(info, decim, lowpass)
     noise_cov = _check_cov(noise_cov, info)
     units = _handle_default("units", None)
@@ -572,11 +583,48 @@ def plot_raw(
         overview_mode=overview_mode,
         splash=splash,
         figure_class=figure_class,
+        overlay=overlay,
+        overlay_ch_order=overlay_ch_order,
     )
 
     fig = _get_browser(show=show, block=block, **params)
 
     return fig
+
+
+def _validate_overlay(raw, overlay):
+    """Validate an overlay Raw instance and return any channel index map."""
+    from ..io import BaseRaw
+
+    if overlay is None:
+        return None
+    _validate_type(overlay, BaseRaw, "overlay", "Raw")
+    if overlay.n_times != raw.n_times:
+        raise ValueError(
+            f"overlay must have the same number of time points as raw "
+            f"({raw.n_times}), got {overlay.n_times}"
+        )
+    if not np.isclose(overlay.info["sfreq"], raw.info["sfreq"]):
+        raise ValueError(
+            f"overlay must have the same sampling frequency as raw "
+            f"({raw.info['sfreq']}), got {overlay.info['sfreq']}"
+        )
+    if overlay.first_samp != raw.first_samp:
+        raise ValueError(
+            f"overlay must have the same first_samp as raw "
+            f"({raw.first_samp}), got {overlay.first_samp}"
+        )
+    if overlay.ch_names == raw.ch_names:
+        overlay_ch_order = None
+        overlay_types = overlay.get_channel_types()
+    elif sorted(overlay.ch_names) == sorted(raw.ch_names):
+        overlay_ch_order = np.array([overlay.ch_names.index(ch) for ch in raw.ch_names])
+        overlay_types = overlay.get_channel_types(picks=overlay_ch_order)
+    else:
+        raise ValueError("overlay must contain the exact same channels as raw")
+    if overlay_types != raw.get_channel_types():
+        raise ValueError("overlay channel types must match raw channel types")
+    return overlay_ch_order
 
 
 @legacy(alt="Raw.compute_psd().plot()")

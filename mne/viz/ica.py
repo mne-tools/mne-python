@@ -13,9 +13,11 @@ from .._fiff.pick import _picks_to_idx, pick_types
 from .._fiff.proj import _has_eeg_average_ref_proj
 from ..defaults import DEFAULTS, _handle_default
 from ..utils import (
+    _check_option,
     _validate_type,
     fill_doc_static,
     verbose_static,
+    warn,
 )
 from .epochs import plot_epochs_image
 from .evoked import _plot_lines
@@ -1145,6 +1147,7 @@ def plot_ica_overlay(
     n_pca_components=None,
     *,
     on_baseline="warn",
+    mode=None,
     verbose=None,
 ):
     """Overlay of raw and cleaned signals given the unmixing matrix.
@@ -1202,6 +1205,15 @@ def plot_ica_overlay(
         after applying ICA.
 
         .. versionadded:: 1.2
+    mode : str | None
+        Plotting mode when ``inst`` is a :class:`~mne.io.Raw` instance. Can be
+        ``'static'`` (the legacy multi-panel figure) or ``'browser'`` (the
+        interactive :meth:`raw.plot(overlay=...)<mne.io.Raw.plot>` browser).
+        ``None`` (default) currently falls back to ``'static'`` with a
+        ``FutureWarning``; the default will change to ``'browser'`` in 1.16.
+        Ignored when ``inst`` is an :class:`~mne.Evoked` instance.
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -1222,6 +1234,7 @@ def plot_ica_overlay(
         raise RuntimeError("You need to fit the ICA first")
 
     _validate_type(inst, (BaseRaw, Evoked), "inst", "Raw or Evoked")
+    _check_option("mode", mode, (None, "static", "browser"))
     if title is None:
         title = "Signals before (red) and after (black) cleaning"
     picks = ica.ch_names if picks is None else picks
@@ -1231,6 +1244,34 @@ def plot_ica_overlay(
     if not isinstance(exclude, np.ndarray | list):
         raise TypeError(f"exclude must be of type list. Got {type(exclude)}")
     if isinstance(inst, BaseRaw):
+        if mode is None:
+            warn(
+                "The default static Raw plot in plot_ica_overlay is deprecated "
+                "and will change to the interactive raw.plot(overlay=...) "
+                "browser in 1.16. Pass mode='browser' to use the interactive "
+                "browser now, or mode='static' to suppress this warning.",
+                FutureWarning,
+            )
+            mode = "static"
+        if mode == "browser":
+            start_sec = 0.0 if start is None else float(start)
+            duration = 10.0 if stop is None else max(float(stop) - start_sec, 0.0)
+            raw_cln = ica.apply(
+                inst.copy().load_data(),
+                exclude=exclude,
+                start=start,
+                stop=stop,
+                n_pca_components=n_pca_components,
+            )
+            return inst.plot(
+                overlay=raw_cln,
+                picks=picks,
+                start=start_sec,
+                duration=duration,
+                color="r",
+                title=title,
+                show=show,
+            )
         start = 0.0 if start is None else start
         stop = 3.0 if stop is None else stop
         start, stop = _check_start_stop(inst, start, stop)

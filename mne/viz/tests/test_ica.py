@@ -568,7 +568,20 @@ def test_plot_ica_overlay():
     ica.plot_overlay(eog_epochs.average(), n_pca_components=2)
     pytest.raises(TypeError, ica.plot_overlay, raw[:2, :3][0])
     pytest.raises(TypeError, ica.plot_overlay, raw, exclude=2)
-    ica.plot_overlay(raw)
+    pytest.raises(ValueError, ica.plot_overlay, raw, mode="bad")
+    with pytest.warns(FutureWarning, match="mode='browser'"):
+        ica.plot_overlay(raw)
+    ica.plot_overlay(raw, mode="static")
+
+    # Interactive browser overlay (matplotlib backend), including un-preloaded Raw
+    from mne.viz import use_browser_backend
+
+    raw_unloaded = _get_raw(preload=False)
+    with use_browser_backend("matplotlib"):
+        fig = ica.plot_overlay(raw_unloaded, mode="browser", show=False)
+        assert fig.mne.overlay is not None
+        assert len(fig.mne.overlay_traces) == len(fig.mne.picks)
+        plt.close(fig)
 
     # smoke test for CTF
     raw = read_raw_fif(raw_ctf_fname)

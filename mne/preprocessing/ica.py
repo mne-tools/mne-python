@@ -2387,6 +2387,7 @@ class ICA(ContainsMixin):
         stop=None,
         *,
         on_baseline="warn",
+        mode=None,
         verbose=None,
     ):
         """Remove selected components from the signal.
@@ -2430,6 +2431,15 @@ class ICA(ContainsMixin):
             after applying ICA.
 
             .. versionadded:: 1.2
+        mode : str | None
+            Plotting mode when ``inst`` is a :class:`~mne.io.Raw` instance. Can be
+            ``'static'`` (the legacy multi-panel figure) or ``'browser'`` (the
+            interactive :meth:`raw.plot(overlay=...)<mne.io.Raw.plot>` browser).
+            ``None`` (default) currently falls back to ``'static'`` with a
+            ``FutureWarning``; the default will change to ``'browser'`` in 1.16.
+            Ignored when ``inst`` is an :class:`~mne.Evoked` instance.
+
+            .. versionadded:: 1.14
         verbose : bool | str | int | None
             Control verbosity of the logging output. If ``None``, use the default
             verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -3374,6 +3384,7 @@ class ICA(ContainsMixin):
         n_pca_components=None,
         *,
         on_baseline="warn",
+        mode=None,
         verbose=None,
     ):
         """Overlay of raw and cleaned signals given the unmixing matrix.
@@ -3429,6 +3440,15 @@ class ICA(ContainsMixin):
             after applying ICA.
 
             .. versionadded:: 1.2
+        mode : str | None
+            Plotting mode when ``inst`` is a :class:`~mne.io.Raw` instance. Can be
+            ``'static'`` (the legacy multi-panel figure) or ``'browser'`` (the
+            interactive :meth:`raw.plot(overlay=...)<mne.io.Raw.plot>` browser).
+            ``None`` (default) currently falls back to ``'static'`` with a
+            ``FutureWarning``; the default will change to ``'browser'`` in 1.16.
+            Ignored when ``inst`` is an :class:`~mne.Evoked` instance.
+
+            .. versionadded:: 1.14
         verbose : bool | str | int | None
             Control verbosity of the logging output. If ``None``, use the default
             verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -3455,6 +3475,7 @@ class ICA(ContainsMixin):
             show=show,
             n_pca_components=n_pca_components,
             on_baseline=on_baseline,
+            mode=mode,
             verbose=verbose,
         )
 
