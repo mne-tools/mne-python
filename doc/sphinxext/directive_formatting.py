@@ -4,62 +4,16 @@
 
 import re
 
+from docutils.parsers.rst import directives
+from docutils.parsers.rst.languages import en
 from mne_doc_utils import sphinx_logger
 
-# Recognised Sphinx directives (current as of v9.1.0)
-DIRECTIVE_NAMES = [
-    # Table of contents
-    "toctree",
-    # Admonitions, messages, warnings
-    "attention",
-    "caution",
-    "danger",
-    "error",
-    "hint",
-    "important",
-    "note",
-    "tip",
-    "warning",
-    "admonition",
-    "seealso",
-    # Changes between versions
-    "version-added",
-    "versionadded",
-    "versionchanged",
-    "version-changed",
-    "version-deprecated",
-    "deprecated",
-    "version-removed",
-    "versionremoved",
-    # Presentational
-    "rubric",
-    "centered",
-    "hlist",
-    # Code examples
-    "highlight",
-    "code-block",
-    "sourcecode",
-    "code",
-    "literalinclude",
-    # Glossary
-    "glossary",
-    # Meta-information
-    "sectionauthor",
-    "codeauthor",
-    # Index-generating markup
-    "index",
-    # Including content
-    "only",
-    # Tables
-    "tabularcolumns",
-    # Math
-    "math",
-    # Grammar production
-    "productionlist",
-]
+# Recognised directive names, filled once all extensions are loaded
+DIRECTIVE_NAMES = set()
 
 
 def setup(app):
+    app.connect("builder-inited", _collect_directive_names)
     app.connect("source-read", check_directive_formatting)
     app.connect("autodoc-process-docstring", check_directive_formatting)
     return {"parallel_read_safe": True, "parallel_write_safe": True}
@@ -68,6 +22,20 @@ def setup(app):
 def setup_module():
     # HACK: Stop nosetests running setup() above
     pass
+
+
+def _collect_directive_names(app):
+    """Collect the names of all directives known to docutils and Sphinx."""
+    # docutils built-ins (loaded lazily), their aliases (e.g., code-block), and those
+    # added by Sphinx and extensions via app.add_directive()
+    DIRECTIVE_NAMES.update(directives._directive_registry)
+    DIRECTIVE_NAMES.update(en.directives)
+    DIRECTIVE_NAMES.update(directives._directives)
+    # Domain directives are resolved by Sphinx at parse time, and can be used without
+    # a domain prefix for the std and primary domains
+    for domain in app.env.domains.values():
+        if domain.name in ("std", app.config.primary_domain):
+            DIRECTIVE_NAMES.update(domain.directives)
 
 
 def check_directive_formatting(*args):
