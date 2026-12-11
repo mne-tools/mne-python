@@ -75,6 +75,7 @@ from .utils import (
 )
 
 name = "matplotlib"
+_SUPPORTS_OVERLAY = True
 BACKEND = get_backend()
 
 # CONSTANTS (inches)
@@ -421,6 +422,8 @@ class MNESelectionFigure(MNEFigure):
 class MNEBrowseFigure(BrowserBase, MNEFigure):
     """Interactive figure with scrollbars, for data browsing."""
 
+    _has_overlay = True
+
     def __init__(self, inst, figsize, ica=None, xlabel="Time (s)", **kwargs):
         from matplotlib.colors import to_rgba_array
         from matplotlib.patches import Rectangle
@@ -633,6 +636,7 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
         self.mne.traces = ax_main.plot(
             np.full((1, self.mne.n_channels), np.nan), **self.mne.trace_kwargs
         )
+        self.mne.overlay_legend = None
         self.mne.zero_line_kwargs = dict(
             color=self.mne.fgcolor,
             alpha=0.5,
@@ -899,12 +903,21 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
             # click in main axes
             if event.inaxes == ax_main and not annotating:
                 if self.mne.instance_type == "epochs" or not butterfly:
-                    for line in self.mne.traces + self.mne.epoch_traces:
+                    for line in (
+                        self.mne.traces
+                        + self.mne.overlay_traces
+                        + self.mne.epoch_traces
+                    ):
                         if line.contains(event)[0]:
                             if self.mne.instance_type == "epochs":
                                 self._toggle_bad_epoch(event)
                             else:
-                                idx = self.mne.traces.index(line)
+                                traces = (
+                                    self.mne.traces
+                                    if line in self.mne.traces
+                                    else self.mne.overlay_traces
+                                )
+                                idx = traces.index(line)
                                 self._toggle_bad_channel(idx)
                             return
                 self._show_vline(event.xdata)  # butterfly / not on data trace
@@ -2208,19 +2221,13 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
             decim_value: self.mne.times[::decim_value] + self.mne.first_time
             for decim_value in set(decim)
         }
-        # add more traces if needed
+        # add/remove traces if needed
         n_picks = len(picks)
-        if n_picks > len(self.mne.traces):
-            n_new_chs = n_picks - len(self.mne.traces)
-            new_traces = self.mne.ax_main.plot(
-                np.full((1, n_new_chs), np.nan), **self.mne.trace_kwargs
-            )
-            self.mne.traces.extend(new_traces)
-        # remove extra traces if needed
-        extra_traces = self.mne.traces[n_picks:]
-        for trace in extra_traces:
-            trace.remove()
-        self.mne.traces = self.mne.traces[:n_picks]
+        self.mne.traces = self._sync_trace_list(self.mne.traces, n_picks)
+        has_overlay = self.mne.overlay_data is not None
+        self.mne.overlay_traces = self._sync_trace_list(
+            self.mne.overlay_traces, n_picks if has_overlay else 0
+        )
 
         # add/remove zero lines if needed
         if self.mne.zero_line_visible:
@@ -2284,22 +2291,22 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
                 true_zero = this_offset + zero_line_offset
                 self.mne.zero_lines[ii].set_ydata((true_zero, true_zero))
             this_times = decim_times[decim[ii]]
-            this_data = this_offset - self.mne.data[ii] * self.mne.scale_factor
-            this_data = this_data[..., :: decim[ii]]
+            this_data = self._prep_trace_ydata(
+                self.mne.data[ii], this_offset, decim[ii]
+            )
             # clip
-            if self.mne.clipping == "clamp":
-                this_data = np.clip(this_data, -0.5, 0.5)
-            elif self.mne.clipping is not None:
+            clip_rect = None
+            if self.mne.clipping not in (None, "clamp"):
                 clip = self.mne.clipping * (0.2 if self.mne.butterfly else 1)
                 bottom = max(this_offset - clip, ylim[1])
                 height = min(2 * clip, ylim[0] - bottom)
-                rect = Rectangle(
+                clip_rect = Rectangle(
                     xy=np.array([time_range[0], bottom]),
                     width=time_range[1] - time_range[0],
                     height=height,
                     transform=self.mne.ax_main.transData,
                 )
-                line.set_clip_path(rect)
+                line.set_clip_path(clip_rect)
             # prep z order
             is_bad_ch = this_name in self.mne.info["bads"]
             this_z = self.mne.zorder["bads" if is_bad_ch else "data"]
@@ -2339,6 +2346,22 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
                 line.set_ydata(this_data)
                 line.set_color(ch_colors[ii])
                 line.set_zorder(this_z)
+                if has_overlay:
+                    ov_line = self.mne.overlay_traces[ii]
+                    line.set_linestyle("-")
+                    ov_line.set_linestyle("--")
+                    if clip_rect is not None:
+                        ov_line.set_clip_path(clip_rect)
+                    ov_data = self._prep_trace_ydata(
+                        self.mne.overlay_data[ii], this_offset, decim[ii]
+                    )
+                    ov_color = self._get_overlay_color(ch_colors[ii], is_bad_ch)
+                    ov_line.set_xdata(this_times)
+                    ov_line.set_ydata(ov_data)
+                    ov_line.set_color(ov_color)
+                    ov_line.set_zorder(this_z + 0.1)
+        if has_overlay and self.mne.overlay_legend is None and n_picks > 0:
+            self._init_overlay_legend()
         # update xlim
         self.mne.ax_main.set_xlim(*time_range)
         # draw scalebars maybe
@@ -2347,6 +2370,59 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
         # redraw event lines
         if self.mne.event_times is not None:
             self._draw_event_lines()
+
+    def _sync_trace_list(self, traces, n_picks):
+        """Grow or shrink a list of ax_main trace lines to match n_picks."""
+        if n_picks > len(traces):
+            new_traces = self.mne.ax_main.plot(
+                np.full((1, n_picks - len(traces)), np.nan), **self.mne.trace_kwargs
+            )
+            traces.extend(new_traces)
+        for trace in traces[n_picks:]:
+            trace.remove()
+        return traces[:n_picks]
+
+    def _prep_trace_ydata(self, raw_block, offset, decim):
+        """Scale, decimate, and clamp one trace row for plotting."""
+        scaled = -raw_block * self.mne.scale_factor
+        scaled = scaled[..., ::decim]
+        if self.mne.clipping == "clamp":
+            clip = 0.2 if self.mne.butterfly else 0.5
+            scaled = np.clip(scaled, -clip, clip)
+        return offset + scaled
+
+    def _get_overlay_color(self, primary_color, is_bad=False):
+        """Return a contrasting trace color for the overlaid Raw trace."""
+        from matplotlib.colors import to_rgba
+
+        if is_bad:
+            return self.mne.ch_color_bad
+        rgba = to_rgba(primary_color)[:3]
+        if np.allclose(rgba, (0.839, 0.153, 0.157), atol=0.35) or np.allclose(
+            rgba, (1.0, 0.0, 0.0), atol=0.35
+        ):
+            return self.mne.fgcolor
+        return "#d62728"
+
+    def _init_overlay_legend(self):
+        """Create a compact legend on ax_main distinguishing raw vs overlay."""
+        from matplotlib.lines import Line2D
+
+        handles = [
+            Line2D([], [], color=self.mne.fgcolor, ls="-", lw=1.0, label="Raw"),
+            Line2D([], [], color=self.mne.fgcolor, ls="--", lw=1.0, label="Overlay"),
+        ]
+        self.mne.overlay_legend = self.mne.ax_main.legend(
+            handles=handles,
+            loc="upper right",
+            fontsize=8,
+            frameon=True,
+            facecolor=self.mne.bgcolor,
+            edgecolor=self.mne.fgcolor,
+            labelcolor=self.mne.fgcolor,
+            framealpha=0.85,
+        )
+        self.mne.overlay_legend.set_zorder(self.mne.zorder["ann_text"])
 
     def _redraw(self, update_data=True, annotations=False, *, skip_hscroll=False):
         """Redraw (convenience method for frequently grouped actions)."""

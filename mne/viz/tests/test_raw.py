@@ -1578,3 +1578,174 @@ def test_raw_plot_theme_auto(mpl_backend, monkeypatch):
     fig = raw.plot(theme="auto")
     assert mcolors.to_hex(fig.mne.bgcolor) == mcolors.to_hex("w")
     plt.close("all")
+
+
+def test_plot_raw_overlay(raw, browser_backend):
+    """Test plotting an overlaid Raw instance."""
+    raw = raw.copy().crop(0, 6).load_data()
+    with raw.info._unlock():
+        raw.info["lowpass"] = 10.0
+
+    # Validation checks
+    with pytest.raises(TypeError, match="overlay must be an instance of Raw"):
+        raw.plot(overlay="invalid")
+    with pytest.raises(ValueError, match="same number of time points"):
+        raw.plot(overlay=raw.copy().crop(0, 3))
+    raw_sfreq = raw.copy()
+    with raw_sfreq.info._unlock():
+        raw_sfreq.info["sfreq"] += 1.0
+    with pytest.raises(ValueError, match="same sampling frequency"):
+        raw.plot(overlay=raw_sfreq)
+    raw_fs = RawArray(raw.get_data(), raw.info, first_samp=raw.first_samp + 10)
+    with pytest.raises(ValueError, match="same first_samp"):
+        raw.plot(overlay=raw_fs)
+    raw_ch = raw.copy().pick(raw.ch_names[:-1])
+    with pytest.raises(ValueError, match="exact same channels"):
+        raw.plot(overlay=raw_ch)
+    raw_type = raw.copy()
+    raw_type.set_channel_types({raw_type.ch_names[0]: "misc"}, verbose="error")
+    with pytest.raises(ValueError, match="channel types must match"):
+        raw.plot(overlay=raw_type)
+
+    overlay = raw.copy()
+    # Add localized artifact to ch 1 (grad) and differing DC to ch 3 (grad)
+    raw._data[1, 100:200] += 5e-11
+    raw._data[3] += 2e-11
+    overlay._data[3] += 6e-11
+
+    from mne.viz._mpl_figure import MNEBrowseFigure
+
+    class _NoOverlayBrowseFigure(MNEBrowseFigure):
+        _has_overlay = False
+
+    with pytest.raises(NotImplementedError, match="only supported"):
+        raw.plot(overlay=overlay, figure_class=_NoOverlayBrowseFigure)
+
+    if browser_backend.name != "matplotlib":
+        with pytest.raises(NotImplementedError, match="only supported"):
+            raw.plot(overlay=overlay)
+        return
+
+    # Un-overlaid plot stays unchanged (order=[1, 3, 4] -> grad channels)
+    order = [1, 3, 4]
+    fig_base = raw.plot(n_channels=3, duration=3.0, order=order, show_zero_line=True)
+    assert fig_base.mne.overlay_traces == []
+    assert fig_base.mne.overlay_legend is None
+    base_zero_offset = fig_base.mne.zero_line_offset.copy()
+
+    # Overlaid plot
+    fig = raw.plot(
+        overlay=overlay,
+        n_channels=3,
+        duration=3.0,
+        order=order,
+        show_zero_line=True,
+    )
+    assert len(fig.axes) == 5
+    assert len(fig.mne.traces) == 3
+    assert len(fig.mne.overlay_traces) == 3
+    assert fig.mne.overlay_legend is not None
+    raw_key, overlay_key = fig.mne.overlay_legend.get_lines()
+    assert raw_key.get_linestyle() != overlay_key.get_linestyle()
+    assert all(t.get_linestyle() == raw_key.get_linestyle() for t in fig.mne.traces)
+    assert all(
+        t.get_linestyle() == overlay_key.get_linestyle() for t in fig.mne.overlay_traces
+    )
+    # Overlay must not overwrite primary zero_line_offset
+    assert_allclose(fig.mne.zero_line_offset, base_zero_offset)
+    # Channel 2 (row 1) is identical in both -> traces line up identically
+    assert_allclose(
+        fig.mne.overlay_traces[1].get_ydata(), fig.mne.traces[1].get_ydata()
+    )
+    # Channel 1 (row 0) differs -> traces are distinct
+    assert not np.allclose(
+        fig.mne.overlay_traces[0].get_ydata(), fig.mne.traces[0].get_ydata()
+    )
+
+    # Interactive redraws keep overlay_traces in sync (scale, DC, butterfly, scroll)
+    y_before = fig.mne.overlay_traces[0].get_ydata().copy()
+    fig._fake_keypress("+")
+    assert not np.allclose(fig.mne.overlay_traces[0].get_ydata(), y_before)
+    fig._fake_keypress("d")
+    assert fig.mne.remove_dc is False
+    # Differing DC offsets become visible when remove_dc=False
+    assert not np.allclose(
+        fig.mne.overlay_traces[1].get_ydata(), fig.mne.traces[1].get_ydata()
+    )
+    fig._fake_keypress("d")
+    fig._fake_keypress("b")
+    assert fig.mne.butterfly is True
+    assert len(fig.mne.overlay_traces) == len(fig.mne.picks)
+    fig._fake_keypress("b")
+    fig._fake_click((0.5, 0.5), ax=fig.mne.ax_hscroll)
+    assert fig.mne.overlay_traces[0].get_xdata()[0] >= 0
+
+    # Clicking on an overlay trace marks that channel bad only on primary raw
+    assert overlay.info["bads"] == []
+    ch_bad = fig._get_ticklabels("y")[0]
+    ox = fig.mne.overlay_traces[0].get_xdata()[5]
+    oy = fig.mne.overlay_traces[0].get_ydata()[5]
+    fig._fake_click((ox, oy), xform="data")
+    assert ch_bad in fig.mne.info["bads"]
+    fig._close_event()
+    assert ch_bad in raw.info["bads"]
+    assert overlay.info["bads"] == []
+
+    # Reordered overlay channels map to matching primary channels
+    reordered = overlay.copy().reorder_channels(overlay.ch_names[::-1])
+    fig_reord = raw.plot(overlay=reordered, n_channels=3, duration=3.0, order=order)
+    assert_allclose(
+        fig_reord.mne.overlay_traces[1].get_ydata(), fig_reord.mne.traces[1].get_ydata()
+    )
+    assert not np.allclose(
+        fig_reord.mne.overlay_traces[0].get_ydata(), fig_reord.mne.traces[0].get_ydata()
+    )
+
+    # Bad channel overlay keeps ch_color_bad; good channel contrasts red ("r")
+    import matplotlib.colors as mcolors
+
+    fig_red = raw.plot(
+        overlay=overlay, color="r", n_channels=3, duration=3.0, order=order
+    )
+    assert mcolors.to_hex(fig_red.mne.overlay_traces[0].get_color()) == mcolors.to_hex(
+        fig_red.mne.ch_color_bad
+    )
+    assert mcolors.to_hex(fig_red.mne.overlay_traces[1].get_color()) == mcolors.to_hex(
+        fig_red.mne.fgcolor
+    )
+
+    # Strict sfreq matching rejects small drift (e.g., 100.0 vs 100.0009 Hz)
+    info_100 = create_info(3, 100.0, "eeg")
+    raw_100 = RawArray(np.zeros((3, 300)), info_100, verbose="error")
+    info_drift = create_info(3, 100.0009, "eeg")
+    raw_drift = RawArray(np.zeros((3, 300)), info_drift, verbose="error")
+    with pytest.raises(ValueError, match="same sampling frequency"):
+        raw_100.plot(overlay=raw_drift)
+
+    # decim="auto" must respect overlay's higher bandwidth (no aliasing)
+    sfreq_hf = 300.0
+    t_hf = np.arange(int(2 * sfreq_hf)) / sfreq_hf
+    sig_95 = 20e-6 * np.sin(2 * np.pi * 95.0 * t_hf)
+    info_hf = create_info(["EEG 001", "EEG 002", "EEG 003"], sfreq_hf, "eeg")
+    raw_orig_hf = RawArray(np.tile(sig_95, (3, 1)), info_hf, verbose="error")
+    raw_lp_hf = raw_orig_hf.copy().filter(None, 10.0, verbose="error")
+    fig_hf = raw_lp_hf.plot(overlay=raw_orig_hf, duration=1.0, show=False)
+    assert fig_hf.mne.decim == 1
+    assert fig_hf.mne.overlay_traces[0].get_ydata().size == int(sfreq_hf)
+
+    # clipping="clamp" clamps each channel relative to its own row baseline
+    clamp_data = np.tile(np.array([-100e-6, 0.0, 100e-6]), (3, 100))
+    raw_clamp = RawArray(clamp_data, info_100, verbose="error")
+    fig_clamp = raw_clamp.plot(
+        overlay=raw_clamp.copy(),
+        clipping="clamp",
+        start=0.29,
+        duration=0.07,
+        show=False,
+    )
+    assert_array_equal(fig_clamp.mne.times, np.arange(29, 36) / 100)
+    for row_idx in range(3):
+        ov_y = fig_clamp.mne.overlay_traces[row_idx].get_ydata()
+        assert np.all((ov_y >= row_idx - 0.5) & (ov_y <= row_idx + 0.5))
+        assert np.ptp(ov_y) == pytest.approx(1.0)
+    browser_backend._close_all()

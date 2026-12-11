@@ -13,9 +13,11 @@ from .._fiff.pick import _picks_to_idx, pick_types
 from .._fiff.proj import _has_eeg_average_ref_proj
 from ..defaults import DEFAULTS, _handle_default
 from ..utils import (
+    _check_option,
     _validate_type,
     fill_doc_static,
     verbose_static,
+    warn,
 )
 from .epochs import plot_epochs_image
 from .evoked import _plot_lines
@@ -1145,6 +1147,7 @@ def plot_ica_overlay(
     n_pca_components=None,
     *,
     on_baseline="warn",
+    mode=None,
     verbose=None,
 ):
     """Overlay of raw and cleaned signals given the unmixing matrix.
@@ -1172,9 +1175,12 @@ def plot_ica_overlay(
         :term:`data channels`. None (default) will pick
         all channels that were included during fitting.
     start, stop : float | None
-       The first and last time point (in seconds) of the data to plot. If
-       ``inst`` is a `~mne.io.Raw` object, ``start=None`` and ``stop=None``
-       will be translated into ``start=0.`` and ``stop=3.``, respectively. For
+       The first and last time point (in seconds) of the data to plot. For
+       ``inst`` as `~mne.io.Raw` with ``mode='static'``, ``start=None`` and
+       ``stop=None`` translate into ``start=0.`` and ``stop=3.``. With
+       ``mode='browser'``, ``start`` and ``stop`` set the initial visible window
+       (defaulting to ``start=0.`` and ``duration=10.``, clamped to recording
+       bounds) while cleaning the full recording for scrolling. For
        `~mne.Evoked`, ``None`` refers to the beginning and end of the evoked
        signal.
     title : str | None
@@ -1202,6 +1208,16 @@ def plot_ica_overlay(
         after applying ICA.
 
         .. versionadded:: 1.2
+    mode : str | None
+        Plotting mode when ``inst`` is a :class:`~mne.io.Raw` instance. Can be
+        ``'static'`` (the legacy multi-panel figure) or ``'browser'`` (the
+        interactive :meth:`raw.plot(overlay=...)<mne.io.Raw.plot>` browser,
+        using ``raw.plot()``'s default non-blocking ``block=False`` behavior).
+        ``None`` (default) currently falls back to ``'static'`` with a
+        ``FutureWarning``; the default will change to ``'browser'`` in 1.16.
+        Ignored when ``inst`` is an :class:`~mne.Evoked` instance.
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -1211,7 +1227,7 @@ def plot_ica_overlay(
     Returns
     -------
     fig : instance of Figure
-        The figure.
+        The figure (an interactive Matplotlib figure when ``mode='browser'``).
     """
     # avoid circular imports
     from ..evoked import Evoked
@@ -1222,8 +1238,11 @@ def plot_ica_overlay(
         raise RuntimeError("You need to fit the ICA first")
 
     _validate_type(inst, (BaseRaw, Evoked), "inst", "Raw or Evoked")
+    _check_option("mode", mode, (None, "static", "browser"))
     if title is None:
         title = "Signals before (red) and after (black) cleaning"
+        if isinstance(inst, BaseRaw) and mode == "browser":
+            title = "Signals before and after ICA cleaning"
     picks = ica.ch_names if picks is None else picks
     picks = _picks_to_idx(inst.info, picks, exclude=())
     if exclude is None:
@@ -1231,22 +1250,78 @@ def plot_ica_overlay(
     if not isinstance(exclude, np.ndarray | list):
         raise TypeError(f"exclude must be of type list. Got {type(exclude)}")
     if isinstance(inst, BaseRaw):
-        start = 0.0 if start is None else start
-        stop = 3.0 if stop is None else stop
-        start, stop = _check_start_stop(inst, start, stop)
+        if mode is None:
+            warn(
+                "The default static Raw plot in plot_ica_overlay is deprecated "
+                "and will change to the interactive raw.plot(overlay=...) "
+                "browser (currently supported by the 'matplotlib' backend) in "
+                "1.16. Pass mode='browser' to use the interactive browser now, "
+                "or mode='static' to suppress this warning.",
+                FutureWarning,
+            )
+            mode = "static"
+        start_sec = 0.0 if start is None else float(start)
+        if not np.isfinite(start_sec):
+            raise ValueError(f"start must be finite, got {start}")
+        if mode == "browser":
+            from ._figure import _check_overlay_backend
+
+            _check_overlay_backend()
+            sfreq = float(inst.info["sfreq"])
+            max_time = float(inst.times[-1])
+            if start_sec < 0.0 or start_sec > max_time:
+                raise ValueError(
+                    f"start ({start_sec}) must be within [0.0, {max_time}]"
+                )
+            start_samp = int(round(start_sec * sfreq))
+            if stop is not None:
+                stop_sec = float(stop)
+                if not np.isfinite(stop_sec):
+                    raise ValueError(f"stop must be finite, got {stop}")
+                if stop_sec <= start_sec:
+                    raise ValueError(
+                        f"stop ({stop_sec}) must be greater than start ({start_sec})"
+                    )
+                stop_samp = min(inst.n_times, int(round(stop_sec * sfreq)))
+            else:
+                stop_samp = min(inst.n_times, start_samp + int(round(10.0 * sfreq)))
+            if stop_samp - start_samp < 2:
+                raise ValueError(
+                    f"Plot window starting at {start_sec} contains fewer than two "
+                    "samples"
+                )
+            duration = (stop_samp - start_samp) / sfreq
+            raw_cln = ica.apply(
+                inst.copy().load_data(),
+                exclude=exclude,
+                start=None,
+                stop=None,
+                n_pca_components=n_pca_components,
+            )
+            return inst.plot(
+                overlay=raw_cln,
+                picks=picks,
+                start=start_samp / sfreq,
+                duration=duration,
+                color="r",
+                title=title,
+                show=show,
+            )
+        stop_sec = 3.0 if stop is None else float(stop)
+        start_samp, stop_samp = _check_start_stop(inst, start_sec, stop_sec)
         raw_cln = ica.apply(
-            inst.copy(),
+            inst.copy().load_data(),
             exclude=exclude,
-            start=start,
-            stop=stop,
+            start=start_samp,
+            stop=stop_samp,
             n_pca_components=n_pca_components,
         )
         fig = _plot_ica_overlay_raw(
             raw=inst,
             raw_cln=raw_cln,
             picks=picks,
-            start=start,
-            stop=stop,
+            start=start_samp,
+            stop=stop_samp,
             title=title,
             show=show,
         )
