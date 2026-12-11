@@ -580,10 +580,10 @@ def test_plot_ica_overlay():
     raw_unloaded = _get_raw(preload=False)
     with use_browser_backend("matplotlib"):
         fig_int = ica.plot_overlay(
-            raw_unloaded, start=1, stop=3, mode="browser", show=False
+            raw_unloaded, exclude=[0], start=1, stop=3, mode="browser", show=False
         )
         fig_flt = ica.plot_overlay(
-            raw_unloaded, start=1.0, stop=3.0, mode="browser", show=False
+            raw_unloaded, exclude=[0], start=1.0, stop=3.0, mode="browser", show=False
         )
         assert fig_flt.mne.overlay is not None
         assert len(fig_flt.mne.overlay_traces) == len(fig_flt.mne.picks)
@@ -591,16 +591,42 @@ def test_plot_ica_overlay():
             fig_int.mne.overlay_traces[0].get_ydata(),
             fig_flt.mne.overlay_traces[0].get_ydata(),
         )
-        # Scrolling beyond initial [start, stop] still shows cleaned overlay
+        # Scrolling beyond initial [start, stop] still matches expected ica.apply output
         fig_flt._fake_click((0.8, 0.5), ax=fig_flt.mne.ax_hscroll)
-        assert not np.allclose(
-            fig_flt.mne.traces[0].get_ydata(), fig_flt.mne.overlay_traces[0].get_ydata()
+        assert fig_flt.mne.t_start > 3.0
+        raw_expected = ica.apply(
+            raw_unloaded.copy().load_data(), exclude=[0], verbose=False
         )
-        # Near-end start clamps duration without AssertionError; invalid ranges raise
+        fig_expected = raw_expected.plot(
+            picks=picks,
+            start=fig_flt.mne.t_start,
+            duration=fig_flt.mne.duration,
+            show=False,
+        )
+        assert_allclose(
+            fig_flt.mne.overlay_traces[0].get_ydata(),
+            fig_expected.mne.traces[0].get_ydata(),
+        )
+        # Last two samples at exact 100 Hz boundary succeed; single sample/NaN raise
+        info_100 = raw_unloaded.copy().pick(picks).info
+        info_100.normalize_proj()
+        with info_100._unlock():
+            info_100["sfreq"] = 100.0
+        raw_100 = RawArray(
+            np.random.default_rng(0).standard_normal((len(picks), 2000)) * 1e-12,
+            info_100,
+            verbose="error",
+        )
         fig_end = ica.plot_overlay(
-            raw_unloaded, start=raw_unloaded.times[-1] - 1.0, mode="browser", show=False
+            raw_100, exclude=[0], start=19.98, mode="browser", show=False
         )
-        assert fig_end.mne.overlay is not None
+        assert fig_end.mne.data.shape[-1] == 2
+        with pytest.raises(ValueError, match="fewer than two samples"):
+            ica.plot_overlay(raw_100, start=19.99, mode="browser")
+        with pytest.raises(ValueError, match="finite"):
+            ica.plot_overlay(raw_100, start=np.nan, mode="browser")
+        with pytest.raises(ValueError, match="finite"):
+            ica.plot_overlay(raw_100, start=0.0, stop=np.nan, mode="browser")
         with pytest.raises(ValueError, match="greater than start"):
             ica.plot_overlay(raw_unloaded, start=2.0, stop=2.0, mode="browser")
         with pytest.raises(ValueError, match="within"):

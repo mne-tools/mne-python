@@ -1226,8 +1226,8 @@ def plot_ica_overlay(
 
     Returns
     -------
-    fig : instance of Figure | MNEQtBrowser
-        The figure (interactive 2D browser instance when ``mode='browser'``).
+    fig : instance of Figure
+        The figure (an interactive Matplotlib figure when ``mode='browser'``).
     """
     # avoid circular imports
     from ..evoked import Evoked
@@ -1259,29 +1259,36 @@ def plot_ica_overlay(
             )
             mode = "static"
         start_sec = 0.0 if start is None else float(start)
+        if not np.isfinite(start_sec):
+            raise ValueError(f"start must be finite, got {start}")
         if mode == "browser":
             from ._figure import _check_overlay_backend
 
             _check_overlay_backend()
+            sfreq = float(inst.info["sfreq"])
             max_time = float(inst.times[-1])
-            if start_sec < 0.0 or start_sec >= max_time:
+            if start_sec < 0.0 or start_sec > max_time:
                 raise ValueError(
-                    f"start ({start_sec}) must be within [0.0, {max_time})"
+                    f"start ({start_sec}) must be within [0.0, {max_time}]"
                 )
+            start_samp = int(round(start_sec * sfreq))
             if stop is not None:
                 stop_sec = float(stop)
+                if not np.isfinite(stop_sec):
+                    raise ValueError(f"stop must be finite, got {stop}")
                 if stop_sec <= start_sec:
                     raise ValueError(
                         f"stop ({stop_sec}) must be greater than start ({start_sec})"
                     )
-                duration = min(stop_sec, max_time) - start_sec
+                stop_samp = min(inst.n_times, int(round(stop_sec * sfreq)))
             else:
-                duration = min(10.0, max_time - start_sec)
-            if duration * inst.info["sfreq"] < 1.0:
+                stop_samp = min(inst.n_times, start_samp + int(round(10.0 * sfreq)))
+            if stop_samp - start_samp < 2:
                 raise ValueError(
-                    f"Plot window [{start_sec}, {start_sec + duration}] contains "
-                    "fewer than two samples"
+                    f"Plot window starting at {start_sec} contains fewer than two "
+                    "samples"
                 )
+            duration = (stop_samp - start_samp) / sfreq
             raw_cln = ica.apply(
                 inst.copy().load_data(),
                 exclude=exclude,
@@ -1292,7 +1299,7 @@ def plot_ica_overlay(
             return inst.plot(
                 overlay=raw_cln,
                 picks=picks,
-                start=start_sec,
+                start=start_samp / sfreq,
                 duration=duration,
                 color="r",
                 title=title,
