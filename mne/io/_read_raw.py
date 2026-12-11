@@ -33,6 +33,7 @@ def _get_supported():
         read_raw_cnt,
         read_raw_ctf,
         read_raw_curry,
+        read_raw_dicom,
         read_raw_edf,
         read_raw_eeglab,
         read_raw_egi,
@@ -98,6 +99,7 @@ def _get_supported():
         ".asc": dict(EyeLink=read_raw_eyelink),
         ".ns3": dict(NSx=read_raw_nsx),
         ".lay": dict(Persyst=read_raw_persyst),
+        ".dcm": dict(DICOM=read_raw_dicom),
     }
 
 
@@ -149,6 +151,7 @@ def read_raw(
     * `~mne.io.read_raw_cnt`
     * `~mne.io.read_raw_ctf`
     * `~mne.io.read_raw_curry`
+    * `~mne.io.read_raw_dicom`
     * `~mne.io.read_raw_edf`
     * `~mne.io.read_raw_eeglab`
     * `~mne.io.read_raw_egi`

@@ -318,6 +318,7 @@ numpydoc_xref_aliases = {
     "RawCNT": "mne.io.Raw",
     "RawCTF": "mne.io.Raw",
     "RawCurry": "mne.io.Raw",
+    "RawDICOM": "mne.io.Raw",
     "RawEDF": "mne.io.Raw",
     "RawEEGLAB": "mne.io.Raw",
     "RawEGI": "mne.io.Raw",
