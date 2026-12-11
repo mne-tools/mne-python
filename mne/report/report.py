@@ -2194,7 +2194,10 @@ class Report:
         else:  # Epochs
             inst_ = inst.average()
 
-        fig = ica.plot_overlay(inst=inst_, show=False, on_baseline="reapply")
+        extra_kwargs = dict(mode="static") if isinstance(inst_, BaseRaw) else dict()
+        fig = ica.plot_overlay(
+            inst=inst_, show=False, on_baseline="reapply", **extra_kwargs
+        )
         del inst_
         self._add_figure(
             fig=fig,

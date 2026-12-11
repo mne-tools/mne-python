@@ -1175,22 +1175,21 @@ def plot_ica_overlay(
         :term:`data channels`. None (default) will pick
         all channels that were included during fitting.
     start, stop : float | None
-       The first and last time point (in seconds) of the data to plot. If
-       ``inst`` is a `~mne.io.Raw` object, ``start=None`` and ``stop=None``
-       will be translated into ``start=0.`` and ``stop=3.``, respectively. For
+       The first and last time point (in seconds) of the data to plot. For
+       ``inst`` as `~mne.io.Raw` with ``mode='static'``, ``start=None`` and
+       ``stop=None`` translate into ``start=0.`` and ``stop=3.``. With
+       ``mode='browser'``, ``start`` and ``stop`` set the initial visible window
+       (defaulting to ``start=0.`` and ``duration=10.``, clamped to recording
+       bounds) while cleaning the full recording for scrolling. For
        `~mne.Evoked`, ``None`` refers to the beginning and end of the evoked
        signal.
     title : str | None
         The title of the generated figure. If ``None`` (default), no title is
         displayed.
     show : bool
-        Show the figure if ``True``. When shown, blocking follows
-        :func:`matplotlib.pyplot.show`: the call blocks until the window is closed
-        unless Matplotlib's interactive mode is on (enabled with
-        :func:`matplotlib.pyplot.ion` or IPython's ``%%matplotlib`` magic command),
-        in which case it returns immediately. Interactive mode is off by default, so
-        a plain script or REPL blocks. Pass ``show=False`` to build several figures
-        and display them together with a single :func:`matplotlib.pyplot.show` call.
+        Show the figure if ``True``. In ``'static'`` mode (or for ``Evoked``),
+        blocking follows :func:`matplotlib.pyplot.show`. In ``'browser'`` mode,
+        delegates to :meth:`raw.plot()<mne.io.Raw.plot>` (non-blocking by default).
     n_pca_components : int | float | None
         The number of PCA components to be kept, either absolute (int)
         or fraction of the explained variance (float). If None (default),
@@ -1222,8 +1221,8 @@ def plot_ica_overlay(
 
     Returns
     -------
-    fig : instance of Figure
-        The figure.
+    fig : instance of Figure | MNEQtBrowser
+        The figure (interactive 2D browser instance when ``mode='browser'``).
     """
     # avoid circular imports
     from ..evoked import Evoked
@@ -1248,19 +1247,41 @@ def plot_ica_overlay(
             warn(
                 "The default static Raw plot in plot_ica_overlay is deprecated "
                 "and will change to the interactive raw.plot(overlay=...) "
-                "browser in 1.16. Pass mode='browser' to use the interactive "
-                "browser now, or mode='static' to suppress this warning.",
+                "browser (currently supported by the 'matplotlib' backend) in "
+                "1.16. Pass mode='browser' to use the interactive browser now, "
+                "or mode='static' to suppress this warning.",
                 FutureWarning,
             )
             mode = "static"
+        start_sec = 0.0 if start is None else float(start)
         if mode == "browser":
-            start_sec = 0.0 if start is None else float(start)
-            duration = 10.0 if stop is None else max(float(stop) - start_sec, 0.0)
+            from ._figure import _check_overlay_backend
+
+            _check_overlay_backend()
+            max_time = float(inst.times[-1])
+            if start_sec < 0.0 or start_sec >= max_time:
+                raise ValueError(
+                    f"start ({start_sec}) must be within [0.0, {max_time})"
+                )
+            if stop is not None:
+                stop_sec = float(stop)
+                if stop_sec <= start_sec:
+                    raise ValueError(
+                        f"stop ({stop_sec}) must be greater than start ({start_sec})"
+                    )
+                duration = min(stop_sec, max_time) - start_sec
+            else:
+                duration = min(10.0, max_time - start_sec)
+            if duration * inst.info["sfreq"] < 1.0:
+                raise ValueError(
+                    f"Plot window [{start_sec}, {start_sec + duration}] contains "
+                    "fewer than two samples"
+                )
             raw_cln = ica.apply(
                 inst.copy().load_data(),
                 exclude=exclude,
-                start=start,
-                stop=stop,
+                start=None,
+                stop=None,
                 n_pca_components=n_pca_components,
             )
             return inst.plot(
@@ -1272,22 +1293,21 @@ def plot_ica_overlay(
                 title=title,
                 show=show,
             )
-        start = 0.0 if start is None else start
-        stop = 3.0 if stop is None else stop
-        start, stop = _check_start_stop(inst, start, stop)
+        stop_sec = 3.0 if stop is None else float(stop)
+        start_samp, stop_samp = _check_start_stop(inst, start_sec, stop_sec)
         raw_cln = ica.apply(
-            inst.copy(),
+            inst.copy().load_data(),
             exclude=exclude,
-            start=start,
-            stop=stop,
+            start=start_samp,
+            stop=stop_samp,
             n_pca_components=n_pca_components,
         )
         fig = _plot_ica_overlay_raw(
             raw=inst,
             raw_cln=raw_cln,
             picks=picks,
-            start=start,
-            stop=stop,
+            start=start_samp,
+            stop=stop_samp,
             title=title,
             show=show,
         )

@@ -405,7 +405,7 @@ def plot_raw(
     """
     from ..annotations import _annotations_starts_stops
     from ..io import BaseRaw
-    from ._figure import _get_browser
+    from ._figure import _check_overlay_backend, _get_browser
 
     info = raw.info.copy()
     sfreq = info["sfreq"]
@@ -417,14 +417,27 @@ def plot_raw(
         with info._unlock():
             info["projs"] = list()
 
+    _validate_type(raw, BaseRaw, "raw", "Raw")
+    overlay_ch_order = _validate_overlay(raw, overlay)
+    if overlay is not None:
+        _check_overlay_backend()
     # handle defaults / check arg validity
     color = _handle_default("color", color)
     scalings = _compute_scalings(scalings, raw, remove_dc=remove_dc, duration=duration)
     if scalings["whitened"] == "auto":
         scalings["whitened"] = 1.0
-    _validate_type(raw, BaseRaw, "raw", "Raw")
-    overlay_ch_order = _validate_overlay(raw, overlay)
-    decim, picks_data = _handle_decim(info, decim, lowpass)
+    decim_info = info
+    if overlay is not None and isinstance(decim, str) and decim == "auto":
+        raw_lp = info["sfreq"] if info["lowpass"] is None else info["lowpass"]
+        ov_lp = (
+            overlay.info["sfreq"]
+            if overlay.info["lowpass"] is None
+            else overlay.info["lowpass"]
+        )
+        decim_info = info.copy()
+        with decim_info._unlock():
+            decim_info["lowpass"] = max(raw_lp, ov_lp)
+    decim, picks_data = _handle_decim(decim_info, decim, lowpass)
     noise_cov = _check_cov(noise_cov, info)
     units = _handle_default("units", None)
     unit_scalings = _handle_default("scalings", None)
@@ -604,10 +617,14 @@ def _validate_overlay(raw, overlay):
             f"overlay must have the same number of time points as raw "
             f"({raw.n_times}), got {overlay.n_times}"
         )
-    if not np.isclose(overlay.info["sfreq"], raw.info["sfreq"]):
+    sfreq_raw = float(raw.info["sfreq"])
+    sfreq_ov = float(overlay.info["sfreq"])
+    if not np.isclose(sfreq_ov, sfreq_raw, rtol=1e-7, atol=0.0) or (
+        abs(sfreq_ov - sfreq_raw) * raw.n_times / sfreq_raw > 0.1
+    ):
         raise ValueError(
             f"overlay must have the same sampling frequency as raw "
-            f"({raw.info['sfreq']}), got {overlay.info['sfreq']}"
+            f"({sfreq_raw}), got {sfreq_ov}"
         )
     if overlay.first_samp != raw.first_samp:
         raise ValueError(

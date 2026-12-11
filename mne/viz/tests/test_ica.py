@@ -568,6 +568,7 @@ def test_plot_ica_overlay():
     ica.plot_overlay(eog_epochs.average(), n_pca_components=2)
     pytest.raises(TypeError, ica.plot_overlay, raw[:2, :3][0])
     pytest.raises(TypeError, ica.plot_overlay, raw, exclude=2)
+    pytest.raises(TypeError, ica.apply, raw.copy(), mode="browser")
     pytest.raises(ValueError, ica.plot_overlay, raw, mode="bad")
     with pytest.warns(FutureWarning, match="mode='browser'"):
         ica.plot_overlay(raw)
@@ -578,10 +579,42 @@ def test_plot_ica_overlay():
 
     raw_unloaded = _get_raw(preload=False)
     with use_browser_backend("matplotlib"):
-        fig = ica.plot_overlay(raw_unloaded, mode="browser", show=False)
-        assert fig.mne.overlay is not None
-        assert len(fig.mne.overlay_traces) == len(fig.mne.picks)
-        plt.close(fig)
+        fig_int = ica.plot_overlay(
+            raw_unloaded, start=1, stop=3, mode="browser", show=False
+        )
+        fig_flt = ica.plot_overlay(
+            raw_unloaded, start=1.0, stop=3.0, mode="browser", show=False
+        )
+        assert fig_flt.mne.overlay is not None
+        assert len(fig_flt.mne.overlay_traces) == len(fig_flt.mne.picks)
+        assert_allclose(
+            fig_int.mne.overlay_traces[0].get_ydata(),
+            fig_flt.mne.overlay_traces[0].get_ydata(),
+        )
+        # Scrolling beyond initial [start, stop] still shows cleaned overlay
+        fig_flt._fake_click((0.8, 0.5), ax=fig_flt.mne.ax_hscroll)
+        assert not np.allclose(
+            fig_flt.mne.traces[0].get_ydata(), fig_flt.mne.overlay_traces[0].get_ydata()
+        )
+        # Near-end start clamps duration without AssertionError; invalid ranges raise
+        fig_end = ica.plot_overlay(
+            raw_unloaded, start=raw_unloaded.times[-1] - 1.0, mode="browser", show=False
+        )
+        assert fig_end.mne.overlay is not None
+        with pytest.raises(ValueError, match="greater than start"):
+            ica.plot_overlay(raw_unloaded, start=2.0, stop=2.0, mode="browser")
+        with pytest.raises(ValueError, match="within"):
+            ica.plot_overlay(raw_unloaded, start=999.0, mode="browser")
+        import mne.viz._mpl_figure as mpl_fig
+
+        old_sup = mpl_fig._SUPPORTS_OVERLAY
+        mpl_fig._SUPPORTS_OVERLAY = False
+        try:
+            with pytest.raises(NotImplementedError, match="use_browser_backend"):
+                ica.plot_overlay(raw_unloaded, mode="browser")
+        finally:
+            mpl_fig._SUPPORTS_OVERLAY = old_sup
+        plt.close("all")
 
     # smoke test for CTF
     raw = read_raw_fif(raw_ctf_fname)

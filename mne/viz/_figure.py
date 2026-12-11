@@ -144,7 +144,10 @@ class BrowserBase(ABC):
         self.mne.overlay_traces = list()
         if self.mne.overlay is not None and not self._has_overlay:
             raise NotImplementedError(
-                "The 'overlay' parameter is not yet supported by this browser backend."
+                "The 'overlay' parameter is currently only supported by the "
+                "'matplotlib' browser backend. Use "
+                "mne.viz.use_browser_backend('matplotlib') or "
+                "mne.viz.set_browser_backend('matplotlib') to use this feature."
             )
         # decim
         self.mne.decim_times = None
@@ -820,6 +823,18 @@ def _load_backend(backend_name):
     logger.info(f"Using {backend_name} as 2D backend.")
 
     return backend
+
+
+def _check_overlay_backend():
+    """Ensure the active 2D browser backend supports trace overlays."""
+    get_browser_backend()
+    if not getattr(backend, "_SUPPORTS_OVERLAY", False):
+        raise NotImplementedError(
+            "The 'overlay' parameter is currently only supported by the "
+            "'matplotlib' browser backend. Use "
+            "mne.viz.use_browser_backend('matplotlib') or "
+            "mne.viz.set_browser_backend('matplotlib') to use this feature."
+        )
 
 
 def _get_browser(show, block, **kwargs):

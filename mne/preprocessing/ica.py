@@ -2387,7 +2387,6 @@ class ICA(ContainsMixin):
         stop=None,
         *,
         on_baseline="warn",
-        mode=None,
         verbose=None,
     ):
         """Remove selected components from the signal.
@@ -2431,15 +2430,6 @@ class ICA(ContainsMixin):
             after applying ICA.
 
             .. versionadded:: 1.2
-        mode : str | None
-            Plotting mode when ``inst`` is a :class:`~mne.io.Raw` instance. Can be
-            ``'static'`` (the legacy multi-panel figure) or ``'browser'`` (the
-            interactive :meth:`raw.plot(overlay=...)<mne.io.Raw.plot>` browser).
-            ``None`` (default) currently falls back to ``'static'`` with a
-            ``FutureWarning``; the default will change to ``'browser'`` in 1.16.
-            Ignored when ``inst`` is an :class:`~mne.Evoked` instance.
-
-            .. versionadded:: 1.14
         verbose : bool | str | int | None
             Control verbosity of the logging output. If ``None``, use the default
             verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -3410,22 +3400,21 @@ class ICA(ContainsMixin):
             :term:`data channels`. None (default) will pick
             all channels that were included during fitting.
         start, stop : float | None
-           The first and last time point (in seconds) of the data to plot. If
-           ``inst`` is a `~mne.io.Raw` object, ``start=None`` and ``stop=None``
-           will be translated into ``start=0.`` and ``stop=3.``, respectively. For
+           The first and last time point (in seconds) of the data to plot. For
+           ``inst`` as `~mne.io.Raw` with ``mode='static'``, ``start=None`` and
+           ``stop=None`` translate into ``start=0.`` and ``stop=3.``. With
+           ``mode='browser'``, ``start`` and ``stop`` set the initial visible window
+           (defaulting to ``start=0.`` and ``duration=10.``, clamped to recording
+           bounds) while cleaning the full recording for scrolling. For
            `~mne.Evoked`, ``None`` refers to the beginning and end of the evoked
            signal.
         title : str | None
             The title of the generated figure. If ``None`` (default), no title is
             displayed.
         show : bool
-            Show the figure if ``True``. When shown, blocking follows
-            :func:`matplotlib.pyplot.show`: the call blocks until the window is closed
-            unless Matplotlib's interactive mode is on (enabled with
-            :func:`matplotlib.pyplot.ion` or IPython's ``%%matplotlib`` magic command),
-            in which case it returns immediately. Interactive mode is off by default, so
-            a plain script or REPL blocks. Pass ``show=False`` to build several figures
-            and display them together with a single :func:`matplotlib.pyplot.show` call.
+            Show the figure if ``True``. In ``'static'`` mode (or for ``Evoked``),
+            blocking follows :func:`matplotlib.pyplot.show`. In ``'browser'`` mode,
+            delegates to :meth:`raw.plot()<mne.io.Raw.plot>` (non-blocking by default).
         n_pca_components : int | float | None
             The number of PCA components to be kept, either absolute (int)
             or fraction of the explained variance (float). If None (default),
@@ -3457,8 +3446,8 @@ class ICA(ContainsMixin):
 
         Returns
         -------
-        fig : instance of Figure
-            The figure.
+        fig : instance of Figure | MNEQtBrowser
+            The figure (interactive 2D browser instance when ``mode='browser'``).
         """  # noqa: E501
         from ..viz import (
             plot_ica_overlay,

@@ -1618,11 +1618,11 @@ def test_plot_raw_overlay(raw, browser_backend):
     class _NoOverlayBrowseFigure(MNEBrowseFigure):
         _has_overlay = False
 
-    with pytest.raises(NotImplementedError, match="not yet supported"):
+    with pytest.raises(NotImplementedError, match="only supported"):
         raw.plot(overlay=overlay, figure_class=_NoOverlayBrowseFigure)
 
     if browser_backend.name != "matplotlib":
-        with pytest.raises(NotImplementedError, match="not yet supported"):
+        with pytest.raises(NotImplementedError, match="only supported"):
             raw.plot(overlay=overlay)
         return
 
@@ -1707,4 +1707,34 @@ def test_plot_raw_overlay(raw, browser_backend):
     assert mcolors.to_hex(fig_red.mne.overlay_traces[1].get_color()) == mcolors.to_hex(
         fig_red.mne.fgcolor
     )
+
+    # Strict sfreq matching rejects small drift (e.g., 100.0 vs 100.0009 Hz)
+    info_100 = create_info(3, 100.0, "eeg")
+    raw_100 = RawArray(np.zeros((3, 300)), info_100, verbose="error")
+    info_drift = create_info(3, 100.0009, "eeg")
+    raw_drift = RawArray(np.zeros((3, 300)), info_drift, verbose="error")
+    with pytest.raises(ValueError, match="same sampling frequency"):
+        raw_100.plot(overlay=raw_drift)
+
+    # decim="auto" must respect overlay's higher bandwidth (no aliasing)
+    sfreq_hf = 300.0
+    t_hf = np.arange(int(2 * sfreq_hf)) / sfreq_hf
+    sig_95 = 20e-6 * np.sin(2 * np.pi * 95.0 * t_hf)
+    info_hf = create_info(["EEG 001", "EEG 002", "EEG 003"], sfreq_hf, "eeg")
+    raw_orig_hf = RawArray(np.tile(sig_95, (3, 1)), info_hf, verbose="error")
+    raw_lp_hf = raw_orig_hf.copy().filter(None, 10.0, verbose="error")
+    fig_hf = raw_lp_hf.plot(overlay=raw_orig_hf, duration=1.0, show=False)
+    assert fig_hf.mne.decim == 1
+    assert fig_hf.mne.overlay_traces[0].get_ydata().size == int(sfreq_hf)
+
+    # clipping="clamp" clamps each channel relative to its own row baseline
+    clamp_data = np.tile(np.array([-100e-6, 0.0, 100e-6]), (3, 100))
+    raw_clamp = RawArray(clamp_data, info_100, verbose="error")
+    fig_clamp = raw_clamp.plot(
+        overlay=raw_clamp.copy(), clipping="clamp", duration=1.0, show=False
+    )
+    for row_idx in range(3):
+        ov_y = fig_clamp.mne.overlay_traces[row_idx].get_ydata()
+        assert np.all((ov_y >= row_idx - 0.5) & (ov_y <= row_idx + 0.5))
+        assert np.ptp(ov_y) == pytest.approx(1.0)
     browser_backend._close_all()

@@ -75,6 +75,7 @@ from .utils import (
 )
 
 name = "matplotlib"
+_SUPPORTS_OVERLAY = True
 BACKEND = get_backend()
 
 # CONSTANTS (inches)
@@ -2381,11 +2382,12 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
 
     def _prep_trace_ydata(self, raw_block, offset, decim):
         """Scale, decimate, and clamp one trace row for plotting."""
-        ydata = offset - raw_block * self.mne.scale_factor
-        ydata = ydata[..., ::decim]
+        scaled = -raw_block * self.mne.scale_factor
+        scaled = scaled[..., ::decim]
         if self.mne.clipping == "clamp":
-            ydata = np.clip(ydata, -0.5, 0.5)
-        return ydata
+            clip = 0.2 if self.mne.butterfly else 0.5
+            scaled = np.clip(scaled, -clip, clip)
+        return offset + scaled
 
     def _get_overlay_color(self, primary_color, is_bad=False):
         """Return a contrasting trace color for the overlaid Raw trace."""
