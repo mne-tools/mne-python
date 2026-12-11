@@ -2348,6 +2348,8 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
                 line.set_zorder(this_z)
                 if has_overlay:
                     ov_line = self.mne.overlay_traces[ii]
+                    line.set_linestyle("-")
+                    ov_line.set_linestyle("--")
                     if clip_rect is not None:
                         ov_line.set_clip_path(clip_rect)
                     ov_data = self._prep_trace_ydata(
@@ -2359,7 +2361,7 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
                     ov_line.set_color(ov_color)
                     ov_line.set_zorder(this_z + 0.1)
         if has_overlay and self.mne.overlay_legend is None and n_picks > 0:
-            self._init_overlay_legend(good_ch_colors[0])
+            self._init_overlay_legend()
         # update xlim
         self.mne.ax_main.set_xlim(*time_range)
         # draw scalebars maybe
@@ -2402,19 +2404,13 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
             return self.mne.fgcolor
         return "#d62728"
 
-    def _init_overlay_legend(self, primary_color):
+    def _init_overlay_legend(self):
         """Create a compact legend on ax_main distinguishing raw vs overlay."""
         from matplotlib.lines import Line2D
 
         handles = [
-            Line2D([], [], color=primary_color, lw=1.0, label="Raw"),
-            Line2D(
-                [],
-                [],
-                color=self._get_overlay_color(primary_color),
-                lw=1.0,
-                label="Overlay",
-            ),
+            Line2D([], [], color=self.mne.fgcolor, ls="-", lw=1.0, label="Raw"),
+            Line2D([], [], color=self.mne.fgcolor, ls="--", lw=1.0, label="Overlay"),
         ]
         self.mne.overlay_legend = self.mne.ax_main.legend(
             handles=handles,

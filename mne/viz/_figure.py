@@ -371,13 +371,11 @@ class BrowserBase(ABC):
                 * self.mne.info["sfreq"]
             ).astype(int)
         else:
-            # ensure our end time includes the last sample
-            disp_duration = (
-                np.ceil(self.mne.duration * self.mne.info["sfreq"])
-                / self.mne.info["sfreq"]
-            )
-            stop_sec = start_sec + disp_duration
-            start, stop = self.mne.inst.time_as_index((start_sec, stop_sec))
+            sfreq = self.mne.info["sfreq"]
+            # Allow one ULP of round-off at integer sample boundaries.
+            start = int(np.nextafter(start_sec * sfreq, np.inf))
+            n_samples = int(np.ceil(np.nextafter(self.mne.duration * sfreq, 0.0)))
+            stop = start + n_samples
 
         return start, stop
 

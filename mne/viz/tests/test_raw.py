@@ -1645,6 +1645,12 @@ def test_plot_raw_overlay(raw, browser_backend):
     assert len(fig.mne.traces) == 3
     assert len(fig.mne.overlay_traces) == 3
     assert fig.mne.overlay_legend is not None
+    raw_key, overlay_key = fig.mne.overlay_legend.get_lines()
+    assert raw_key.get_linestyle() != overlay_key.get_linestyle()
+    assert all(t.get_linestyle() == raw_key.get_linestyle() for t in fig.mne.traces)
+    assert all(
+        t.get_linestyle() == overlay_key.get_linestyle() for t in fig.mne.overlay_traces
+    )
     # Overlay must not overwrite primary zero_line_offset
     assert_allclose(fig.mne.zero_line_offset, base_zero_offset)
     # Channel 2 (row 1) is identical in both -> traces line up identically
@@ -1731,8 +1737,13 @@ def test_plot_raw_overlay(raw, browser_backend):
     clamp_data = np.tile(np.array([-100e-6, 0.0, 100e-6]), (3, 100))
     raw_clamp = RawArray(clamp_data, info_100, verbose="error")
     fig_clamp = raw_clamp.plot(
-        overlay=raw_clamp.copy(), clipping="clamp", duration=1.0, show=False
+        overlay=raw_clamp.copy(),
+        clipping="clamp",
+        start=0.29,
+        duration=0.07,
+        show=False,
     )
+    assert_array_equal(fig_clamp.mne.times, np.arange(29, 36) / 100)
     for row_idx in range(3):
         ov_y = fig_clamp.mne.overlay_traces[row_idx].get_ydata()
         assert np.all((ov_y >= row_idx - 0.5) & (ov_y <= row_idx + 0.5))

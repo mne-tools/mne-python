@@ -1241,6 +1241,8 @@ def plot_ica_overlay(
     _check_option("mode", mode, (None, "static", "browser"))
     if title is None:
         title = "Signals before (red) and after (black) cleaning"
+        if isinstance(inst, BaseRaw) and mode == "browser":
+            title = "Signals before and after ICA cleaning"
     picks = ica.ch_names if picks is None else picks
     picks = _picks_to_idx(inst.info, picks, exclude=())
     if exclude is None:
