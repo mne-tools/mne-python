@@ -44,8 +44,22 @@ EYELINK_COLS: dict[str, Any] = {
 }
 
 
+def _filter_excluded_names(names, exclude):
+    """Return subset of *names* matched by *exclude* (list/tuple/set or regex str)."""
+    if not exclude:
+        return set()
+    if isinstance(exclude, str):
+        return {name for name in names if re.match(exclude, name)}
+    exclude_set = set(exclude)
+    return {name for name in names if name in exclude_set}
+
+
 def _parse_eyelink_ascii(
-    fname, find_overlaps=True, overlap_threshold=0.05, apply_offsets=False
+    fname,
+    find_overlaps=True,
+    overlap_threshold=0.05,
+    apply_offsets=False,
+    exclude=(),
 ):
     # ======================== Parse ASCII File =========================
     raw_extras = dict()
@@ -55,8 +69,15 @@ def _parse_eyelink_ascii(
 
     # ======================== Create DataFrames ========================
     # Process each block individually, then combine
-    processed_blocks = _create_dataframes(data_blocks, apply_offsets)
+    processed_blocks = _create_dataframes(data_blocks, apply_offsets, exclude=exclude)
     raw_extras["dfs"], ch_names = _combine_block_dataframes(processed_blocks)
+    excluded = _filter_excluded_names(ch_names, exclude)
+    if excluded:
+        ch_names = [ch for ch in ch_names if ch not in excluded]
+    if not ch_names:
+        raise ValueError(
+            "All channels were excluded; at least one channel must remain."
+        )
     del processed_blocks  # free memory
     for block in data_blocks:
         del block["samples"]  # remove samples from block to save memory
@@ -325,7 +346,7 @@ def _get_sfreq_from_ascii(rec_info):
     return float(rec_info[rec_info.index("RATE") + 1])
 
 
-def _create_dataframes(data_blocks, apply_offsets):
+def _create_dataframes(data_blocks, apply_offsets, exclude=()):
     """Create and process pandas DataFrames for each recording block.
 
     Processes each block individually with its own column structure,
@@ -339,6 +360,26 @@ def _create_dataframes(data_blocks, apply_offsets):
 
         # Infer column names for this specific block
         col_names, ch_names = _infer_col_names_for_block(block)
+
+        # Some EyeLink files report HTARGET in SAMPLES without emitting remote cols
+        remote_cols = EYELINK_COLS["remote"]
+        n_remote = len(remote_cols)
+        if (
+            "samples" in block_dfs
+            and "HTARGET" in block["events"]["SAMPLES"][0]
+            and len(block_dfs["samples"].columns)
+            == len(col_names["samples"]) - n_remote
+            and tuple(col_names["samples"][-n_remote:]) == remote_cols
+        ):
+            excluded_remote = _filter_excluded_names(remote_cols, exclude)
+            if excluded_remote != set(remote_cols):
+                warn(
+                    "Head-position (HTARGET) data were reported in the SAMPLES "
+                    "header, but are missing from the sample data; ignoring "
+                    f"{remote_cols}."
+                )
+            col_names["samples"] = col_names["samples"][:-n_remote]
+            ch_names = [ch for ch in ch_names if ch not in remote_cols]
 
         # Assign column names and set dtypes for this block
         block_dfs = _assign_col_names(col_names, block_dfs)

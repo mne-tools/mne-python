@@ -1736,6 +1736,14 @@ create_annotations : bool | list
     experiment messages.
 """
 
+docdict["eyelink_exclude"] = """
+exclude : list of str | str
+    Channel names to exclude (for example, ``['x_head', 'y_head', 'distance']``
+    or a regular expression). Defaults to ``()``.
+
+    .. versionadded:: 1.14
+"""
+
 docdict["eyelink_find_overlaps"] = """
 find_overlaps : bool
     Combine left and right eye :class:`mne.Annotations` (blinks, fixations,
