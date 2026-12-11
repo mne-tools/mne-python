@@ -98,9 +98,7 @@ def _make_data(n_samples=1000, n_features=5, n_targets=3):
 
 def test_get_coef():
     """Test getting linear coefficients (filters/patterns) from estimators."""
-    lm_classification = LinearModel(
-        LogisticRegression(solver="liblinear", random_state=0)
-    )
+    lm_classification = LinearModel(LogisticRegression(random_state=0))
     assert hasattr(lm_classification, "__sklearn_tags__")
     if check_version("sklearn", "1.6"):
         print(lm_classification.__sklearn_tags__())
@@ -548,7 +546,7 @@ def test_linearmodel():
 
 def test_cross_val_multiscore():
     """Test cross_val_multiscore for computing scores on decoding over time."""
-    logreg = LogisticRegression(solver="liblinear", random_state=0)
+    logreg = LogisticRegression(random_state=0)
 
     # compare to cross-val-score
     rng = np.random.default_rng(0)

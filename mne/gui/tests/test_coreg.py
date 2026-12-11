@@ -201,6 +201,7 @@ def test_coreg_gui_pyvista_basic(tmp_path, monkeypatch, renderer_interactive_pyv
         subject="sample", subjects_dir=tmp_subjects_dir, trans=fname_trans
     )
     assert coreg._lock_fids
+    assert coreg._trans_file == fname_trans
     coreg._reset_fiducials()
     from qtpy.QtWidgets import QFileDialog
 
@@ -240,8 +241,22 @@ def test_coreg_gui_pyvista_basic(tmp_path, monkeypatch, renderer_interactive_pyv
     assert coreg._subject == subject_box.currentText() == "sample2"
     coreg._widgets["info_file"].set_value(None)
     # the M/EEG (info, trans) and MRI (subjects) dialogs each stay on their side
+    # (the trans dialogs start at the last trans file itself, to suggest its name)
     meg_dir = str(fname_trans.parent)
-    assert starts == [meg_dir, meg_dir, str(tmp_path), str(tmp_subjects_dir), meg_dir]
+    new_trans = str(tmp_path / "test-trans.fif")
+    want = [str(fname_trans), meg_dir, new_trans, str(tmp_subjects_dir), meg_dir]
+    assert starts == want
+    coreg.close()
+
+    # a trans path that does not exist yet is used as the default path for saving
+    new_trans = tmp_path / "new-trans.fif"
+    coreg = coregistration(
+        subject="sample", subjects_dir=tmp_subjects_dir, trans=new_trans
+    )
+    assert coreg._trans_file == new_trans
+    assert_allclose(coreg.coreg.trans["trans"], np.eye(4))
+    coreg._save_trans(new_trans)
+    assert new_trans.is_file()
     coreg.close()
 
     # make it always log the distances

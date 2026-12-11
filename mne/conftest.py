@@ -195,6 +195,8 @@ def pytest_configure(config: pytest.Config):
     ignore:numpy\.core\.records is deprecated.*:DeprecationWarning
     # joblib
     ignore:process .* is multi-threaded, use of fork/exec.*:DeprecationWarning
+    # raising in loky's manager thread kills it and hangs Parallel
+    always::UserWarning:joblib\.
     # sklearn
     ignore:Python binding for RankQuantileOptions.*:RuntimeWarning
     ignore:.*The `disp` and `iprint` options of the L-BFGS-B solver.*:DeprecationWarning
@@ -733,7 +735,8 @@ def browser_backend(request, garbage_collect, monkeypatch):
 @pytest.fixture(
     params=[
         pytest.param("pyvistaqt", marks=pytest.mark.pvtest),
-        pytest.param("jupyterlite_notebook", marks=pytest.mark.pvtest),
+        pytest.param("offscreen", marks=pytest.mark.pvtest),
+        pytest.param("notebook_js", marks=pytest.mark.pvtest),
     ]
 )
 def renderer(request, options_3d, garbage_collect):
@@ -749,6 +752,13 @@ def renderer_pyvistaqt(request, options_3d, garbage_collect):
         yield renderer
 
 
+@pytest.fixture(params=[pytest.param("offscreen", marks=pytest.mark.pvtest)])
+def renderer_offscreen(request, options_3d, garbage_collect):
+    """Yield the offscreen PyVista backend."""
+    with _use_backend(request.param, interactive=False) as renderer:
+        yield renderer
+
+
 @pytest.fixture(params=[pytest.param("notebook", marks=pytest.mark.pvtest)])
 def renderer_notebook(request, options_3d):
     """Yield the 3D notebook renderer."""
@@ -756,7 +766,7 @@ def renderer_notebook(request, options_3d):
         yield renderer
 
 
-@pytest.fixture(params=[pytest.param("jupyterlite_notebook", marks=pytest.mark.pvtest)])
+@pytest.fixture(params=[pytest.param("notebook_js", marks=pytest.mark.pvtest)])
 def renderer_lite(request, options_3d):
     """Yield the JupyterLite (vtk.js) renderer alone, for its own tests."""
     with _use_backend(request.param, interactive=False) as renderer:
@@ -816,9 +826,12 @@ def _use_backend(backend_name, interactive):
 def _check_skip_backend(name):
     from mne.viz.backends._utils import _notebook_vtk_works
 
-    if name == "jupyterlite_notebook":
+    if name == "notebook_js":
         # draws with vtk.js in a browser: no VTK, no Qt, no ffmpeg
         pytest.importorskip("pyvista_js")
+        # ... but the same ipywidgets GUI as the notebook backend
+        pytest.importorskip("ipympl")
+        pytest.importorskip("ipyevents")
         return
     pytest.importorskip("pyvista")
     pytest.importorskip("imageio_ffmpeg")
@@ -826,6 +839,8 @@ def _check_skip_backend(name):
         pytest.importorskip("pyvistaqt")
         if not _check_qt_version():
             pytest.skip("Test skipped, requires Qt.")
+    elif name == "offscreen":
+        pass  # draws with a plain pyvista.Plotter: nothing else to need
     else:
         assert name == "notebook", name
         pytest.importorskip("jupyter")
@@ -1090,6 +1105,7 @@ def options_3d():
             "MNE_3D_OPTION_ANTIALIAS": "false",
             "MNE_3D_OPTION_DEPTH_PEELING": "false",
             "MNE_3D_OPTION_SMOOTH_SHADING": "false",
+            "MNE_3D_OPTION_SSAO": "false",
             "MNE_3D_OPTION_THEME": "light",  # unify colors across setups
         },
     ):
@@ -1120,14 +1136,15 @@ def brain_gc(request):
         "renderer",
         "renderer_pyvistaqt",
         "renderer_notebook",
+        "renderer_offscreen",
     )
     assert set(request.fixturenames) & set(keys) != set()
     for key in keys:
         if key in request.fixturenames:
-            is_pv = request.getfixturevalue(key)._get_3d_backend() == "pyvistaqt"
+            backend_name = request.getfixturevalue(key)._get_3d_backend()
             close_func = request.getfixturevalue(key).backend._close_all
             break
-    if not is_pv:
+    if backend_name not in ("pyvistaqt", "offscreen"):
         yield
         return
     from mne.viz import Brain
@@ -1141,17 +1158,19 @@ def brain_gc(request):
     try:
         yield
         close_func()
-        # pyvistaqt >= 0.11.3 schedules the plotter's window for deferred deletion
-        # (deleteLater) on close; until Qt processes it, the C++ window object
-        # keeps its Python wrapper (and thereby the whole plotter graph) alive.
-        from qtpy.QtCore import QEvent
-        from qtpy.QtWidgets import QApplication
+        if backend_name == "pyvistaqt":
+            # pyvistaqt >= 0.11.3 schedules the plotter's window for deferred
+            # deletion (deleteLater) on close; until Qt processes it, the C++ window
+            # object keeps its Python wrapper (and thereby the whole plotter graph)
+            # alive.
+            from qtpy.QtCore import QEvent
+            from qtpy.QtWidgets import QApplication
 
-        app = QApplication.instance()
-        if app is not None:
-            for _ in range(2):
-                app.processEvents()
-                app.sendPostedEvents(None, QEvent.DeferredDelete)
+            app = QApplication.instance()
+            if app is not None:
+                for _ in range(2):
+                    app.processEvents()
+                    app.sendPostedEvents(None, QEvent.DeferredDelete)
         if not _test_passed(request):
             return
         # The collect must happen *before* list(Brain._instances) is evaluated:

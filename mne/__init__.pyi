@@ -1,7 +1,10 @@
+__version__: str
+
 __all__ = [
     "AcqParserFIF",
     "Annotations",
     "BaseEpochs",
+    "BaseLabel",
     "BiHemiLabel",
     "Covariance",
     "Dipole",
@@ -351,6 +354,7 @@ from .io.base import concatenate_raws, match_channel_orders
 from .io.eeglab import read_epochs_eeglab
 from .io.kit import read_epochs_kit
 from .label import (
+    BaseLabel,
     BiHemiLabel,
     Label,
     grow_labels,

@@ -352,11 +352,28 @@ def _overlap_add_filter(
     return x
 
 
+def _nan_window_mask(mask, start, stop):
+    """Identify windows containing missing samples."""
+    counts = np.cumsum(mask, axis=-1, dtype=np.int64)
+    counts = np.concatenate(
+        [np.zeros((*mask.shape[:-1], 1), dtype=counts.dtype), counts],
+        axis=-1,
+    )
+    return counts[..., stop] > counts[..., start]
+
+
 def _1d_overlap_filter(x, n_h, n_edge, phase, cuda_dict, pad, n_fft):
     """Do one-dimensional overlap-add FFT FIR filtering."""
     # pad to reduce ringing
     x_ext = _smart_pad(x, (n_edge, n_edge), pad)
     n_x = len(x_ext)
+
+    # Keep invalid samples from contaminating entire FFT blocks.
+    invalid = ~np.isfinite(x_ext)
+    has_invalid = invalid.any()
+    if has_invalid:
+        x_ext = x_ext.copy()
+        x_ext[invalid] = 0.0
     x_filtered = np.zeros_like(x_ext)
 
     n_seg = n_fft - n_h + 1
@@ -381,6 +398,14 @@ def _1d_overlap_filter(x, n_h, n_edge, phase, cuda_dict, pad, n_fft):
 
     # Remove mirrored edges that we added and cast (n_edge can be zero)
     x_filtered = x_filtered[: n_x - 2 * n_edge].astype(x.dtype)
+
+    # Restore missing values only within the FIR support window.
+    if has_invalid:
+        indices = np.arange(len(x_filtered)) + shift
+        left = np.clip(indices - n_h + 1, 0, n_x)
+        right = np.clip(indices + 1, 0, n_x)
+        x_filtered[_nan_window_mask(invalid, left, right)] = np.nan
+
     return x_filtered
 
 
@@ -523,7 +548,7 @@ def _check_zero_phase_length(N, phase, gain_nyq=0):
     if N % 2 == 0:
         if phase == "zero":
             raise RuntimeError(f'filter_length must be odd if phase="zero", got {N}')
-        elif phase == "zero-double" and gain_nyq == 1:
+        elif phase in ("zero-double", "minimum") and gain_nyq == 1:
             N += 1
     return N
 
@@ -1863,6 +1888,13 @@ def notch_filter(
     if freqs is not None:
         if notch_widths is None:
             notch_widths = freqs / 200.0
+            # TODO VERSION: Switch to freqs / 100 in MNE 1.15
+            warn(
+                "`notch_widths=None` will change from `freqs / 200` to `freqs / 100` "
+                "in MNE 1.15. Consider specifying `notch_widths` explicitly to avoid "
+                "this warning.",
+                FutureWarning,
+            )
         elif np.any(notch_widths < 0):
             raise ValueError("notch_widths must be >= 0")
         else:
@@ -2259,6 +2291,12 @@ def resample(
     we have adapted for our use here. Choices of npad and window have
     important consequences, and the default choices should work well
     for most natural signals.
+
+    When ``method="fft"`` and ``x`` contains ``NaN`` values, ``NaN`` segments
+    are temporarily filled via linear interpolation (holding the nearest valid
+    edge value at boundaries) prior to FFT resampling. Afterward, each resampled
+    value is set to ``NaN`` if any ``NaN`` input sample lies between its
+    neighboring samples, so ``NaN`` gaps are kept (and can widen slightly).
     """
     _validate_type(method, str, "method")
     _validate_type(pad, str, "pad")
@@ -2343,6 +2381,23 @@ def _resample_fft(x_flat, *, ratio, final_len, pad, window, npad, n_jobs):
     from scipy import fft, signal
 
     x_len = x_flat.shape[-1]
+    # Fill NaN gaps by linear interpolation so they do not spread through the FFT,
+    # and restore them afterward (gh-14421). Gap filling adapted from MNELAB
+    # (https://github.com/cbrnr/mnelab/pull/719) by Clemens Brunner, released under
+    # the BSD-3-Clause license.
+    nan_mask = np.isnan(x_flat)
+    has_nan = bool(nan_mask.any())
+    if has_nan:
+        x_flat = x_flat.copy()
+        samples = np.arange(x_len)
+        for xi in np.flatnonzero(nan_mask.any(axis=1)):
+            valid = ~nan_mask[xi]
+            if valid.any():
+                x_flat[xi, nan_mask[xi]] = np.interp(
+                    samples[nan_mask[xi]], samples[valid], x_flat[xi, valid]
+                )
+            else:
+                x_flat[xi] = 0.0
     pad = "reflect_limited" if pad == "auto" else pad
     if (isinstance(window, str) and window == "auto") or window is None:
         window = "boxcar"
@@ -2391,6 +2446,18 @@ def _resample_fft(x_flat, *, ratio, final_len, pad, window, npad, n_jobs):
             p_fun(x_, new_len, npads, to_removes, cuda_dict, pad) for x_ in x_flat
         )
         y = np.array(y)
+
+    if has_nan:
+        # An output sample is NaN if any input sample strictly between its neighbors
+        # (the adjacent output samples, or input samples when upsampling) is NaN, so
+        # short gaps are not lost when downsampling
+        width = max(1.0, 1.0 / ratio)
+        center = np.arange(final_len) / ratio
+        start = np.clip(np.floor(center - width).astype(int) + 1, 0, x_len)
+        stop = np.clip(np.ceil(center + width).astype(int), 0, x_len)
+        rows = np.flatnonzero(nan_mask.any(axis=1))
+        affected = _nan_window_mask(nan_mask[rows], start, stop)
+        y[rows] = np.where(affected, np.nan, y[rows])
 
     return y
 

@@ -1036,8 +1036,9 @@ class SetChannelsMixin(MontageMixin):
                 ``None``.
         - proj_id
                 Zeros.
-        - proc_history
-                Dates use the ``meas_date`` logic, and experimenter a default string.
+        - proc_history, hpi_meas
+                Dates and IDs use the ``meas_date`` logic, and experimenter a default
+                string.
         - helium_info, device_info
                 Dates use the ``meas_date`` logic, meta info uses defaults.
 
@@ -1790,8 +1791,12 @@ class Info(ValidatedDict, SetChannelsMixin, MontageMixin, ContainsMixin):
             information based on the channel type:
 
             MEG
-                Remaining 9 elements ``[3:]``, contain the EX, EY, and EZ normal
-                triplets (columns) of the coil rotation/orientation matrix.
+                Remaining 9 elements ``[3:]`` encode the coil orientation as a
+                3 × 3 rotation/orientation matrix. Its columns represent the local
+                X, Y, and Z axes (``EX``, ``EY``, and ``EZ``, respectively),
+                expressed in the same coordinate frame as the channel position. For
+                multi-axis OPMs, the local Z-axis (``EZ``, stored in ``loc[9:12]``)
+                must correspond to the sensitivity direction of the specific channel.
             EEG
                 Elements ``[3:6]`` contain the reference channel position.
             Eyetrack
@@ -2279,6 +2284,9 @@ class Info(ValidatedDict, SetChannelsMixin, MontageMixin, ContainsMixin):
                 hms = list()
                 for hm in v:
                     hm = hm.copy()
+                    for key in ("block_id", "parent_id"):
+                        if hm.get(key) is not None:
+                            hm[key] = deepcopy(hm[key], memodict)
                     # the only mutable thing here is some entries in coils
                     hm["hpi_coils"] = [coil.copy() for coil in hm["hpi_coils"]]
                     # There is a *tiny* risk here that someone could write
@@ -3322,19 +3330,30 @@ def _ensure_meas_date_none_or_dt(meas_date):
     return meas_date
 
 
+def _iter_info_ids(info):
+    for key in ("file_id", "meas_id"):
+        yield f"[{key!r}]", info.get(key)
+    for key, subkeys in (
+        ("hpi_meas", ("block_id", "parent_id")),
+        ("proc_history", ("block_id", "parent_file_id", "parent_block_id")),
+    ):
+        for ii, item in enumerate(info.get(key) or ()):
+            for subkey in subkeys:
+                yield f"[{key!r}][{ii}][{subkey!r}]", item.get(subkey)
+
+
 def _check_dates(info, prepend_error=""):
     """Check dates before writing as fif files.
 
     It's needed because of the limited integer precision
     of the fix standard.
     """
-    to_check = [(f"[{key!r}]", info.get(key)) for key in ("file_id", "meas_id")]
+    to_check = list(_iter_info_ids(info))
     for pi, record in enumerate(info.get("proc_history") or []):
-        prefix = f"['proc_history'][{pi}]"
-        to_check.append((f"{prefix}['block_id']", record.get("block_id")))
-        date = record.get("date")
-        if date is not None:
-            to_check.append((f"{prefix}['date']", dict(zip(("secs", "usecs"), date))))
+        if (date := record.get("date")) is not None:
+            to_check.append(
+                (f"['proc_history'][{pi}]['date']", dict(zip(("secs", "usecs"), date)))
+            )
     for name, value in to_check:
         if value is not None:
             assert "msecs" not in value
@@ -4157,6 +4176,25 @@ def _add_timedelta_to_stamp(meas_date_stamp, delta_t):
     return meas_date_stamp
 
 
+def _anonymize_id(value, delta_t, *, overflow_none):
+    if value is None:
+        return
+    assert "msecs" not in value
+    secs, usecs = (
+        DATE_NONE
+        if delta_t is None or (value["secs"], value["usecs"]) == DATE_NONE
+        else _add_timedelta_to_stamp((value["secs"], value["usecs"]), -delta_t)
+    )
+    if overflow_none and not np.iinfo(">i4").min <= secs <= np.iinfo(">i4").max:
+        secs, usecs = DATE_NONE
+    value["secs"], value["usecs"] = secs, usecs
+    # The following copy is needed for a test CTF dataset
+    # otherwise value['machid'][:] = 0 would suffice
+    _tmp = value["machid"].copy()
+    _tmp[:] = 0
+    value["machid"] = _tmp
+
+
 @verbose_static(
     "info_not_none",
     "daysback_anonymize_info",
@@ -4230,8 +4268,9 @@ def anonymize_info(
             ``None``.
     - proj_id
             Zeros.
-    - proc_history
-            Dates use the ``meas_date`` logic, and experimenter a default string.
+    - proc_history, hpi_meas
+            Dates and IDs use the ``meas_date`` logic, and experimenter a default
+            string.
     - helium_info, device_info
             Dates use the ``meas_date`` logic, meta info uses defaults.
 
@@ -4260,9 +4299,8 @@ def anonymize_info(
     default_sex = 0
     default_desc = "Anonymized using a time shift to preserve age at acquisition"
 
-    none_meas_date = info["meas_date"] is None
-
-    if none_meas_date:
+    if info["meas_date"] is None:
+        delta_t = None
         if daysback is not None:
             warn(
                 'Input info has "meas_date" set to None. '
@@ -4278,24 +4316,11 @@ def anonymize_info(
         with info._unlock():
             info["meas_date"] = info["meas_date"] - delta_t
 
-    # file_id and meas_id
-    for key in ("file_id", "meas_id"):
-        value = info.get(key)
-        if value is not None:
-            assert "msecs" not in value
-            if none_meas_date or ((value["secs"], value["usecs"]) == DATE_NONE):
-                # Don't try to shift backwards in time when no measurement
-                # date is available or when file_id is already a place holder
-                tmp = DATE_NONE
-            else:
-                tmp = _add_timedelta_to_stamp((value["secs"], value["usecs"]), -delta_t)
-            value["secs"] = tmp[0]
-            value["usecs"] = tmp[1]
-            # The following copy is needed for a test CTF dataset
-            # otherwise value['machid'][:] = 0 would suffice
-            _tmp = value["machid"].copy()
-            _tmp[:] = 0
-            value["machid"] = _tmp
+    # IDs nested in hpi_meas and proc_history become DATE_NONE if shifting would
+    # overflow them, but file_id and meas_id overflowing is an error
+    for name, value in _iter_info_ids(info):
+        overflow_none = name not in ("['file_id']", "['meas_id']")
+        _anonymize_id(value, delta_t, overflow_none=overflow_none)
 
     # subject info
     subject_info = info.get("subject_info")
@@ -4321,7 +4346,7 @@ def anonymize_info(
                 subject_info[key] = default_str
 
         # anonymize the subject birthday
-        if none_meas_date:
+        if delta_t is None:
             subject_info.pop("birthday", None)
         elif subject_info.get("birthday") is not None:
             subject_info["birthday"] = subject_info["birthday"] - delta_t
@@ -4340,33 +4365,19 @@ def anonymize_info(
         if info["utc_offset"] is not None:
             info["utc_offset"] = None
 
-    proc_hist = info.get("proc_history")
-    if proc_hist is not None:
-        for record in proc_hist:
-            record["block_id"]["machid"][:] = 0
-            record["experimenter"] = default_str
-            if none_meas_date:
-                record["block_id"]["secs"] = DATE_NONE[0]
-                record["block_id"]["usecs"] = DATE_NONE[1]
-                record["date"] = DATE_NONE
-            else:
-                this_t0 = (record["block_id"]["secs"], record["block_id"]["usecs"])
-                if this_t0 == DATE_NONE:
-                    this_t1 = DATE_NONE
-                else:
-                    this_t1 = _add_timedelta_to_stamp(this_t0, -delta_t)
-                record["block_id"]["secs"] = this_t1[0]
-                record["block_id"]["usecs"] = this_t1[1]
-                this_date = tuple(record["date"])
-                if this_date != DATE_NONE:
-                    this_date = _add_timedelta_to_stamp(this_date, -delta_t)
-                record["date"] = this_date
+    for record in info.get("proc_history") or ():
+        record["experimenter"] = default_str
+        this_date = tuple(record["date"])
+        if delta_t is None or this_date == DATE_NONE:
+            record["date"] = DATE_NONE
+        else:
+            record["date"] = _add_timedelta_to_stamp(this_date, -delta_t)
 
     hi = info.get("helium_info")
     if hi is not None:
         if hi.get("orig_file_guid") is not None:
             hi["orig_file_guid"] = default_str
-        if none_meas_date and hi.get("meas_date") is not None:
+        if delta_t is None and hi.get("meas_date") is not None:
             hi["meas_date"] = _ensure_meas_date_none_or_dt(DATE_NONE)
         elif hi.get("meas_date") is not None:
             hi["meas_date"] = hi["meas_date"] - delta_t

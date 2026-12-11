@@ -1285,3 +1285,33 @@ def test_crop_reset_first_samp_alignment(
     assert raw.first_samp == 0
     assert raw.last_samp == raw.n_times - 1
     assert raw.get_data()[0, 0] == 600
+
+
+@pytest.mark.parametrize("return_times", [False, True])
+@pytest.mark.parametrize("preload", [False, True])
+def test_get_data_omit_segments(tmp_path, preload, return_times):
+    """Test annotation omission with selected channels and times."""
+    data = np.arange(3000, dtype=float).reshape(3, 1000)
+    raw = RawArray(data, create_info(3, 100, "eeg"))
+    raw.set_annotations(Annotations([2, 6], [1, 2], "BAD"))
+
+    fname = tmp_path / "test_raw.fif"
+    raw.save(fname, fmt="double")
+    raw = read_raw_fif(fname, preload=preload)
+
+    picks = [2, 0]
+    keep = np.r_[100:200, 300:600, 800:900]
+    result = raw.get_data(
+        picks=picks,
+        start=100,
+        stop=900,
+        reject_by_annotation="omit",
+        return_times=return_times,
+    )
+
+    if return_times:
+        result, times = result
+        np.testing.assert_array_equal(times, keep / 100)
+
+    np.testing.assert_array_equal(result, data[np.ix_(picks, keep)])
+    raw.close()

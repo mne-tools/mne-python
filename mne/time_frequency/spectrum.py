@@ -794,10 +794,14 @@ class BaseSpectrum(ContainsMixin, UpdateChannelsMixin):
             "channel",
             "freq",
         )
-        if method_kw.get("average", "") in (None, False):
+        is_unagged = (
+            self.method == "welch" or method_kw.get("n_per_seg") is not None
+        ) and method_kw.get("average", "") in (None, False)
+        if is_unagged:
             self._dims += ("segment",)
         if self._returns_complex_tapers(**method_kw):
-            self._dims = self._dims[:-1] + ("taper",) + self._dims[-1:]
+            freq_idx = -2 if is_unagged else -1
+            self._dims = self._dims[:freq_idx] + ("taper",) + self._dims[freq_idx:]
         # record data type (for repr and html_repr)
         self._data_type = (
             "Fourier Coefficients"
@@ -915,12 +919,18 @@ class BaseSpectrum(ContainsMixin, UpdateChannelsMixin):
         # (and then deleted afterwards)
         self._shape = (len(self.ch_names), len(self.freqs))
         # append n_welch_segments (use "" as .get() default since None considered valid)
-        if method_kw.get("average", "") in (None, False):
-            n_welch_segments = _compute_n_welch_segments(data.shape[-1], method_kw)
-            self._shape += (n_welch_segments,)
+        is_unagged = (
+            self.method == "welch" or method_kw.get("n_per_seg") is not None
+        ) and method_kw.get("average", "") in (None, False)
+        if is_unagged:
+            n_segments = _compute_n_segments(data.shape[-1], self.method, method_kw)
+            self._shape += (n_segments,)
         # insert n_tapers
         if self._returns_complex_tapers(**method_kw):
-            self._shape = self._shape[:-1] + (self._weights.size,) + self._shape[-1:]
+            freq_idx = -2 if is_unagged else -1
+            self._shape = (
+                self._shape[:freq_idx] + (self._weights.size,) + self._shape[freq_idx:]
+            )
         # we don't need these anymore, and they make save/load harder
         del self._picks
         del self._psd_func
@@ -2186,9 +2196,24 @@ def _check_data_shape(data, info, freqs, dim_names, weights, is_epoched):
             f"The number of frequencies in `data` ({got_n_freq}) must match the number "
             f"of elements in `freqs` ({want_n_freq})."
         )
+    if np.any(freqs < 0):
+        raise ValueError(
+            "Frequencies must be non-negative (i.e., representing a one-sided "
+            "spectrum), got negative frequencies."
+        )
+    if np.any(freqs > info["sfreq"] / 2):
+        raise ValueError(
+            f"Frequencies cannot exceed the Nyquist frequency ({info['sfreq'] / 2} Hz)."
+        )
 
 
-@fill_doc_static("info_not_none", "freqs_tfr_array", "verbose", "notes_spectrum_array")
+@fill_doc_static(
+    "info_not_none",
+    "freqs_tfr_array",
+    "verbose",
+    "warn_spectrum_array",
+    "notes_spectrum_array",
+)
 class SpectrumArray(Spectrum):
     """Data object for precomputed spectral data (in NumPy array format).
 
@@ -2228,6 +2253,10 @@ class SpectrumArray(Spectrum):
 
     Notes
     -----
+    .. warning:: Input validation is minimal. Inconsistently or incorrectly
+                 specifying parameters can lead to unexpected errors or
+                 incorrect results downstream.
+
     If the data passed in is real-valued, it is assumed to represent spectral *power*
     (not amplitude, phase, etc), and downstream methods (such as
     :meth:`~mne.time_frequency.SpectrumArray.plot`) assume power data. If you pass in
@@ -2553,6 +2582,7 @@ class EpochsSpectrum(BaseSpectrum, GetEpochsMixin):
     "events_epochs",
     "event_id",
     "verbose",
+    "warn_spectrum_array",
     "notes_spectrum_array",
 )
 class EpochsSpectrumArray(EpochsSpectrum):
@@ -2607,6 +2637,10 @@ class EpochsSpectrumArray(EpochsSpectrum):
 
     Notes
     -----
+    .. warning:: Input validation is minimal. Inconsistently or incorrectly
+                 specifying parameters can lead to unexpected errors or
+                 incorrect results downstream.
+
     If the data passed in is real-valued, it is assumed to represent spectral *power*
     (not amplitude, phase, etc), and downstream methods (such as
     :meth:`~mne.time_frequency.SpectrumArray.plot`) assume power data. If you pass in
@@ -2790,7 +2824,11 @@ def _check_ci(ci):
     return ci
 
 
-def _compute_n_welch_segments(n_times, method_kw):
+def _compute_n_segments(n_times, method, method_kw):
+    if method == "multitaper":  # mirror the clipping in psd_array_multitaper
+        n_per_seg = min(method_kw["n_per_seg"], n_times)
+        n_overlap = method_kw.get("n_overlap", 0)
+        return (n_times - n_overlap) // (n_per_seg - n_overlap)
     # get default values from psd_array_welch
     _defaults = dict()
     for param in ("n_fft", "n_per_seg", "n_overlap"):

@@ -55,7 +55,9 @@ raw = mne.io.read_raw_edf(raw_fname, preload=True)
 eegbci.standardize(raw)
 
 # Read and set the EEG electrode locations using an anatomically
-# shaped 10-05 montage:
+# shaped 10-05 montage, whose positions are already in fsaverage (MNI) space.
+# Cap montages such as "biosemi64" or "easycap-M1" are idealized spheres
+# (95 mm radius) and will not line up with the fsaverage head:
 montage = mne.channels.make_standard_montage("fsaverage_1005")
 raw.set_montage(montage)
 raw.set_eeg_reference(projection=True)  # needed for inverse modeling
@@ -70,6 +72,16 @@ mne.viz.plot_alignment(
     mri_fiducials=True,
     dig="fiducials",
 )
+
+# %%
+# The forward model uses the EEG positions projected onto the scalp
+# (``eeg="projected"`` above). These positions can be obtained as a
+# :class:`~mne.channels.DigMontage` with
+# :meth:`~mne.channels.DigMontage.project_onto_scalp`, using the
+# same BEM as the forward model:
+
+montage_proj = raw.get_montage().project_onto_scalp(trans, bem)
+montage_proj.plot()
 
 # %%
 # Setup source space and compute forward

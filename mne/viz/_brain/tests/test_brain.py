@@ -32,13 +32,15 @@ from mne import (
 )
 from mne.channels import make_dig_montage
 from mne.datasets import testing
+from mne.gui import coregistration, dipolefit
 from mne.io import read_info
 from mne.label import read_label
 from mne.minimum_norm import apply_inverse, make_inverse_operator
+from mne.report import Report
 from mne.source_estimate import _BaseSourceEstimate
 from mne.source_space import read_source_spaces, setup_volume_source_space
 from mne.utils import catch_logging, check_version
-from mne.viz import ui_events
+from mne.viz import close_3d_figure, ui_events
 from mne.viz._brain import Brain, LayeredMesh, _BrainScraper, _LinkViewer
 from mne.viz._brain._brain import _auto_scalar_bar_fmt
 from mne.viz._brain.colormap import calculate_lut
@@ -99,7 +101,7 @@ class TstVTKPicker:
         """Return the picked position."""
         if self.hemi == "vol":
             self.point_id = self.cell_id
-            return self.brain._data["vol"]["grid_coords"][self.cell_id]
+            return self.brain._data.hemis["vol"].grid_coords[self.cell_id]
         else:
             vtk_cell = self.mesh.GetCell(self.cell_id)
             cell = [
@@ -221,6 +223,41 @@ def test_brain_data_gc(renderer_interactive_pyvistaqt, brain_gc):
     """Test that a version of Brain with added data gets GC'ed."""
     brain = _create_testing_brain(hemi="both", show_traces="vertex")
     brain.close()
+
+
+def _reload_fail(name):
+    raise RuntimeError(f"Should not load another 3D backend, got {name}")
+
+
+@testing.requires_testing_data
+def test_brain_offscreen(renderer_offscreen, brain_gc, monkeypatch):
+    """Test what is specific to the offscreen backend: no window, no time viewer."""
+    stc = read_source_estimate(fname_stc, subject=subject)
+    kwargs = dict(subjects_dir=subjects_dir, hemi="lh", size=(300, 250))
+    # asking for the time viewer fails before a Brain is created
+    brains = set(Brain._instances)
+    for bad in (dict(time_viewer=True), dict(show_traces=True)):
+        with pytest.raises(RuntimeError, match="time viewer is not available"):
+            stc.plot(**kwargs, **bad)
+    assert set(Brain._instances) == brains
+    brain = stc.plot(**kwargs)  # time_viewer="auto" resolves to no time viewer
+    assert not brain.time_viewer
+    with pytest.raises(RuntimeError, match="time viewer is not available"):
+        brain.setup_time_viewer()
+    brain.add_annotation("aparc")  # without the hover labels
+    assert brain.screenshot().shape == (250, 300, 3)
+    # closing the figure rather than the Brain cleans up the Brain too
+    close_3d_figure(brain._renderer.figure)
+    assert brain._cleaned
+    # a report does not fall back to its default of pyvistaqt
+    monkeypatch.setattr(renderer_offscreen, "_reload_backend", _reload_fail)
+    Report().add_stc(stc, "stc", subjects_dir=subjects_dir, n_time_points=1)
+    monkeypatch.undo()
+    for gui, kwargs_gui in ((coregistration, {}), (dipolefit, dict(evoked=None))):
+        with pytest.raises(RuntimeError, match="GUI is not available"):
+            gui(**kwargs_gui)
+    stc.subject = "fsaverage"  # wrong, but it has the patch files a flat map needs
+    stc.plot(surface="flat", **kwargs).close()
 
 
 @testing.requires_testing_data
@@ -440,7 +477,7 @@ def test_brain_init(renderer_pyvistaqt, tmp_path, pixel_ratio, brain_gc):
     assert "data" in brain._all_data and "overlay2" in brain._all_data
     assert "data" in lm._overlays and "overlay2" in lm._overlays
     assert brain._active_data_key == "overlay2"
-    assert brain._all_data["overlay2"]["colorbar_fmt"] is None
+    assert brain._all_data["overlay2"].colorbar_fmt is None
     brain.add_data(
         hemi_data,
         fmin=fmin,
@@ -454,7 +491,7 @@ def test_brain_init(renderer_pyvistaqt, tmp_path, pixel_ratio, brain_gc):
         remove_existing=False,
         colorbar_kwargs=dict(fmt="%.1f"),
     )
-    assert brain._all_data["overlay3"]["colorbar_fmt"] == "%.1f"
+    assert brain._all_data["overlay3"].colorbar_fmt == "%.1f"
     brain.remove_data()
     assert "data" not in brain._actors
     assert "time_change" not in ui_events._get_event_channel(brain)
@@ -624,16 +661,41 @@ def test_surface_controls(renderer_interactive_pyvistaqt, brain_gc):
     vertex_id = sphere["vertex_id"]
     old_center = np.array(sphere["mesh"].center)
 
+    brain.add_foci([vertex_id], coords_as_verts=True, hemi="lh")
+    foci = brain._foci_data["lh"]["on_surface"][0]["glyph"]
+    brain.show_view(azimuth=30, elevation=60)  # the morph keeps the user's view
+    view = brain._renderer.get_camera()[2:4]
+    # what the mouse rotates about, relative to the center of the brain
+    focal_point = brain.plotter.camera.focal_point
+    focal_point -= (old_coords.min(axis=0) + old_coords.max(axis=0)) / 2
     brain.set_surf("white")
+    assert_allclose(brain._renderer.get_camera()[2:4], view, atol=1e-6)
+    coords = brain.geo["lh"].coords
+    center = (coords.min(axis=0) + coords.max(axis=0)) / 2
+    assert_allclose(brain.plotter.camera.focal_point - center, focal_point, atol=1e-4)
     assert brain._surf == "white"
     assert not np.allclose(brain.geo["lh"].coords, old_coords)
     assert brain.layered_meshes["lh"]._vertices is brain.geo["lh"].coords
     new_center = np.array(sphere["mesh"].center)
     assert not np.allclose(new_center, old_center)
     assert_allclose(new_center, brain.geo["lh"].coords[vertex_id])
+    assert_allclose(foci.center, brain.geo["lh"].coords[vertex_id], atol=1e-4)
 
     brain.set_surf("white")  # no-op, same surf
     assert brain._surf == "white"
+
+    white = brain.geo["lh"].coords
+    brain.widgets["unfold"].set_value(1.0)
+    assert brain.widgets["surf"].get_value() == brain._surf == "inflated"
+    inflated = brain.geo["lh"].coords
+    brain.set_unfold(0.5)
+    assert_allclose(brain.geo["lh"].coords, (white + inflated) / 2)
+    assert brain.widgets["unfold"].get_value() == 0.5
+    assert brain.widgets["surf"].get_value() == brain._surf == "white"
+    with pytest.raises(ValueError, match="between 0 and 2"):
+        brain.set_unfold(3)
+    with pytest.raises(FileNotFoundError, match="no flatmap surface file"):
+        brain.set_unfold(1.5)  # "sample" has no flat patch to unfold to
 
     assert not brain.silhouette
     brain.set_silhouette_line_width(3.0)
@@ -663,7 +725,7 @@ def test_brain_flat(renderer_interactive_pyvistaqt, brain_gc):
 
     # start from a 3D surface: switching *to* flat is what has to reframe the
     # camera and retriangulate, so the checks below have to run after a switch
-    brain = Brain("fsaverage", surf="inflated", **kwargs)
+    brain = Brain("fsaverage", surf="white", unfold=1, **kwargs)  # i.e., inflated
     n_vertices = len(brain.geo["lh"].coords)
     brain.add_data(
         np.zeros((n_vertices, 3)),
@@ -679,6 +741,10 @@ def test_brain_flat(renderer_interactive_pyvistaqt, brain_gc):
     mesh = brain.layered_meshes["lh"]
     n_faces_3d = mesh._polydata.n_cells
     coords_3d = brain.geo["lh"].coords.copy()
+
+    brain.set_unfold(1.5)
+    assert mesh._polydata.n_cells < n_faces_3d
+    assert brain._surf == "inflated" and brain.interaction == "trackball"
 
     # a flat patch drops the triangles outside it, but keeps every vertex, so
     # the overlays stay valid
@@ -728,9 +794,7 @@ def test_brain_flat(renderer_interactive_pyvistaqt, brain_gc):
     assert len(brain._picked_patches["lh"]) == 0
 
     # switching back to 3D restores the triangulation, geometry and controls
-    # (it warns because the annotation picked above does not move with it)
-    with pytest.warns(RuntimeWarning, match="Foci and label"):
-        brain.set_surf("inflated")
+    brain.set_surf("inflated")
     assert mesh._polydata.n_cells == n_faces_3d
     assert mesh._polydata.n_cells > n_faces_flat
     assert_allclose(brain.geo["lh"].coords, coords_3d, atol=0)
@@ -1245,14 +1309,14 @@ def test_brain_time_viewer(renderer_interactive_pyvistaqt, pixel_ratio, brain_gc
     # the dock follows limits that get bumped to keep fmin <= fmid <= fmax
     brain.update_lut(fmin=0.25)
     for key, val in dict(fmin=0.25, fmid=0.25, fmax=0.3).items():
-        val *= brain._data["fscale"]
+        val *= brain._data.fscale
         assert brain.widgets[key].get_value() == pytest.approx(val)
         assert brain.widgets[f"entry_{key}"].get_value() == pytest.approx(val)
     from mne.utils import use_log_level
 
     with use_log_level("debug"):
         brain.update_lut(fmin=12.0)
-    assert brain._data["fmin"] == 12.0
+    assert brain._data.fmin == 12.0
     brain.update_lut(fmax=4.0)
     _assert_brain_range(brain, [4.0, 4.0])
     brain.update_lut(fmid=6.0)
@@ -1363,8 +1427,8 @@ def test_brain_overlay_switch_label_mode(renderer_interactive_pyvistaqt, brain_g
     """
     brain = _create_testing_brain(hemi="lh", show_traces="label", initial_time=0)
     assert brain.traces_mode == "label"
-    vertices = brain._all_data["data"]["lh"]["vertices"]
-    time = brain._all_data["data"]["time"]
+    vertices = brain._all_data["data"].hemis["lh"].vertices
+    time = brain._all_data["data"].time
     array2 = np.zeros((len(vertices), len(time)))
     array2[0] = 1.0
     brain.add_data(
@@ -1418,7 +1482,7 @@ def test_brain_traces_basic(renderer_interactive_pyvistaqt, hemi, src, brain_gc)
         initial_time=0,
     )
     if src == "surface":
-        brain._data["src"] = None  # test src=None
+        brain._data.src = None  # test src=None
     if src in ("surface", "vector", "mixed"):
         assert brain.show_traces
         assert brain.traces_mode == "label"
@@ -1534,8 +1598,8 @@ def test_brain_traces_vertex(
     for idx, current_hemi in enumerate(hemi_str):
         assert len(spheres) == 0
         if current_hemi == "vol":
-            current_mesh = brain._data["vol"]["grid"]
-            vertices = brain._data["vol"]["vertices"]
+            current_mesh = brain._data.hemis["vol"].grid
+            vertices = brain._data.hemis["vol"].vertices
             values = current_mesh.point_data["values"][vertices]
             cell_id = vertices[np.argmax(np.abs(values))]
         else:
@@ -1586,10 +1650,10 @@ def test_brain_traces_vertex(
         assert len(spheres) < old_len
 
     if src == "vector":
-        glyph_dataset = brain._data["lh"]["glyph_dataset"]
-        vertices = brain._data["lh"]["vertices"]
+        glyph_dataset = brain._data.hemis["lh"].glyph_dataset
+        vertices = brain._data.hemis["lh"].vertices
         old_points = np.array(glyph_dataset.points)
-        with pytest.warns(RuntimeWarning, match="Foci and label"):
+        with pytest.warns(RuntimeWarning, match="Foci added with coordinates"):
             brain.set_surf("inflated")
         new_points = np.array(glyph_dataset.points)
         assert not np.allclose(old_points, new_points)
@@ -1740,12 +1804,12 @@ def test_brain_native_trace_list(renderer_interactive_pyvistaqt, brain_gc):
     # the data_key widget before set_data_smoothing, crashing on decimated
     # overlays)
     peak1 = brain._peak_vertices["lh"]
-    vertices2 = brain._all_data["data"]["lh"]["vertices"]
+    vertices2 = brain._all_data["data"].hemis["lh"].vertices
     peak2 = int(vertices2[-1] if peak1 != vertices2[-1] else vertices2[-2])
     manual_vertex = next(v for v in (0, 1, 2) if v not in (peak1, peak2))
     ui_events.publish(brain, ui_events.VertexSelect(hemi="lh", vertex_id=manual_vertex))
     assert ("lh", manual_vertex) in brain._picked_points
-    time = brain._all_data["data"]["time"]
+    time = brain._all_data["data"].time
     array2 = np.zeros((len(vertices2), len(time)))
     array2[np.searchsorted(vertices2, peak2)] = 1.0
     brain.add_data(
@@ -1787,7 +1851,7 @@ def test_brain_native_trace_list(renderer_interactive_pyvistaqt, brain_gc):
     peak_line1 = brain._picked_points[("lh", peak1)][0]["line"]
     y1 = peak_line1.get_ydata().copy()
     brain.add_data(
-        2.0 * brain._all_data["data"]["lh"]["array"],
+        2.0 * brain._all_data["data"].hemis["lh"].array,
         fmin=0.0,
         fmid=0.5,
         fmax=1.0,
@@ -1930,7 +1994,7 @@ def test_brain_click_picking(renderer_interactive_pyvistaqt, brain_gc, qtbot, sr
             initial_time=0,
             volume_options=None,  # for speed, don't upsample
         )
-        brain._data[hemi]["grid_volume_pos"].SetVisibility(True)
+        brain._data.hemis[hemi].grid_volume_pos.SetVisibility(True)
         brain.plotter.reset_camera()
     with qtbot.waitExposed(brain.plotter.app_window):
         brain.show()
@@ -1943,9 +2007,9 @@ def test_brain_click_picking(renderer_interactive_pyvistaqt, brain_gc, qtbot, sr
     else:
         # aim at the source point farthest from the peak so the click adds a
         # new vertex instead of hitting the already-picked one
-        vertices = brain._data[hemi]["vertices"]
-        coords = brain._data[hemi]["grid_coords"][vertices]
-        peak_pos = brain._data[hemi]["grid_coords"][peak_key[1]]
+        vertices = brain._data.hemis[hemi].vertices
+        coords = brain._data.hemis[hemi].grid_coords[vertices]
+        peak_pos = brain._data.hemis[hemi].grid_coords[peak_key[1]]
         target = coords[np.argmax(np.linalg.norm(coords - peak_pos, axis=1))]
         point = _world_to_widget_point(brain, widget, target)
     events = list()
@@ -2025,7 +2089,7 @@ def test_brain_click_picking_label(renderer_interactive_pyvistaqt, brain_gc, qtb
     line = label._line
     assert brain._trace_display_label(line) == f"{label.name[:-3]} (LH)"
     # only the (decimated) source vertices within the label count
-    n_vertices = np.intersect1d(label.vertices, brain._data["stc"].vertices[0]).size
+    n_vertices = np.intersect1d(label.vertices, brain._data.stc.vertices[0]).size
     assert 0 < n_vertices < len(label.vertices)
     assert brain._trace_display_subtitle(line) == (
         f"{n_vertices} vertices, mode: {brain.label_extract_mode}"
@@ -2049,11 +2113,11 @@ def test_brain_click_picking_label(renderer_interactive_pyvistaqt, brain_gc, qtb
     QTest.keyClick(widget, Qt.Key_C)
     assert len(brain._picked_patches["lh"]) == 0
     # auto-scaling and restore shortcuts
-    fmax = brain._data["fmax"]
+    fmax = brain._data.fmax
     QTest.keyClick(widget, Qt.Key_S)
-    assert brain._data["fmax"] != fmax
+    assert brain._data.fmax != fmax
     QTest.keyClick(widget, Qt.Key_R)
-    assert brain._data["fmax"] == fmax
+    assert brain._data.fmax == fmax
     # arrow keys rotate the camera
     azimuth = brain._renderer.get_camera(rigid=brain._rigid)[2]
     QTest.keyClick(widget, Qt.Key_Left)
@@ -2086,7 +2150,7 @@ def test_brain_traces_colormap(renderer_interactive_pyvistaqt, brain_gc, src):
         add_data_kwargs=dict(colorbar_kwargs=dict(n_labels=3)),
     )
     # mne_analyze should be chosen
-    ctab = brain._data["ctable"]
+    ctab = brain._data.ctable
     assert_array_equal(ctab[0], [0, 255, 255, 255])  # opaque cyan
     assert_array_equal(ctab[-1], [255, 255, 0, 255])  # opaque yellow
     assert_allclose(ctab[len(ctab) // 2], [128, 128, 128, 0], atol=3)
@@ -2095,9 +2159,9 @@ def test_brain_traces_colormap(renderer_interactive_pyvistaqt, brain_gc, src):
         # a MIP plus a MinIP: VTK does no depth intermixing between volume
         # actors, so a pair of them composites in the order they were added and
         # the negative half would hide the positive half from every angle.
-        vol = brain._data["vol"]
-        assert vol["grid_volume_neg"] is None
-        grid = vol["grid"]
+        vol = brain._data.hemis["vol"]
+        assert vol.grid_volume_neg is None
+        grid = vol.grid
         values = np.asarray(grid.point_data["values"])
         rgba = np.asarray(grid.point_data["rgba"])
         # component 3 is the magnitude that the projection maximizes over, so
@@ -2309,20 +2373,28 @@ def test_auto_scalar_bar_fmt():
 def test_brain_ui_events(renderer_interactive_pyvistaqt, brain_gc):
     """Test responding to Brain related UI events."""
     brain = _create_testing_brain(hemi="lh", show_traces="vertex")
+    # each event must render once: a notebook backend redraws the whole scene
+    renders, update = list(), brain._renderer._update
+    brain._renderer._update = lambda: (renders.append(1), update())
 
-    ui_events.publish(brain, ui_events.TimeChange(time=1))
-    assert brain._current_time == 1
+    new_time = brain._times[-1]
+    assert brain._current_time != new_time  # so this is a change
+    ui_events.publish(brain, ui_events.TimeChange(time=new_time))
+    assert brain._current_time == new_time
+    assert len(renders) == 1
 
     ui_events.publish(brain, ui_events.VertexSelect(hemi="lh", vertex_id=1))
     assert 1 in brain.get_picked_points()["lh"]
 
+    n_renders = len(renders)
     ui_events.publish(
         brain,
         ui_events.ColormapRange(
             kind="distributed_source_power", fmin=1, fmid=2, fmax=3, alpha=True
         ),
     )
-    assert_array_equal(brain._data["ctable"][:3, 3], [0, 2, 4])
+    assert_array_equal(brain._data.ctable[:3, 3], [0, 2, 4])
+    assert len(renders) == n_renders + 1
 
     # This event should be ignored.
     ui_events.publish(
@@ -2332,7 +2404,7 @@ def test_brain_ui_events(renderer_interactive_pyvistaqt, brain_gc):
         ),
     )
     # Should remain unchanged.
-    assert_array_equal(brain._data["ctable"][:3, 3], [0, 2, 4])
+    assert_array_equal(brain._data.ctable[:3, 3], [0, 2, 4])
 
     # Test effect of vertex selection publishing.
     events = list()
@@ -2340,7 +2412,7 @@ def test_brain_ui_events(renderer_interactive_pyvistaqt, brain_gc):
 
     mesh = brain.layered_meshes["lh"]._polydata
     faces = brain.geo["lh"].faces
-    vertices = brain._data["lh"]["vertices"]
+    vertices = brain._data.hemis["lh"].vertices
     smooth_mat = brain.act_data_smooth["lh"][1]
 
     # each for existing and missing source vertex cases

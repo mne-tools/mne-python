@@ -1719,7 +1719,7 @@ def _reslice_normalize(img, zooms):
     img_affine = img.affine
     img = _get_img_fdata(img)
     if zooms is not None:
-        img, img_affine = reslice(img, img_affine, img_zooms, zooms)
+        img, img_affine = reslice(img, img_affine, img_zooms, new_zooms=zooms)
     img /= img.max()  # normalize
     return img, img_affine
 
@@ -2112,18 +2112,34 @@ def apply_volume_registration_points(
     montage.apply_trans(trans)  # to moving surface RAS
 
     locs = np.array(list(montage.get_positions()["ch_pos"].values()))
+    locs = _apply_volume_registration_to_points(
+        locs, moving_mgh, static_mgh, reg_affine, sdr_morph
+    )
 
+    montage_kwargs["coord_frame"] = "mri"
+    montage_kwargs["ch_pos"] = {ch: loc for ch, loc in zip(montage.ch_names, locs)}
+    montage2 = make_dig_montage(**montage_kwargs)
+
+    trans2 = compute_native_head_t(montage2)
+    info2 = info.copy()
+    info2.set_montage(montage2)  # converts to head coordinates
+
+    return info2, trans2
+
+
+def _apply_volume_registration_to_points(locs, moving, static, reg_affine, sdr_morph):
+    """Warp points (in m) from moving to static FreeSurfer surface RAS."""
     locs = apply_trans(
         Transform(  # to moving voxels
             fro="mri",
             to="mri_voxel",
-            trans=np.linalg.inv(moving_mgh.header.get_vox2ras_tkr()),
+            trans=np.linalg.inv(moving.header.get_vox2ras_tkr()),
         ),
         locs * 1000,
     )
     locs = apply_trans(
         Transform(  # to moving ras
-            fro="mri_voxel", to="ras", trans=moving_mgh.header.get_vox2ras()
+            fro="mri_voxel", to="ras", trans=moving.header.get_vox2ras()
         ),
         locs,
     )
@@ -2144,29 +2160,19 @@ def apply_volume_registration_points(
         Transform(  # to static voxels
             fro="ras",
             to="mri_voxel",
-            trans=np.linalg.inv(static_mgh.header.get_vox2ras()),
+            trans=np.linalg.inv(static.header.get_vox2ras()),
         ),
         locs,
     )
-    locs = (
+    return (
         apply_trans(
             Transform(  # to static surface RAS
-                fro="mri_voxel", to="mri", trans=static_mgh.header.get_vox2ras_tkr()
+                fro="mri_voxel", to="mri", trans=static.header.get_vox2ras_tkr()
             ),
             locs,
         )
         / 1000
     )
-
-    montage_kwargs["coord_frame"] = "mri"
-    montage_kwargs["ch_pos"] = {ch: loc for ch, loc in zip(montage.ch_names, locs)}
-    montage2 = make_dig_montage(**montage_kwargs)
-
-    trans2 = compute_native_head_t(montage2)
-    info2 = info.copy()
-    info2.set_montage(montage2)  # converts to head coordinates
-
-    return info2, trans2
 
 
 class _MatchedDisplacementFieldInterpolator:

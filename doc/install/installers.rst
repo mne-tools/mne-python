@@ -17,7 +17,7 @@ Platform-specific installers
         :class-content: text-center
         :name: install-linux
 
-        .. button-link:: https://github.com/mne-tools/mne-installers/releases/download/v1.13.2/MNE-Python-1.13.2_0-Linux.sh
+        .. button-link:: https://github.com/mne-tools/mne-installers/releases/latest/download/MNE-Python-Linux.sh
             :ref-type: ref
             :color: primary
             :shadow:
@@ -25,20 +25,20 @@ Platform-specific installers
 
             |cloud-arrow-down| |ensp| Download for Linux
 
-        **Supported platforms:** Ubuntu 20.04 (Focal Fossa) and newer
+        **Supported platforms:** Linux with glibc 2.28 or newer (e.g., Ubuntu 20.04, Debian 10, RHEL 8)
 
         Run the installer in a terminal via:
 
         .. code-block:: console
 
-            $ sh ./MNE-Python-1.13.2_0-Linux.sh
+            $ sh ./MNE-Python-Linux.sh
 
 
     .. tab-item:: macOS (Intel)
         :class-content: text-center
         :name: install-macos-intel
 
-        .. button-link:: https://github.com/mne-tools/mne-installers/releases/download/v1.13.2/MNE-Python-1.13.2_0-macOS_Intel.pkg
+        .. button-link:: https://github.com/mne-tools/mne-installers/releases/latest/download/MNE-Python-macOS_Intel.pkg
             :ref-type: ref
             :color: primary
             :shadow:
@@ -47,14 +47,14 @@ Platform-specific installers
             |cloud-arrow-down| |ensp| Download for macOS (Intel)
 
         **Supported platforms:**
-        macOS 10.15 (Catalina) and newer
+        macOS 14 (Sonoma) and newer
 
 
     .. tab-item:: macOS (Apple Silicon)
         :class-content: text-center
         :name: install-macos-apple
 
-        .. button-link:: https://github.com/mne-tools/mne-installers/releases/download/v1.13.2/MNE-Python-1.13.2_0-macOS_M1.pkg
+        .. button-link:: https://github.com/mne-tools/mne-installers/releases/latest/download/MNE-Python-macOS_M1.pkg
             :ref-type: ref
             :color: primary
             :shadow:
@@ -64,13 +64,13 @@ Platform-specific installers
 
 
         **Supported platforms:**
-        macOS 10.15 (Catalina) and newer
+        macOS 15.5 (Sequoia) and newer
 
     .. tab-item:: Windows
         :class-content: text-center
         :name: install-windows
 
-        .. button-link:: https://github.com/mne-tools/mne-installers/releases/download/v1.13.2/MNE-Python-1.13.2_0-Windows.exe
+        .. button-link:: https://github.com/mne-tools/mne-installers/releases/latest/download/MNE-Python-Windows.exe
             :ref-type: ref
             :color: primary
             :shadow:
@@ -99,7 +99,6 @@ Platform-specific installers
 
 .. raw:: html
 
-   <script async="async" src="../_static/js/update_installer_version.js"></script>
    <script async="async" src="../_static/js/set_installer_tab.js"></script>
 
 First steps
@@ -164,7 +163,7 @@ To remove the MNE-Python distribution provided by our installers above:
            .. code-block:: bash
 
                $ which python
-               /home/username/mne-python/1.13.2_0/bin/python
+               /home/username/mne-python/X.Y.Z_0/bin/python
                $ rm -Rf /home/$USER/mne-python
                $ rm /home/$USER/.local/share/applications/mne-python-*.desktop
 
@@ -178,7 +177,7 @@ To remove the MNE-Python distribution provided by our installers above:
            .. code-block:: bash
 
                $ which python
-               /Users/username/Applications/MNE-Python/1.13.2_0/.mne-python/bin/python
+               /Users/username/Applications/MNE-Python/X.Y.Z_0/.mne-python/bin/python
                $ rm -Rf /Users/$USER/Applications/MNE-Python  # if user-specific
                $ rm -Rf /Applications/MNE-Python              # if system-wide
 

@@ -130,6 +130,8 @@ def test_event_repeated():
     epochs = mne.Epochs(raw, events, event_repeated="merge")
     assert epochs.drop_log == ((), ("MERGE DUPLICATE",))
     assert_array_equal(epochs.selection, [0])
+    # the original events use the merged code, too (gh-12953)
+    assert_array_equal(epochs._orig_events[0], epochs.events[0])
 
 
 def test_handle_event_repeated():
@@ -501,6 +503,46 @@ def _assert_drop_log_types(drop_log):
     assert all(type(s) is str for log in drop_log for s in log), (
         "drop_log[ii][jj] should be built-in str"
     )
+
+
+def test_drop_log_ignored_on_subset(tmp_path):
+    """Test that dropped epochs are marked IGNORED only if excluded (gh-12953)."""
+    data = np.zeros((6, 1, 10))
+    data[[1, 2, 4], 0, 5] = 1.0  # both "stim/right" epochs and one "blank" are bad
+    events = np.array([[10 * ii, 0, code] for ii, code in enumerate([1, 2, 3] * 2)])
+    event_id = {"stim/left": 1, "stim/right": 2, "blank": 3}
+    info = create_info(["EEG044"], 100.0, "eeg")
+    epochs = EpochsArray(data, info, events, event_id=event_id)
+    epochs.drop_bad(reject=dict(eeg=0.5))
+    bad, ign = ("EEG044",), ("IGNORED",)
+    assert epochs.drop_log == ((), bad, bad, (), bad, ())
+    want = {
+        "stim": ((), bad, bad + ign, (), bad, ign),
+        "blank": (ign, bad + ign, bad, ign, bad + ign, ()),
+    }
+    for key, drop_log in want.items():
+        assert epochs[key].drop_log == drop_log
+    # selecting by index (not by event name) does not use the event codes
+    assert epochs[:1].drop_log == ((), bad, bad, ign, bad, ign)
+    # original events survive a FIF round trip
+    fname = tmp_path / "test-epo.fif"
+    epochs.save(fname)
+    epochs_read = read_epochs(fname)
+    assert_array_equal(epochs_read._orig_events, epochs._orig_events)
+    assert epochs_read["stim"].drop_log == want["stim"]
+    # ... and concatenation
+    assert concatenate_epochs([epochs] * 2)["stim"].drop_log == want["stim"] * 2
+    # combine_event_ids remaps the original events, too
+    combined = combine_event_ids(epochs, ["stim/left", "stim/right"], {"stim": 4})
+    assert combined["stim"].drop_log == want["stim"]
+    # with hand-modified event codes or without original events (e.g., old
+    # files), the old behavior is kept
+    recoded = epochs.copy()
+    recoded.events[:, 2] += 10
+    recoded.event_id = {key: val + 10 for key, val in event_id.items()}
+    epochs._orig_events = None
+    for inst in (recoded, epochs):
+        assert inst["stim"].drop_log == ((), bad, bad, (), bad, ign)
 
 
 def test_reject():
@@ -1786,6 +1828,10 @@ def test_split_naming(
     split_fnames = epochs.save(bids_path, verbose=True, **save_kwargs)
     for split_fname in split_fnames:
         assert split_fname.is_file()
+    # Ensure round-trip reading works when passed a BIDSPath with split=None
+    # (Issue #11900)
+    epochs_read = read_epochs(bids_path)
+    assert len(epochs_read) == len(epochs)
 
 
 @pytest.mark.parametrize(
@@ -1907,8 +1953,9 @@ def test_split_many_reset(tmp_path):
     # reset, then it should work
     fname = tmp_path / "temp-reset-epo.fif"
     epochs.reset_drop_log_selection()
-    epochs.save(fname, split_size=split_size, verbose="debug")
-    _assert_splits(fname, 4, mb)
+    saved_fnames = epochs.save(fname, split_size="2MiB", verbose="debug")
+    assert len(saved_fnames) == 5  # original events are written to each part
+    assert all(0 < f.stat().st_size <= 2**21 for f in saved_fnames)
     epochs_read = read_epochs(fname)
     assert_allclose(epochs.get_data(), epochs_read.get_data())
 
@@ -4362,12 +4409,12 @@ def test_make_metadata(all_event_id, row_events, tmin, tmax, keep_first, keep_la
         assert event_name in metadata.columns
 
     # Check the time-locked event's metadata
-    for _, row in metadata.iterrows():
+    for row in metadata.to_dict("records"):
         event_name = row["event_name"]
         assert np.isclose(row[event_name], 0)
 
     # Check non-time-locked events' metadata
-    for row_idx, row in metadata.iterrows():
+    for row_idx, row in zip(metadata.index, metadata.to_dict("records")):
         event_names = sorted(
             set(event_id.keys())
             | set(keep_first)
@@ -5384,6 +5431,53 @@ def test_empty_error(method, epochs_empty):
         pytest.importorskip("pandas")
     with pytest.raises(RuntimeError, match="is empty."):
         getattr(epochs_empty.copy(), method[0])(**method[1])
+
+
+def test_mark_bad_channels_per_epoch():
+    """Test channel-specific epoch rejection."""
+    raw, ev, _ = _get_data(preload=False)
+    ep = Epochs(raw, ev, tmin=0, tmax=0.1, baseline=(0, 0), preload=False)
+    n_epochs, n_ch = len(ep.events), len(ep.ch_names)
+    # create empty mask
+    mask = np.zeros((n_epochs, n_ch), dtype=bool)
+
+    # test data needs to be loaded to disk
+    with pytest.raises(RuntimeError, match="data to be loaded"):
+        ep.mark_bad_channels_per_epoch(mask)
+    ep.load_data()
+
+    # nothing marked
+    assert ep.mark_bad_channels_per_epoch(mask) is ep
+    assert_array_equal(ep.nave_per_channel, n_epochs)
+
+    # test wrong shape
+    with pytest.raises(ValueError, match="reject_mask must have shape"):
+        ep.mark_bad_channels_per_epoch(mask[:, :-1])
+
+    # Test NaNs and nave_per_channel
+    mask[:2, 0] = mask[2, 1] = True
+    ep.mark_bad_channels_per_epoch(mask)
+    data = ep.get_data()
+    assert np.isnan(data[:2, 0]).all() and np.isnan(data[2, 1]).all()
+    expected = n_epochs - mask.sum(axis=0)
+    assert_array_equal(ep.nave_per_channel, expected)
+
+    # Indexing updates nave_per_channel
+    assert_array_equal(ep[:2].nave_per_channel, 2 - mask[:2].sum(axis=0))
+    assert_array_equal(ep[[2, 3]].nave_per_channel, 2 - mask[[2, 3]].sum(axis=0))
+    assert_array_equal(
+        ep.copy().drop([0]).nave_per_channel, n_epochs - 1 - mask[1:].sum(axis=0)
+    )
+    assert_array_equal(ep.copy().pick(ep.ch_names[1:3]).nave_per_channel, expected[1:3])
+    assert_array_equal(
+        ep.copy().drop_channels(ep.ch_names[0]).nave_per_channel, expected[1:]
+    )
+
+    # averaging only warns for channel picks containing NaNs
+    assert ep.average(picks=ep.ch_names[2]).nave == n_epochs
+    with pytest.warns(RuntimeWarning, match="gives NaN for the picked channels"):
+        evoked = ep.average(picks=ep.ch_names[:3])
+    assert np.isnan(evoked.data[:2]).all() and not np.isnan(evoked.data[2]).any()
 
 
 def test_epochs_warn_out_of_bounds_events():

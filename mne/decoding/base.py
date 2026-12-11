@@ -10,6 +10,8 @@ from functools import partial
 from inspect import Parameter, signature
 
 import numpy as np
+
+from ._check import _sklearn  # noqa: F401, isort: skip
 from sklearn import model_selection as models
 from sklearn.base import (  # noqa: F401
     BaseEstimator,
@@ -547,7 +549,7 @@ class LinearModel(MetaEstimatorMixin, BaseEstimator):
         self.model_ = (
             clone(self.model)
             if self.model is not None
-            else LogisticRegression(solver="liblinear", random_state=0)
+            else LogisticRegression(random_state=0)
         )
         self.model_.fit(X, y, **fit_params)
 

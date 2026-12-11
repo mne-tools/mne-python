@@ -458,6 +458,11 @@ def test_fnirs_channel_naming_and_order_custom_chroma():
     assert len(picks) == len(raw.ch_names)
     assert len(picks) == 6
 
+    # Single chromophore data is valid
+    for chroma in ("hbo", "hbr"):
+        info_single = raw.copy().pick(chroma).info
+        assert len(_validate_nirs_info(info_single)) == 3
+
     # Test block creation fails
     ch_names = [
         "S1_D1 hbo",
@@ -563,6 +568,11 @@ def test_optode_loc():
     raw = read_raw_nirx(fname_nirx_15_2_short)
     loc = _optode_position(raw.info, "D3")
     assert_array_almost_equal(loc, [0.082804, 0.01573, 0.024852])
+
+    # D1 is not confused with D13 when D13 channels come first
+    raw.pick(raw.ch_names[::-1])
+    want = raw.info["chs"][raw.ch_names.index("S1_D1 760")]["loc"][6:9]
+    assert_array_almost_equal(_optode_position(raw.info, "D1"), want)
 
 
 def test_order_agnostic(nirx_snirf):

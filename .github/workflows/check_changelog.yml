@@ -1,8 +1,13 @@
+# | name | description | runs-when |
+# | Changelog | Check that the towncrier changelog files are present and formatted correctly, and draft the release announcement | On pushes to pull requests; on merges to ``main`` |
+
 name: Changelog
 
 on:  # yamllint disable-line rule:truthy
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
+    branches: ["main"]
+  push:
     branches: ["main"]
 
 concurrency:
@@ -16,6 +21,7 @@ jobs:
   changelog_checker:
     name: Check towncrier entry in doc/changes/dev/
     runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -24,5 +30,63 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BOT_USERNAME: changelog-bot
+      - name: Check that a release-highlight PR has its own changelog entry
+        if: contains(github.event.pull_request.labels.*.name, 'release-highlight')
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        # an entry autofix has not yet renamed to start with the PR number counts
+        run: |
+          compgen -G "doc/changes/dev/$PR_NUMBER.*.rst" || compgen -G "doc/changes/dev/[a-z]*.rst" || {
+            echo "::error::A release-highlight PR needs a doc/changes/dev/ entry, the announcement uses it"
+            exit 1
+          }
       - uses: actions/setup-python@v7.1.0
-      - run: python tools/check_changelog_names.py  # faster than CircleCI
+        with:
+          python-version-file: tools/.python-version
+      # faster than CircleCI, and also checks the names this PR will credit
+      - run: python tools/check_changelog_names.py --pr "$PR_NUMBER"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+
+  # Runs the release-time script on every push to main and in release-highlight
+  # PRs, so that it is known to work by release time and the latest run summary
+  # on main always shows the current draft
+  announcement:
+    name: Draft release announcement
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'push' ||
+      contains(github.event.pull_request.labels.*.name, 'release-highlight')
+    permissions:
+      contents: read
+      issues: write  # to report a failure on main
+      pull-requests: read  # without it, listing labeled issues leaves out PRs
+    env:
+      GITHUB_TOKEN: ${{ github.token }}  # for the script, and gh uses it too
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version-file: tools/.python-version
+      - run: sudo apt-get update -q && sudo apt-get install -yq pandoc
+      - run: python -m pip install pygithub sphinx towncrier -e . git+https://github.com/mne-tools/mne-tools
+      - name: Draft the announcement for the next minor release
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}  # empty on main
+        run: |
+          VERSION=$(git tag --list 'v*' --sort=-v:refname | head -n 1 | awk -F. '{print substr($1, 2) "." $2 + 1 ".0"}')
+          python tools/dev/finalize_changelog.py "$VERSION" --force ${PR_NUMBER:+--pr "$PR_NUMBER"}
+          cat "doc/changes/announcements/v$VERSION.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Open an issue on failure on main, unless one is open already
+        if: failure() && github.event_name == 'push'
+        env:
+          TITLE: Drafting the release announcement failed on main
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [[ -z "$(gh issue list --state open --search "in:title $TITLE" --json number --jq '.[]')" ]]; then
+            gh issue create --title "$TITLE" --body "\`tools/dev/finalize_changelog.py\` failed in $RUN_URL, so it would also fail at release time."
+          fi

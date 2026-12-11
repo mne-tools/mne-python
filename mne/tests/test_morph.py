@@ -35,7 +35,7 @@ from mne.datasets import testing
 from mne.fixes import _get_img_fdata
 from mne.minimum_norm import apply_inverse, make_inverse_operator, read_inverse_operator
 from mne.source_space._source_space import _add_interpolator, _grid_interp
-from mne.transforms import quat_to_rot
+from mne.transforms import Transform, quat_to_rot
 from mne.utils import _record_warnings, catch_logging
 
 # Setup paths
@@ -1078,6 +1078,70 @@ def test_mixed_source_morph(_mixed_morph_srcs, vector):
         stc_fs.subject,
     )
     assert_allclose(stc_fs.data, stc_fs_2.data)
+
+
+@testing.requires_testing_data
+def test_subcortical_source_morph(tmp_path):
+    """Test morphing subcortical surface source spaces."""
+    pytest.importorskip("nibabel")
+    pytest.importorskip("dipy")
+    pytest.importorskip("pyvista")
+    kwargs = dict(label="Left-Amygdala", aseg="aseg", subjects_dir=subjects_dir)
+    src = mne.setup_subcortical_source_space("sample", **kwargs)
+    src_fs = mne.setup_subcortical_source_space("fsaverage", **kwargs)
+    with pytest.raises(ValueError, match="src_to must be provided"):
+        compute_source_morph(src, subjects_dir=subjects_dir)
+
+    # different meshes: volumetric registration, then the nearest vertex (affine
+    # only, applying SDR to points is tested with apply_volume_registration_points)
+    reg_kwargs = dict(subjects_dir=subjects_dir, niter_affine=[1, 0, 0], niter_sdr=())
+    morph = compute_source_morph(src, src_to=src_fs, **reg_kwargs)
+    # the morphed source positions (as data) match those of src_to
+    rr = src[0]["rr"][src[0]["vertno"]]
+    stc = VolSourceEstimate(rr, [src[0]["vertno"]], 0, 1)
+    stc_fs = morph.apply(stc)
+    assert_array_equal(stc_fs.vertices[0], src_fs[0]["vertno"])
+    rr_fs = src_fs[0]["rr"][src_fs[0]["vertno"]]
+    for ax in range(3):  # without the registration, Y and Z are below 0.65
+        assert np.corrcoef(stc_fs.data[:, ax], rr_fs[:, ax])[0, 1] > 0.8
+    # in head coordinates (e.g., fwd["src"]), trans brings the sources back to MRI
+    trans = Transform("head", "mri")
+    trans["trans"][:3, 3] = [0.01, 0.02, 0.03]
+    src_head = src.copy()
+    mne.transform_surface_to(src_head[0], "head", trans)
+    with pytest.raises(ValueError, match="trans parameter"):
+        compute_source_morph(src_head, src_to=src_fs, **reg_kwargs)
+    morph_head = compute_source_morph(
+        src_head, src_to=src_fs, trans=trans, **reg_kwargs
+    )
+    assert_allclose(morph_head.apply(stc).data, stc_fs.data)
+    with pytest.raises(ValueError, match="'output'"):
+        morph.apply(stc, output="nifti1")
+    morph.save(tmp_path / "subcortical-morph.h5")
+    morph_read = read_source_morph(tmp_path / "subcortical-morph.h5")
+    assert_allclose(morph_read.apply(stc).data, stc_fs.data)
+
+    # the same mesh (e.g., all fitted from one template): vertex by vertex, also
+    # when some sources are missing, without any registration
+    s, kwargs = src[0], dict(subjects_dir=subjects_dir, keep_largest_component=False)
+    src_from, src_to = (
+        mne.setup_subcortical_source_space(
+            subject, surface=dict(rr=(s["rr"] + shift) * 1000, tris=s["tris"]), **kwargs
+        )
+        for subject, shift in (("sample", 0), ("fsaverage", 0.01))
+    )
+    with pytest.raises(ValueError, match="same subcortical structures"):
+        compute_source_morph(src, src_to=src_to, subjects_dir=subjects_dir)
+    src_from[0]["inuse"][1::2] = 0
+    src_from[0]["vertno"] = np.where(src_from[0]["inuse"])[0]
+    src_from[0]["nuse"] = len(src_from[0]["vertno"])
+    data = np.arange(src_from[0]["nuse"], dtype=float)[:, np.newaxis]
+    stc = VolSourceEstimate(data, [src_from[0]["vertno"]], 0, 1)
+    morph = compute_source_morph(src_from, src_to=src_to, subjects_dir=subjects_dir)
+    stc_to = morph.apply(stc)
+    assert_array_equal(
+        stc_to.data[np.isin(src_to[0]["vertno"], src_from[0]["vertno"])], data
+    )
 
 
 def _rand_affine(rng):

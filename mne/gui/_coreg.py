@@ -65,7 +65,7 @@ from ..viz._3d import (
     _plot_mri_fiducials,
     _plot_sensors_3d,
 )
-from ..viz.backends._utils import _qt_block, _qt_safe_window
+from ..viz.backends._utils import _check_window_backend, _qt_block, _qt_safe_window
 from ..viz.utils import safe_event
 
 
@@ -183,6 +183,8 @@ class CoregistrationUI(HasTraits):
         The opacity of the sensors between ``0`` and ``1``. Defaults to ``1.``.
     trans : path-like | Transform
         The Head<->MRI transform or the path to its FIF file (``"-trans.fif"``).
+        A path is also used as the default file name when saving the transform.
+        If the file does not exist yet, it is only used for saving.
     size : tuple
         The dimensions (width, height) of the rendering view. The default is
         ``(800, 600)``.
@@ -290,7 +292,9 @@ class CoregistrationUI(HasTraits):
     ):
         from matplotlib.colors import to_rgb
 
-        from ..viz.backends.renderer import _get_renderer
+        from ..viz.backends.renderer import _get_3d_backend, _get_renderer
+
+        _check_window_backend(_get_3d_backend(), "The coregistration GUI")
 
         def _get_default(var, val):
             return var if var is not None else val
@@ -316,7 +320,6 @@ class CoregistrationUI(HasTraits):
         self._distance_unit = "mm"
         self._fiducials_file = None
         self._trans_modified = False
-        self._trans_dir = None
         self._mri_fids_modified = False
         self._mri_scale_modified = False
         self._accept_close_event = True
@@ -422,6 +425,11 @@ class CoregistrationUI(HasTraits):
         self._set_icp_fid_match(self._defaults["icp_fid_match"])
 
         # configure UI
+        self._trans_file = None
+        if trans is not None and not isinstance(trans, Transform):
+            self._trans_file = Path(trans).expanduser().absolute()
+            if not self._trans_file.is_file():
+                trans = None  # only used as the default path for saving
         self._reset_fitting_parameters()
         self._configure_dialogs()
         self._configure_status_bar()
@@ -1738,25 +1746,30 @@ class CoregistrationUI(HasTraits):
         """Start the info file dialog next to the info file, or the trans file."""
         if self._info_file is not None:
             return self._info_file.parent
-        return self._trans_dir
+        if self._trans_file is not None:
+            return self._trans_file.parent
+        return None
 
     def _trans_directory(self):
-        """Start the trans file dialogs next to the last trans, or the info file."""
-        if self._trans_dir is not None:
-            return self._trans_dir
+        """Start the trans file dialogs at the last trans, or next to the info file.
+
+        Starting at the trans file also makes its name the default for saving.
+        """
+        if self._trans_file is not None:
+            return self._trans_file
         if self._info_file is not None:
             return self._info_file.parent
         return None
 
     def _save_trans(self, fname):
-        self._trans_dir = Path(fname).parent
+        self._trans_file = Path(fname)
         write_trans(fname, self.coreg.trans, overwrite=True)
         self._display_message(f"{fname} transform file is saved.")
         self._trans_modified = False
 
     def _load_trans(self, trans):
         if not isinstance(trans, Transform):
-            self._trans_dir = Path(trans).parent
+            self._trans_file = Path(trans)
             trans = read_trans(trans, return_all=True)
         mri_head_t = _ensure_trans(trans, "mri", "head")["trans"]
         rot_x, rot_y, rot_z = rotation_angles(mri_head_t)
@@ -1793,7 +1806,7 @@ class CoregistrationUI(HasTraits):
         self._forward_widget_command("mri_fiducials_label", "set_value", text)
 
     def _configure_dock(self):
-        if self._renderer._kind == "notebook":
+        if self._renderer._kind.startswith("notebook"):  # either notebook backend
             collapse = True  # collapsible and collapsed
         else:
             collapse = None  # not collapsible

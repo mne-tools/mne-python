@@ -162,6 +162,14 @@ def test_n_welch_windows(raw):
     raw.compute_psd(
         method="welch", n_fft=999, n_per_seg=999, n_overlap=250, average=None
     )
+    # n_per_seg gets clipped (to n_fft for welch, to n_times for multitaper)
+    raw.compute_psd(method="welch", n_fft=256, n_per_seg=512, average=None)
+    raw = raw.copy().crop(0, 0.5).pick(raw.ch_names[:2])
+    for n_per_seg in (len(raw.times), 2 * len(raw.times)):
+        spectrum = raw.compute_psd(
+            method="multitaper", n_per_seg=n_per_seg, average=None
+        )
+        assert spectrum.get_data().shape[-1] == 1  # one segment
 
 
 def _get_inst(inst, request, *, evoked=None, average_tfr=None):
@@ -640,6 +648,20 @@ def test_spectrum_array_errors():
     # test mismatching number of frequencies
     with pytest.raises(ValueError, match=r"number of frequencies.*number of elements"):
         EpochsSpectrumArray(data[:, :, :-1], info, freqs, dim_names=dim_names)
+    # test negative frequencies
+    bad_freqs = freqs.copy()
+    bad_freqs[0] = -1.0
+    with pytest.raises(ValueError, match="Frequencies must be non-negative"):
+        SpectrumArray(data[0, :, :], info, bad_freqs, dim_names=("channel", "freq"))
+    with pytest.raises(ValueError, match="Frequencies must be non-negative"):
+        EpochsSpectrumArray(data, info, bad_freqs, dim_names=dim_names)
+    # test frequencies exceeding Nyquist
+    bad_freqs = freqs.copy()
+    bad_freqs[-1] = sfreq / 2 + 1.0
+    with pytest.raises(ValueError, match="cannot exceed the Nyquist frequency"):
+        SpectrumArray(data[0, :, :], info, bad_freqs, dim_names=("channel", "freq"))
+    with pytest.raises(ValueError, match="cannot exceed the Nyquist frequency"):
+        EpochsSpectrumArray(data, info, bad_freqs, dim_names=dim_names)
 
 
 @pytest.mark.parametrize(
