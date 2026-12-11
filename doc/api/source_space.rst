@@ -14,6 +14,7 @@ Source Space Data
    MixedVectorSourceEstimate
    SourceEstimate
    VectorSourceEstimate
+   VolLabel
    VolSourceEstimate
    VolVectorSourceEstimate
    SourceMorph

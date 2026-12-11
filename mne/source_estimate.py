@@ -640,7 +640,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
 
         Parameters
         ----------
-        labels : Label | BiHemiLabel | list | tuple | str | None
+        labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
             If using a surface or mixed source space, this should be the
             :class:`~mne.Label`'s for which to extract the time course.
             If working with whole-brain volume source estimates, this must be one of:
@@ -651,6 +651,8 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             - a two-element list or tuple, the first element being a path to an atlas,
               and the second being a list or dict of ``volume_labels`` to extract
               (see :func:`mne.setup_volume_source_space` for details).
+            - a :class:`~mne.VolLabel` or a list of them, all from the same
+              segmentation.
 
             Each structure of a :func:`mne.setup_subcortical_source_space` source space
             adds one time course after those of the labels, extracted using ``mode`` like
@@ -660,7 +662,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
                Support for volume source estimates.
 
             .. versionchanged:: 1.14
-               Support for subcortical surface source spaces.
+               Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
         src : instance of SourceSpaces
             The source spaces for the source time courses.
         mode : str
@@ -3580,7 +3582,7 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
 
         Parameters
         ----------
-        labels : Label | BiHemiLabel | list | tuple | str | None
+        labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
             If using a surface or mixed source space, this should be the
             :class:`~mne.Label`'s for which to extract the time course.
             If working with whole-brain volume source estimates, this must be one of:
@@ -3591,6 +3593,8 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             - a two-element list or tuple, the first element being a path to an atlas,
               and the second being a list or dict of ``volume_labels`` to extract
               (see :func:`mne.setup_volume_source_space` for details).
+            - a :class:`~mne.VolLabel` or a list of them, all from the same
+              segmentation.
 
             Each structure of a :func:`mne.setup_subcortical_source_space` source space
             adds one time course after those of the labels, extracted using ``mode`` like
@@ -3600,7 +3604,7 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
                Support for volume source estimates.
 
             .. versionchanged:: 1.14
-               Support for subcortical surface source spaces.
+               Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
         src : instance of SourceSpaces
             The source spaces for the source time courses.
         mode : str
@@ -5068,15 +5072,38 @@ def _vol_src_rr(src):
     )
 
 
+def _vol_labels_to_atlas(labels):
+    """Convert VolLabels to the (atlas, names) form used for volume source spaces."""
+    from .label import VolLabel
+
+    for li, label in enumerate(labels):
+        _validate_type(label, VolLabel, f"labels[{li}]")
+    fnames = {
+        op.join(label.subjects_dir, label.subject, "mri", label.segmentation)
+        for label in labels
+    }
+    if len(fnames) != 1:
+        raise ValueError(
+            f"All VolLabels must use the same segmentation, got {sorted(fnames)}"
+        )
+    return fnames.pop(), [label.name for label in labels]
+
+
 def _volume_labels(src, labels, mri_resolution):
     # This will create Label objects that should do the right thing for our
     # given volumetric source space when used with extract_label_time_course
-    from .label import Label
+    from .label import Label, VolLabel
 
     assert src.kind == "volume"
     subject = src._subject
     extra = " when using a volume source space"
     _import_nibabel("use volume atlas labels")
+    if isinstance(labels, VolLabel):
+        labels = [labels]
+    if isinstance(labels, (list, tuple)) and any(
+        isinstance(label, VolLabel) for label in labels
+    ):
+        labels = _vol_labels_to_atlas(labels)
     _validate_type(labels, ("path-like", list, tuple), "labels" + extra)
     if _path_like(labels):
         mri = labels
@@ -5188,7 +5215,7 @@ def _gen_extract_label_time_course(
     # loop through source estimates and extract time series
     from scipy import sparse
 
-    from .label import _ori_sign_flip
+    from .label import VolLabel, _ori_sign_flip
 
     if src is None and mode in ["mean", "max"]:
         kind = "surface"
@@ -5209,6 +5236,11 @@ def _gen_extract_label_time_course(
         if n_cortex:
             if not isinstance(labels, (list, tuple)):
                 labels = [labels]
+            if any(isinstance(label, VolLabel) for label in labels):
+                raise ValueError(
+                    f"VolLabel can only be used with volume source spaces, got a "
+                    f"{kind} source space"
+                )
         elif labels is not None:
             raise ValueError(
                 "labels must be None for a source space without cortical source "
@@ -5329,7 +5361,7 @@ def extract_label_time_course(
     ----------
     stcs : SourceEstimate | list (or generator) of SourceEstimate
         The source estimates from which to extract the time course.
-    labels : Label | BiHemiLabel | list | tuple | str | None
+    labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
         If using a surface or mixed source space, this should be the
         :class:`~mne.Label`'s for which to extract the time course.
         If working with whole-brain volume source estimates, this must be one of:
@@ -5340,6 +5372,8 @@ def extract_label_time_course(
         - a two-element list or tuple, the first element being a path to an atlas,
           and the second being a list or dict of ``volume_labels`` to extract
           (see :func:`mne.setup_volume_source_space` for details).
+        - a :class:`~mne.VolLabel` or a list of them, all from the same
+          segmentation.
 
         Each structure of a :func:`mne.setup_subcortical_source_space` source space
         adds one time course after those of the labels, extracted using ``mode`` like
@@ -5349,7 +5383,7 @@ def extract_label_time_course(
            Support for volume source estimates.
 
         .. versionchanged:: 1.14
-           Support for subcortical surface source spaces.
+           Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
     src : instance of SourceSpaces
         The source spaces for the source time courses.
     mode : str

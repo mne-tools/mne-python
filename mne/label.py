@@ -1215,6 +1215,45 @@ class BiHemiLabel(BaseLabel):
             return BiHemiLabel(lh, rh, name, self.color)
 
 
+@fill_doc_static("subjects_dir")
+class VolLabel(BaseLabel):
+    """A region of a volumetric segmentation, such as a structure of ``aseg.mgz``.
+
+    Parameters
+    ----------
+    name : str
+        The name of the region in the FreeSurfer lookup table, e.g.,
+        ``"Left-Amygdala"``.
+    subject : str
+        The subject the segmentation belongs to.
+    segmentation : str
+        The file name of the segmentation in the subject's ``mri`` directory.
+    subjects_dir : path-like | None
+        The path to the directory containing the FreeSurfer subjects
+        reconstructions. If ``None``, defaults to the ``SUBJECTS_DIR`` environment
+        variable.
+
+    Notes
+    -----
+    Currently, these labels can be used with :func:`mne.extract_label_time_course`
+    for volume source spaces.
+
+    .. versionadded:: 1.14
+    """
+
+    def __init__(self, name, subject, *, segmentation="aseg.mgz", subjects_dir=None):
+        _validate_type(name, str, "name")
+        _validate_type(subject, str, "subject")
+        _validate_type(segmentation, str, "segmentation")
+        self.name = name
+        self.subject = subject
+        self.segmentation = segmentation
+        self.subjects_dir = get_subjects_dir(subjects_dir, raise_error=True)
+
+    def __repr__(self):  # noqa: D105
+        return f"<VolLabel | {self.subject}, {self.segmentation}: {self.name}>"
+
+
 @verbose_static("subject_label")
 def read_label(filename, subject=None, color=None, *, verbose=None):
     """Read FreeSurfer Label file.
@@ -2572,7 +2611,7 @@ def labels_to_stc(
 
     Parameters
     ----------
-    labels : Label | BiHemiLabel | list | tuple | str | None
+    labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
         If using a surface or mixed source space, this should be the
         :class:`~mne.Label`'s for which to extract the time course.
         If working with whole-brain volume source estimates, this must be one of:
@@ -2583,6 +2622,8 @@ def labels_to_stc(
         - a two-element list or tuple, the first element being a path to an atlas,
           and the second being a list or dict of ``volume_labels`` to extract
           (see :func:`mne.setup_volume_source_space` for details).
+        - a :class:`~mne.VolLabel` or a list of them, all from the same
+          segmentation.
 
         Each structure of a :func:`mne.setup_subcortical_source_space` source space
         adds one time course after those of the labels, extracted using ``mode`` like
@@ -2592,7 +2633,7 @@ def labels_to_stc(
            Support for volume source estimates.
 
         .. versionchanged:: 1.14
-           Support for subcortical surface source spaces.
+           Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
     values : ndarray, shape (n_labels, ...)
         The values in each label. Can be 1D or 2D.
     tmin : float

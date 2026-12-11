@@ -863,6 +863,9 @@ def test_extract_label_time_course(kind, vector):
     # test some invalid inputs
     with pytest.raises(ValueError, match="Invalid value for the 'mode'"):
         extract_label_time_course(stcs, labels, src, mode="notamode")
+    vol_label = mne.VolLabel("Left-Amygdala", "sample", subjects_dir=subjects_dir)
+    with pytest.raises(ValueError, match="only be used with volume source spaces"):
+        extract_label_time_course(stcs, labels + [vol_label], src)
 
     # have an empty label
     empty_label = labels[0].copy()
@@ -945,6 +948,7 @@ def test_extract_label_time_course(kind, vector):
         (str, True, False, False, "mri", "func"),  # mri_resolution
         (list, True, False, False, "mri", "func"),  # volume label as list
         (dict, True, False, False, "mri", "func"),  # volume label as dict
+        (mne.VolLabel, True, False, False, "mri", "func"),  # list of VolLabel
     ],
 )
 def test_extract_label_time_course_volume(
@@ -1021,6 +1025,13 @@ def test_extract_label_time_course_volume(
         labels = fname_aseg
     elif label_type is list:
         labels = (fname_aseg, volume_labels)
+    elif label_type is mne.VolLabel:
+        kw = dict(subjects_dir=subjects_dir)
+        labels = [mne.VolLabel(name, "sample", **kw) for name in volume_labels]
+        seg = "aparc+aseg.mgz"
+        bad = mne.VolLabel("Left-Amygdala", "sample", segmentation=seg, **kw)
+        with pytest.raises(ValueError, match="same segmentation"):
+            eltc(labels + [bad], src)
     else:
         assert label_type is dict
         labels = (fname_aseg, {k: lut[k] for k in volume_labels})

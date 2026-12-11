@@ -1,0 +1,1 @@
+Add :class:`mne.VolLabel` to select regions of a volumetric segmentation, e.g., in :func:`mne.extract_label_time_course` with volume source spaces, by `Payam Sadeghi-Shabestari`_.
