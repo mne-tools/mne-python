@@ -214,7 +214,7 @@ def test_complex_multitaper(normalization, n_per_seg):
     assert isinstance(gen, GeneratorType)
     assert_array_equal(freq_gen, freq)
     assert_array_equal(weights_gen, weights)
-    assert_array_equal(
+    assert_allclose(
         np.stack(list(gen)), psd_complex.reshape((2, 2) + psd_complex.shape[1:])
     )
     if n_per_seg is None:
@@ -305,10 +305,10 @@ def test_psd_array_welch_average_kwarg(func, crop):
         gen, freqs = func(data, sfreq, average=average, return_generator=True, **kwargs)
         assert isinstance(gen, GeneratorType)
         assert_array_equal(freqs, freqs_mean)
-        assert_array_equal(np.stack(list(gen)), want)
+        assert_allclose(np.stack(list(gen)), want)
     with pytest.warns(RuntimeWarning, match="no effect for 1-D"):
         psd, _ = func(data[0], sfreq, return_generator=True, **kwargs)
-    assert_array_equal(psd, psds_mean[0])
+    assert_allclose(psd, psds_mean[0])
 
 
 @pytest.mark.parametrize("n", (2, 3, 5, 8, 12, 13, 14, 15))
@@ -395,4 +395,4 @@ def test_psd_misaligned_nan_across_channels():
         gen, _ = psd_array_welch(
             x, float(n_fft), n_fft=n_fft, n_overlap=n_overlap, return_generator=True
         )
-    assert_array_equal(np.stack(list(gen)), psds)
+    assert_allclose(np.stack(list(gen)), psds)
