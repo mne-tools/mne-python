@@ -1,0 +1,1 @@
+Add ``overlay`` parameter to :meth:`mne.io.Raw.plot` (:func:`mne.viz.plot_raw`) for superimposing a second :class:`~mne.io.Raw` instance in the Matplotlib browser, and add ``mode="browser"`` to :meth:`mne.preprocessing.ICA.plot_overlay` (:func:`mne.viz.plot_ica_overlay`) while deprecating the legacy static raw default, by `Ishaan Maheshwari`_.
