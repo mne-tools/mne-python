@@ -517,6 +517,7 @@ sphinx_gallery_conf = {
     "doc_module": ("mne",),
     "reference_url": dict(mne=None),
     "examples_dirs": examples_dirs,
+    "recommender": {"enable": True, "n_examples": 5, "min_df": 3, "max_df": 0.9},
     "subsection_order": ExplicitOrder(
         [
             "../examples/io/",
