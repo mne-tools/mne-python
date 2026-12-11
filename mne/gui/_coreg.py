@@ -1732,13 +1732,21 @@ class CoregistrationUI(HasTraits):
         self._display_message(f"Saving {fname}... Done!")
         self._mri_fids_modified = False
 
+    # the M/EEG files (info, trans) and the MRI subjects are usually kept apart,
+    # so their dialogs each start on their own side
+    def _info_directory(self):
+        """Start the info file dialog next to the info file, or the trans file."""
+        if self._info_file is not None:
+            return self._info_file.parent
+        return self._trans_dir
+
     def _trans_directory(self):
-        """Start the trans file dialogs where trans files most likely are."""
+        """Start the trans file dialogs next to the last trans, or the info file."""
         if self._trans_dir is not None:
             return self._trans_dir
         if self._info_file is not None:
             return self._info_file.parent
-        return self._subjects_dir
+        return None
 
     def _save_trans(self, fname):
         self._trans_dir = Path(fname).parent
@@ -1809,6 +1817,7 @@ class CoregistrationUI(HasTraits):
                 self._forward_widget_command, "subjects_dir_field", "set_value"
             ),
             is_directory=True,
+            initial_directory=lambda: self._subjects_dir or None,
             icon=True,
             tooltip="Load the path to the directory containing the FreeSurfer subjects",
             layout=subjects_dir_layout,
@@ -1911,6 +1920,7 @@ class CoregistrationUI(HasTraits):
             name="info_file",
             desc="Load",
             func=partial(self._forward_widget_command, "info_file_field", "set_value"),
+            initial_directory=self._info_directory,
             icon=True,
             tooltip="Load the FIFF file with digitization data for coregistration",
             layout=info_file_layout,
