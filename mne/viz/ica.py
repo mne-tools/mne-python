@@ -1187,9 +1187,13 @@ def plot_ica_overlay(
         The title of the generated figure. If ``None`` (default), no title is
         displayed.
     show : bool
-        Show the figure if ``True``. In ``'static'`` mode (or for ``Evoked``),
-        blocking follows :func:`matplotlib.pyplot.show`. In ``'browser'`` mode,
-        delegates to :meth:`raw.plot()<mne.io.Raw.plot>` (non-blocking by default).
+        Show the figure if ``True``. When shown, blocking follows
+        :func:`matplotlib.pyplot.show`: the call blocks until the window is closed
+        unless Matplotlib's interactive mode is on (enabled with
+        :func:`matplotlib.pyplot.ion` or IPython's ``%%matplotlib`` magic command),
+        in which case it returns immediately. Interactive mode is off by default, so
+        a plain script or REPL blocks. Pass ``show=False`` to build several figures
+        and display them together with a single :func:`matplotlib.pyplot.show` call.
     n_pca_components : int | float | None
         The number of PCA components to be kept, either absolute (int)
         or fraction of the explained variance (float). If None (default),
@@ -1207,7 +1211,8 @@ def plot_ica_overlay(
     mode : str | None
         Plotting mode when ``inst`` is a :class:`~mne.io.Raw` instance. Can be
         ``'static'`` (the legacy multi-panel figure) or ``'browser'`` (the
-        interactive :meth:`raw.plot(overlay=...)<mne.io.Raw.plot>` browser).
+        interactive :meth:`raw.plot(overlay=...)<mne.io.Raw.plot>` browser,
+        using ``raw.plot()``'s default non-blocking ``block=False`` behavior).
         ``None`` (default) currently falls back to ``'static'`` with a
         ``FutureWarning``; the default will change to ``'browser'`` in 1.16.
         Ignored when ``inst`` is an :class:`~mne.Evoked` instance.
