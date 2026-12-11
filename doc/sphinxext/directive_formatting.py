@@ -4,62 +4,18 @@
 
 import re
 
+from docutils.parsers.rst import directives
+from docutils.parsers.rst.languages import en
 from mne_doc_utils import sphinx_logger
 
-# Recognised Sphinx directives (current as of v9.1.0)
-DIRECTIVE_NAMES = [
-    # Table of contents
-    "toctree",
-    # Admonitions, messages, warnings
-    "attention",
-    "caution",
-    "danger",
-    "error",
-    "hint",
-    "important",
-    "note",
-    "tip",
-    "warning",
-    "admonition",
-    "seealso",
-    # Changes between versions
-    "version-added",
-    "versionadded",
-    "versionchanged",
-    "version-changed",
-    "version-deprecated",
-    "deprecated",
-    "version-removed",
-    "versionremoved",
-    # Presentational
-    "rubric",
-    "centered",
-    "hlist",
-    # Code examples
-    "highlight",
-    "code-block",
-    "sourcecode",
-    "code",
-    "literalinclude",
-    # Glossary
-    "glossary",
-    # Meta-information
-    "sectionauthor",
-    "codeauthor",
-    # Index-generating markup
-    "index",
-    # Including content
-    "only",
-    # Tables
-    "tabularcolumns",
-    # Math
-    "math",
-    # Grammar production
-    "productionlist",
-]
+# Recognised directive names, filled once all extensions are loaded
+DIRECTIVE_NAMES = set()
+# Directive name, with an optional domain prefix (e.g., note, py:function)
+_NAME_PATTERN = r"[a-zA-Z\-]+(?::[a-zA-Z\-]+)?"
 
 
 def setup(app):
+    app.connect("builder-inited", _collect_directive_names)
     app.connect("source-read", check_directive_formatting)
     app.connect("autodoc-process-docstring", check_directive_formatting)
     return {"parallel_read_safe": True, "parallel_write_safe": True}
@@ -68,6 +24,21 @@ def setup(app):
 def setup_module():
     # HACK: Stop nosetests running setup() above
     pass
+
+
+def _collect_directive_names(app):
+    """Collect the names of all directives known to docutils and Sphinx."""
+    # docutils built-ins (loaded lazily), their aliases (e.g., code-block), and those
+    # added by Sphinx and extensions via app.add_directive()
+    DIRECTIVE_NAMES.update(directives._directive_registry)
+    DIRECTIVE_NAMES.update(en.directives)
+    DIRECTIVE_NAMES.update(directives._directives)
+    # Domain directives are resolved by Sphinx at parse time, with a domain prefix, or
+    # without one for the std and primary domains
+    for domain in app.env.domains.values():
+        DIRECTIVE_NAMES.update(f"{domain.name}:{name}" for name in domain.directives)
+        if domain.name in ("std", app.config.primary_domain):
+            DIRECTIVE_NAMES.update(domain.directives)
 
 
 def check_directive_formatting(*args):
@@ -112,16 +83,16 @@ def check_directive_formatting(*args):
         # Extra spaces after '..' don't affect formatting
 
         # Check for bad number of final colons (should be exactly 2)
-        bad_colons = re.search(r"^\s*\.\.\s*([a-zA-Z\-]+)\s*(?<!:)(:{3,}|:)(?!:)", line)
-        if bad_colons is not None:
+        colons = re.search(rf"^\s*\.\.\s*({_NAME_PATTERN})\s*(:+)", line)
+        if colons is not None and len(colons.group(2)) != 2:
             # Strip out directive name and check if it's a recognised directive
             # (links for files/sections take the same form, but are valid with a single
             # colon)
-            directive_name = bad_colons.group(1)
+            directive_name = colons.group(1)
             if directive_name in DIRECTIVE_NAMES:
                 sphinx_logger.warning(
                     f"{source_type} '{name}' has bad number of final colons (i.e., not "
-                    f"2) in the directive '{bad_colons.group()}'"
+                    f"2) in the directive '{colons.group()}'"
                 )
         # Space(s) between directive name and final colons don't affect formatting
 
@@ -130,7 +101,7 @@ def check_directive_formatting(*args):
         # another directive/another directive's content)
         if idx == 0:
             continue
-        dir_pattern = r"^\s*\.\.\s*[a-zA-Z\-]+\s*::"
+        dir_pattern = rf"^\s*\.\.\s*{_NAME_PATTERN}\s*::"
         head_pattern = r"^[-|=|\^]+$"
         directive = re.search(dir_pattern, line)
         if directive is not None:
