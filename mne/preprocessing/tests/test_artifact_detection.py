@@ -306,6 +306,22 @@ def test_annotate_breaks(meas_date):
     raw.set_annotations(annots)
     raw.annotations.description[0] = "test"
 
+    # "New Segment" annotations should be ignored by default
+    raw.annotations.description[0] = "New Segment"
+    break_annots = annotate_break(
+        raw=raw,
+        min_break_duration=min_break_duration,
+        t_start_after_previous=t_start_after_previous,
+        t_stop_before_next=t_stop_before_next,
+    )
+
+    assert_allclose(break_annots.onset, expected_onsets[[True, False, True, True]])
+    assert_allclose(
+        break_annots.duration,
+        [15 - raw.first_time - t_stop_before_next] + list(expected_durations[2:]),
+    )
+    raw.annotations.description[0] = "test"
+
     # Test with events
     events, _ = events_from_annotations(raw=raw)
     raw.set_annotations(None)

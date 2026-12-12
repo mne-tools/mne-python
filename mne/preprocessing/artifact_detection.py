@@ -475,7 +475,7 @@ def annotate_break(
     min_break_duration=15.0,
     t_start_after_previous=5.0,
     t_stop_before_next=5.0,
-    ignore=("bad", "edge"),
+    ignore=("bad", "edge", "new segment"),
     *,
     verbose=None,
 ):
@@ -526,9 +526,11 @@ def annotate_break(
         Annotation descriptions starting with these strings will be ignored by
         the break-finding algorithm. The string comparison is case-insensitive,
         i.e., ``('bad',)`` and ``('BAD',)`` are equivalent. By default, all
-        annotation descriptions starting with "bad" and annotations
-        indicating "edges" (produced by data concatenation) will be
-        ignored. Pass an empty list or tuple to take all existing annotations
+        annotation descriptions starting with "bad", annotations
+        indicating "edges" (produced by data concatenation), and
+        "New Segment" annotations (produced by BrainVision systems at the
+        start of a recording run) will be ignored. Pass an empty list or
+        tuple to take all existing annotations
         into account. If ``events`` is passed, this parameter has no effect.
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
