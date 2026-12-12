@@ -1047,6 +1047,10 @@ class SetChannelsMixin(MontageMixin):
 
         Operates in place.
 
+        Annotations (e.g., ``annotations.description``) are not checked or modified
+        for identifying information; ``anonymize()`` only re-anchors
+        ``annotations.orig_time`` to the new ``meas_date`` via ``set_meas_date``.
+
         .. versionadded:: 0.13.0
         """  # noqa: E501
         info = _get_info_or_self(self)
