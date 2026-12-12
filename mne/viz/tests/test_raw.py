@@ -1613,6 +1613,16 @@ def test_plot_raw_overlay(raw, browser_backend):
     raw._data[3] += 2e-11
     overlay._data[3] += 6e-11
 
+    if browser_backend.name != "matplotlib":
+        if not getattr(browser_backend, "_SUPPORTS_OVERLAY", False):
+            with pytest.raises(NotImplementedError, match="only supported"):
+                raw.plot(overlay=overlay)
+            return
+        fig = raw.plot(overlay=overlay, n_channels=3, duration=3.0)
+        assert len(fig.mne.overlay_traces) == 3
+        fig.close()
+        return
+
     from mne.viz._mpl_figure import MNEBrowseFigure
 
     class _NoOverlayBrowseFigure(MNEBrowseFigure):
@@ -1620,11 +1630,6 @@ def test_plot_raw_overlay(raw, browser_backend):
 
     with pytest.raises(NotImplementedError, match="only supported"):
         raw.plot(overlay=overlay, figure_class=_NoOverlayBrowseFigure)
-
-    if browser_backend.name != "matplotlib":
-        with pytest.raises(NotImplementedError, match="only supported"):
-            raw.plot(overlay=overlay)
-        return
 
     # Un-overlaid plot stays unchanged (order=[1, 3, 4] -> grad channels)
     order = [1, 3, 4]
