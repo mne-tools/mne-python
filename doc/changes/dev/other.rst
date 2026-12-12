@@ -1,1 +1,1 @@
-Clarify in the docstrings of :meth:`mne.io.Raw.anonymize` and :func:`mne.io.anonymize_info` that annotation descriptions are not modified, by :newcontrib:`Varun Bajpai`.
+Clarify in the docstring of :meth:`mne.io.Raw.anonymize` that annotations are not checked for identifying information, by :newcontrib:`Varun Bajpai`.

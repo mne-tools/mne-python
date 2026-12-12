@@ -1045,10 +1045,11 @@ class SetChannelsMixin(MontageMixin):
         If ``info['meas_date']`` is ``None``, it will remain ``None`` during processing
         the above fields.
 
-        Annotation descriptions are not modified; ``inst.anonymize()`` only re-anchors
-        ``annotations.orig_time`` to the new ``meas_date`` via ``set_meas_date``.
-
         Operates in place.
+
+        Annotations (e.g., ``annotations.description``) are not checked or modified
+        for identifying information; ``anonymize()`` only re-anchors
+        ``annotations.orig_time`` to the new ``meas_date`` via ``set_meas_date``.
 
         .. versionadded:: 0.13.0
         """  # noqa: E501
@@ -4279,9 +4280,6 @@ def anonymize_info(
 
     If ``info['meas_date']`` is ``None``, it will remain ``None`` during processing
     the above fields.
-
-    Annotation descriptions are not modified; ``inst.anonymize()`` only re-anchors
-    ``annotations.orig_time`` to the new ``meas_date`` via ``set_meas_date``.
 
     Operates in place.
     """
