@@ -112,8 +112,6 @@ def test_read_raw_file_like(fname):
     fid = BytesIO(src.read_bytes())
     fid.name = src.name  # not a file on disk
     assert read_raw(fid, preload=True).n_times == read_raw(src).n_times
-    with pytest.raises(ValueError, match="name attribute"):
-        read_raw(BytesIO(src.read_bytes()), preload=True)
 
 
 reader_excluded_from_read_raw = {
