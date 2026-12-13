@@ -7,7 +7,7 @@
 from functools import partial
 from pathlib import Path
 
-from ..utils import fill_doc_static
+from ..utils import _file_like, fill_doc_static
 from .base import BaseRaw
 
 
@@ -171,8 +171,10 @@ def read_raw(
 
     Parameters
     ----------
-    fname : path-like
-        Name of the file to read.
+    fname : path-like | file-like
+        Name of the file to read, or a binary file-like object with a ``name``
+        attribute ending with the file extension (e.g. ``"raw.edf"``), for readers
+        that accept file-like objects.
     preload : bool | str
         Preload data into memory for data manipulation and faster indexing.
         If True, the data will be preloaded into memory (fast, requires
@@ -202,12 +204,18 @@ def read_raw(
     raw : instance of BaseRaw
         Raw object.
     """
-    _, ext = split_name_ext(fname)
+    name = getattr(fname, "name", None) if _file_like(fname) else fname
+    if name is None:
+        raise ValueError(
+            "A file-like fname needs a name attribute with the file extension, "
+            "e.g. fid.name = 'raw.edf'."
+        )
+    _, ext = split_name_ext(name)
     kwargs["verbose"] = verbose
     kwargs["preload"] = preload
     readers = _get_readers()
     if ext not in readers:
-        _read_unsupported(fname)
+        _read_unsupported(name)
     these_readers = list(readers[ext].values())
     for reader in these_readers:
         try:
