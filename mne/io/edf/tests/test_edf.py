@@ -137,6 +137,17 @@ def test_orig_units(tmp_path):
     assert raw_sjis._orig_units["A1"] == "µV"
     assert_array_equal(raw_sjis.get_data(), raw.get_data())
 
+    # The scaling must agree with the unit label, which ignores case, and
+    # nanovolts must be scaled too
+    for unit, factor in ((b"UV", 1.0), (b"nV", 1e-3)):
+        fname_unit = tmp_path / "unit.edf"
+        shutil.copyfile(edf_path, fname_unit)
+        with open(fname_unit, "r+b") as fid:
+            fid.seek(256 + 140 * (16 + 80))  # physical dimension of channel 0
+            fid.write(unit.ljust(8))
+        raw_unit = read_raw_edf(fname_unit, preload=True)
+        assert_allclose(raw_unit.get_data([0]), raw.get_data([0]) * factor)
+
     raw.rename_channels(dict(A1="AA"))
     assert raw._orig_units["AA"] == "µV"
     raw.rename_channels(dict(AA="A1"))

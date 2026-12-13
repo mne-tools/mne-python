@@ -1391,11 +1391,14 @@ def _read_edf_header(
         for i, unit in enumerate(units):
             if i in exclude:
                 continue
-            # allow μ (greek mu), µ (micro symbol) and μ (sjis mu) codepoints
-            if unit in ("\u03bcV", "\u00b5V", "\x83\xcaV", "uV"):
+            # allow μ (greek mu), µ (micro symbol) and μ (sjis mu) codepoints,
+            # ignoring case as _check_orig_units does for the unit label
+            if unit.lower() in ("\u03bcv", "\u00b5v", "\x83\xcav".lower(), "uv"):
                 edf_info["units"].append(1e-6)
             elif unit == "mV":
                 edf_info["units"].append(1e-3)
+            elif unit == "nV":
+                edf_info["units"].append(1e-9)
             else:
                 edf_info["units"].append(1)
         edf_info["units"] = np.array(edf_info["units"], float)
