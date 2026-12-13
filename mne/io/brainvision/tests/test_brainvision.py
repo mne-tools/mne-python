@@ -1195,3 +1195,100 @@ def test_vhdr_comment_table_without_filter_columns(tmp_path):
     raw = read_raw_brainvision(tmp_path / vhdr_path.name)
     assert raw.info["highpass"] == 0.0
     assert raw.info["lowpass"] == raw.info["sfreq"] / 2
+
+
+@pytest.mark.parametrize("preload", [False, True])
+@pytest.mark.parametrize(
+    "binary_format, dtype",
+    [
+        ("INT_16", "<i2"),
+        ("INT_32", "<i4"),
+        ("IEEE_FLOAT_32", "<f4"),
+    ],
+)
+@pytest.mark.parametrize(
+    "case, declared_samples, expected_samples, warning",
+    [
+        ("valid", None, 100, None),
+        ("valid", 100, 100, None),
+        ("partial_byte", None, 99, "incomplete sample frame"),
+        ("partial_sample", None, 99, "incomplete sample frame"),
+        ("extra_byte", None, 100, "incomplete sample frame"),
+        ("truncated_frames", 100, 90, "DataPoints"),
+        ("extra_frames", 100, 110, "DataPoints"),
+    ],
+)
+def test_binary_data_size(
+    tmp_path,
+    preload,
+    binary_format,
+    dtype,
+    case,
+    declared_samples,
+    expected_samples,
+    warning,
+    recwarn,
+):
+    """Check binary file size validation for multiplexed recordings."""
+    data = np.arange(220, dtype=dtype).reshape(110, 2)
+    payload = data[:100].tobytes()
+
+    if case == "partial_byte":
+        payload = payload[:-1]
+    elif case == "partial_sample":
+        payload = payload[: -data.dtype.itemsize]
+    elif case == "extra_byte":
+        payload += b"\x00"
+    elif case == "truncated_frames":
+        payload = data[:90].tobytes()
+    elif case == "extra_frames":
+        payload = data.tobytes()
+
+    header = [
+        "Brain Vision Data Exchange Header File Version 1.0",
+        "",
+        "[Common Infos]",
+        "Codepage=UTF-8",
+        "DataFile=test.eeg",
+        "DataFormat=BINARY",
+        "DataOrientation=MULTIPLEXED",
+        "NumberOfChannels=2",
+        "SamplingInterval=1000",
+    ]
+
+    if declared_samples is not None:
+        header.append(f"DataPoints={declared_samples}")
+
+    header.extend(
+        [
+            "",
+            "[Binary Infos]",
+            f"BinaryFormat={binary_format}",
+            "",
+            "[Channel Infos]",
+            "Ch1=Fp1,,1,uV",
+            "Ch2=Fp2,,1,uV",
+            "",
+        ]
+    )
+
+    fname = tmp_path / "test.vhdr"
+    fname.write_text("\n".join(header), encoding="utf-8")
+    (tmp_path / "test.eeg").write_bytes(payload)
+
+    if warning is None:
+        raw = read_raw_brainvision(fname, preload=preload)
+        assert len(recwarn) == 0
+    else:
+        with pytest.warns(RuntimeWarning, match=warning):
+            raw = read_raw_brainvision(fname, preload=preload)
+
+    assert raw.n_times == expected_samples
+    assert raw.preload == preload
+
+    assert_allclose(
+        raw.get_data(),
+        data[:expected_samples].T.astype(np.float64) * 1e-6,
+        rtol=1e-12,
+        atol=1e-15,
+    )
