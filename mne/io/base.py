@@ -872,12 +872,16 @@ class BaseRaw(
                 new_annotations.crop(0, annotation_end, emit_warning=emit_warning)
                 new_annotations.onset += self._first_time
             else:
-                tmin = meas_date + timedelta(0, self._first_time)
-                tmax = tmin + timedelta(seconds=annotation_end)
-                new_annotations.crop(tmin=tmin, tmax=tmax, emit_warning=emit_warning)
-                new_annotations.onset -= (
-                    meas_date - new_annotations.orig_time
-                ).total_seconds()
+                delta = (meas_date - new_annotations.orig_time).total_seconds()
+                tmin = delta + self._first_time
+                tmax = tmin + annotation_end
+                new_annotations.crop(
+                    tmin=tmin,
+                    tmax=tmax,
+                    emit_warning=emit_warning,
+                    use_orig_time=False,
+                )
+                new_annotations.onset -= delta
             new_annotations._orig_time = meas_date
 
             self._annotations = new_annotations
@@ -976,6 +980,9 @@ class BaseRaw(
 
     def _getitem(self, item, return_times=True):
         sel, start, stop = self._parse_get_set_params(item)
+        return BaseRaw._get_data_segment(self, sel, start, stop, return_times)
+
+    def _get_data_segment(self, sel, start, stop, return_times):
         if self.preload:
             assert self._data is not None
             data = self._data[sel, start:stop]
@@ -1177,13 +1184,20 @@ class BaseRaw(
                     )
                 )
                 data = np.zeros((len(picks), n_kept))
-                times = np.zeros(data.shape[1])
+                times = np.zeros(data.shape[1]) if return_times else None
                 idx = 0
                 for start, stop in zip(starts, stops):  # get the data
                     if start == stop:
                         continue
                     end = idx + stop - start
-                    data[:, idx:end], times[idx:end] = self[picks, start:stop]
+                    if times is not None:
+                        data[:, idx:end], times[idx:end] = self._get_data_segment(
+                            picks, start, stop, return_times=True
+                        )
+                    else:
+                        data[:, idx:end] = self._get_data_segment(
+                            picks, start, stop, return_times=False
+                        )
                     idx = end
             else:
                 msg = (

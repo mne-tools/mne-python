@@ -131,6 +131,8 @@ def test_event_repeated():
     epochs = mne.Epochs(raw, events, event_repeated="merge")
     assert epochs.drop_log == ((), ("MERGE DUPLICATE",))
     assert_array_equal(epochs.selection, [0])
+    # the original events use the merged code, too (gh-12953)
+    assert_array_equal(epochs._orig_events[0], epochs.events[0])
 
 
 def test_handle_event_repeated():
@@ -502,6 +504,46 @@ def _assert_drop_log_types(drop_log):
     assert all(type(s) is str for log in drop_log for s in log), (
         "drop_log[ii][jj] should be built-in str"
     )
+
+
+def test_drop_log_ignored_on_subset(tmp_path):
+    """Test that dropped epochs are marked IGNORED only if excluded (gh-12953)."""
+    data = np.zeros((6, 1, 10))
+    data[[1, 2, 4], 0, 5] = 1.0  # both "stim/right" epochs and one "blank" are bad
+    events = np.array([[10 * ii, 0, code] for ii, code in enumerate([1, 2, 3] * 2)])
+    event_id = {"stim/left": 1, "stim/right": 2, "blank": 3}
+    info = create_info(["EEG044"], 100.0, "eeg")
+    epochs = EpochsArray(data, info, events, event_id=event_id)
+    epochs.drop_bad(reject=dict(eeg=0.5))
+    bad, ign = ("EEG044",), ("IGNORED",)
+    assert epochs.drop_log == ((), bad, bad, (), bad, ())
+    want = {
+        "stim": ((), bad, bad + ign, (), bad, ign),
+        "blank": (ign, bad + ign, bad, ign, bad + ign, ()),
+    }
+    for key, drop_log in want.items():
+        assert epochs[key].drop_log == drop_log
+    # selecting by index (not by event name) does not use the event codes
+    assert epochs[:1].drop_log == ((), bad, bad, ign, bad, ign)
+    # original events survive a FIF round trip
+    fname = tmp_path / "test-epo.fif"
+    epochs.save(fname)
+    epochs_read = read_epochs(fname)
+    assert_array_equal(epochs_read._orig_events, epochs._orig_events)
+    assert epochs_read["stim"].drop_log == want["stim"]
+    # ... and concatenation
+    assert concatenate_epochs([epochs] * 2)["stim"].drop_log == want["stim"] * 2
+    # combine_event_ids remaps the original events, too
+    combined = combine_event_ids(epochs, ["stim/left", "stim/right"], {"stim": 4})
+    assert combined["stim"].drop_log == want["stim"]
+    # with hand-modified event codes or without original events (e.g., old
+    # files), the old behavior is kept
+    recoded = epochs.copy()
+    recoded.events[:, 2] += 10
+    recoded.event_id = {key: val + 10 for key, val in event_id.items()}
+    epochs._orig_events = None
+    for inst in (recoded, epochs):
+        assert inst["stim"].drop_log == ((), bad, bad, (), bad, ign)
 
 
 def test_reject():
@@ -1207,8 +1249,10 @@ def test_epochs_baseline_basic(preload, tmp_path):
         ep = mne.read_epochs(fname, preload=preload)
         ep.apply_baseline((0, 0))
         assert_allclose(ep.get_data("eeg").mean(-1), 0.5, atol=1e-20)
-        ep.save(fname, overwrite=True)
-        ep = mne.read_epochs(fname, preload=preload)
+        # Keep exercising lazy saves without overwriting the backing file.
+        dest = tmp_path / "baseline-epo.fif"
+        ep.save(dest, overwrite=True)
+        ep = mne.read_epochs(dest, preload=preload)
         assert_allclose(ep.get_data("eeg").mean(-1), 0.5, atol=1e-20)
 
 
@@ -1707,8 +1751,12 @@ def test_split_saving_and_loading_back(tmp_path, epochs_to_split):
             restored = pickle.loads(pickle.dumps(epochs2))
             assert restored.preload is False
             assert_allclose(restored.get_data(), epochs_data)
-            # Consolidate the splits into their original first file.
-            restored.save(fname, overwrite=True)
+            # Consolidating into a source file requires an explicit preload.
+            with pytest.raises(ValueError, match="load_data"):
+                restored.save(fname, overwrite=True)
+            assert not restored.preload
+            assert_allclose(restored.get_data(), epochs_data)
+            restored.load_data().save(fname, overwrite=True)
             assert_allclose(mne.read_epochs(fname).get_data(), epochs_data)
 
 
@@ -1742,6 +1790,12 @@ def test_epochs_split_stream_and_missing_part(tmp_path, epochs_factory, monkeypa
     monkeypatch.setattr(mne.epochs, "_fiff_get_fid", track_split)
     assert_allclose(lazy.get_data(), epochs.get_data())
     assert opened == parts
+    # Protect a non-first source split, even via another filename.
+    alias = tmp_path / "alias-epo.fif"
+    alias.hardlink_to(parts[-1])
+    with pytest.raises(ValueError, match="load_data"):
+        lazy[:1].save(alias, overwrite=True)
+    alias.unlink()
     parts[-1].unlink()
     dest = tmp_path / "other-epo.fif"
     dest.touch()
@@ -1975,7 +2029,7 @@ def test_split_many_reset(tmp_path):
     fname = tmp_path / "temp-reset-epo.fif"
     epochs.reset_drop_log_selection()
     saved_fnames = epochs.save(fname, split_size="2MiB", verbose="debug")
-    assert len(saved_fnames) == 4
+    assert len(saved_fnames) == 5  # original events are written to each part
     assert all(0 < f.stat().st_size <= 2**21 for f in saved_fnames)
     epochs_read = read_epochs(fname)
     assert_allclose(epochs.get_data(), epochs_read.get_data())
@@ -4661,6 +4715,17 @@ def test_pickle_epochs_fif(tmp_path, suffix, monkeypatch):
     epochs = read_epochs(fname, preload=False)
     want = epochs.get_data()
 
+    restored = pickle.loads(pickle.dumps(epochs))
+    assert restored.preload is False
+    actual = restored.get_data()
+    assert actual.dtype == want.dtype
+    assert_allclose(actual, want)
+    assert_array_equal(restored.events, epochs.events)
+    assert_array_equal(restored.selection, epochs.selection)
+    assert_array_equal(restored._orig_events, events)
+    assert not restored.times.flags.writeable
+    assert restored.drop_log == epochs.drop_log
+
     opened = []
     opener = mne.epochs._fiff_get_fid
 
@@ -4683,6 +4748,7 @@ def test_pickle_epochs_fif(tmp_path, suffix, monkeypatch):
 
     for obj in (epochs, epochs.copy().load_data(), EpochsArray(want, epochs.info)):
         it = iter(obj)
+        assert (it is obj) == obj.preload
         epoch, event = it.next(return_event_id=True)
         assert_allclose(epoch, want[0])
         assert event == obj.events[0, -1]
@@ -4708,28 +4774,39 @@ def test_pickle_epochs_fif(tmp_path, suffix, monkeypatch):
             next(iter(epochs))
         assert opened[-1].closed
 
-    for finish in ("exhaust", "load", "save", "gc"):
-        obj = read_epochs(fname, preload=False)
-        opened.clear()
-        for idx in range(len(obj) if finish == "exhaust" else 1):
-            epoch, event = obj.next(return_event_id=True)
-            assert_allclose(epoch, want[idx])
-            assert event == obj.events[idx, -1]
-        assert len(opened) == 1
-        fid = opened[0]
-        if finish == "exhaust":
-            with pytest.raises(StopIteration):
-                obj.next()
-        elif finish == "load":
-            obj.load_data()
-        elif finish == "save":
-            for copied in (obj.copy(), pickle.loads(pickle.dumps(obj))):
-                assert_allclose(copied.get_data(), want)
-            obj.save(tmp_path / "other-epo.fif")
-        else:
-            del obj
-            gc.collect()
-        assert fid.closed
+    obj = read_epochs(fname, preload=False)
+    opened.clear()
+    for idx, expected in enumerate(want):
+        epoch, event = obj.next(return_event_id=True)
+        assert_allclose(epoch, expected)
+        assert event == obj.events[idx, -1]
+        assert len(opened) == idx + 1
+        assert opened[-1].closed
+        # Windows must allow a rename while obj is still alive.
+        renamed = fname.rename(tmp_path / f"moved-epo{suffix}")
+        renamed.rename(fname)
+    with pytest.raises(StopIteration):
+        next(obj)
+    for copied in (obj.copy(), pickle.loads(pickle.dumps(obj))):
+        assert_allclose(copied.get_data(), want)
+    obj.save(tmp_path / "other-epo.fif")
+    with pytest.raises(ValueError, match="load_data"):
+        obj.save(fname, overwrite=True)
+    assert not obj.preload
+    assert_allclose(obj.get_data(), want)
+
+    left, right = iter(obj), iter(obj)
+    assert_allclose(next(left), want[0])
+    assert_allclose(next(right), want[0])
+    assert_allclose(next(obj), want[0])
+    assert_allclose(next(left), want[1])
+    left.close()
+    assert_allclose(list(right), want[1:])
+    assert_allclose(next(obj), want[1])
+    assert all(fid.closed for fid in opened)
+    assert [ev.comment for ev in obj.iter_evoked()] == [
+        str(event) for event in obj.events[:, -1]
+    ]
 
     iterator = epochs.iter_evoked()
     next(iterator)
@@ -4752,15 +4829,15 @@ def test_pickle_epochs_fif(tmp_path, suffix, monkeypatch):
         opened.clear()
         it = iter(epochs)
         assert_allclose(next(it), want[0])
-        restored = restore(it)
+        restored_it = restore(it)
         assert len(opened) == 1
         assert not opened[0].closed
         it.close()
         assert opened[0].closed
-        assert_allclose(list(restored), want[1:])
+        assert_allclose(list(restored_it), want[1:])
         assert len(opened) == 2
         assert opened[1].closed
-        del it, restored
+        del it, restored_it
 
     it = pickle.loads(pickle.dumps(iter(epochs)))
     assert_allclose(next(it), want[0])
@@ -4772,15 +4849,6 @@ def test_pickle_epochs_fif(tmp_path, suffix, monkeypatch):
     renamed = fname.with_name("renamed" + suffix)
     fname.rename(renamed)
     renamed.rename(fname)
-
-    restored = pickle.loads(pickle.dumps(epochs))
-    assert restored.preload is False
-    actual = restored.get_data()
-    assert actual.dtype == want.dtype
-    assert_allclose(actual, want)
-    assert_array_equal(restored.events, epochs.events)
-    assert_array_equal(restored.selection, epochs.selection)
-    assert restored.drop_log == epochs.drop_log
 
     assert epochs.preload is False
     assert_allclose(epochs.get_data(), want)

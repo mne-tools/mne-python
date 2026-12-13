@@ -69,7 +69,12 @@ from .annotations import (
 from .baseline import _check_baseline, _log_rescale, rescale
 from .bem import ConductorModel, _check_origin
 from .channels.channels import InterpolationMixin, ReferenceMixin, UpdateChannelsMixin
-from .event import _read_events_fif, make_fixed_length_events, match_event_names
+from .event import (
+    _read_events_fif,
+    _read_orig_events_fif,
+    make_fixed_length_events,
+    match_event_names,
+)
 from .evoked import Evoked, EvokedArray
 from .filter import FilterMixin, _check_fun, detrend
 from .fixes import rng_uniform
@@ -209,6 +214,8 @@ def _save_part(fid, epochs, fmt, n_parts, next_fname, next_idx):
     start_block(fid, FIFF.FIFFB_MNE_EVENTS)
     write_int(fid, FIFF.FIFF_MNE_EVENT_LIST, epochs.events.T)
     write_string(fid, FIFF.FIFF_DESCRIPTION, _event_id_string(epochs.event_id))
+    if epochs._orig_events is not None:
+        write_int(fid, FIFF.FIFF_EVENT_LIST, epochs._orig_events.T)
     end_block(fid, FIFF.FIFFB_MNE_EVENTS)
 
     # Metadata
@@ -639,6 +646,8 @@ class BaseEpochs(
     used as a constructor for Epochs objects (use instead :class:`mne.Epochs`).
     """
 
+    _orig_events: np.ndarray | None = None  # e.g., for instances pickled before 1.14
+
     @_verbose_control
     def __init__(
         self,
@@ -671,6 +680,10 @@ class BaseEpochs(
         annotations: Annotations | None = None,
         verbose: bool | str | int | None = None,
     ):
+        # The events before any dropping, aligned with drop_log, so that
+        # subselecting by event name knows the condition of dropped epochs
+        # (gh-12953). None if unknown (e.g., when read from an old file).
+        self._orig_events = None
         if events is not None:  # RtEpochs can have events=None
             events = _ensure_events(events)
             # Allow reading empty epochs (ToDo: Maybe not anymore in the future)
@@ -721,8 +734,10 @@ class BaseEpochs(
                     () if k in self.selection else ("IGNORED",)
                     for k in range(max(len(self.events), max(self.selection) + 1))
                 )
+                if len(self.events) == len(self.drop_log):
+                    self._orig_events = self.events.copy()
             else:
-                self.drop_log = drop_log
+                self.drop_log = drop_log  # caller sets _orig_events if known
 
             self.events = self.events[selected]
 
@@ -738,6 +753,8 @@ class BaseEpochs(
                 self.selection,
                 self.drop_log,
             )
+            if self._orig_events is not None:  # codes can change with "merge"
+                self._orig_events[self.selection] = self.events
 
             # Handle events outside the data range
             self._check_events_outside_data(on_outside, raw)
@@ -1018,6 +1035,7 @@ class BaseEpochs(
         """
         self.selection = np.arange(len(self.events))
         self.drop_log = (tuple(),) * len(self.events)
+        self._orig_events = self.events.copy()
         self._check_consistency()
 
     def load_data(self) -> Self:
@@ -1036,7 +1054,6 @@ class BaseEpochs(
         """
         if self.preload:
             return self
-        self._close_direct_reader()
         self._data = self._get_data()
         self.preload = True
         self._do_baseline = False
@@ -1305,8 +1322,9 @@ class BaseEpochs(
         evoked : instance of Evoked
             The epochs as a sequence of Evoked objects, one per epoch.
         """
-        for data in self:
-            event_id = self.events[self._current - 1, -1]
+        iterator = iter(self)
+        for data in iterator:
+            event_id = self.events[iterator._current - 1, -1]
             tmin = self.times[0]
             info = self.info
             if copy:
@@ -3315,17 +3333,6 @@ class BaseEpochs(
         """
         return deepcopy(self)
 
-    def __getstate__(self):
-        """Exclude the transient reader used by direct next() calls."""
-        state = self.__dict__.copy()
-        state.pop("_direct_reader", None)
-        return state
-
-    def _close_direct_reader(self):
-        reader = self.__dict__.pop("_direct_reader", None)
-        if reader is not None:
-            reader.close()
-
     def __setstate__(self, state):
         """Restore the read-only time axis after unpickling."""
         self.__dict__.update(state)
@@ -3336,7 +3343,7 @@ class BaseEpochs(
         cls = self.__class__
         result = cls.__new__(cls)
         memodict[id(self)] = result  # so self-referencing attributes terminate
-        for k, v in self.__getstate__().items():
+        for k, v in self.__dict__.items():
             # drop_log is immutable and _raw is private (and problematic to
             # deepcopy)
             if k in ("drop_log", "_raw", "_times_readonly"):
@@ -3419,7 +3426,6 @@ class BaseEpochs(
         -----
         Bad epochs will be dropped before saving the epochs to disk.
         """
-        self._close_direct_reader()
         check_fname(fname, "epochs", _FNAME_ENDINGS)
 
         # check for file existence and expand `~` if present
@@ -3473,6 +3479,8 @@ class BaseEpochs(
         drop_size = len(json.dumps(self.drop_log)) + 16
         drop_size += 8 * (len(self.selection) - 1)  # worst case: all but one
         over_size += drop_size
+        if self._orig_events is not None:  # also written to each
+            over_size += self._orig_events.size * 4 + 16
         # 7. reject params
         reject_params = _pack_reject_params(self)
         if reject_params:
@@ -3520,7 +3528,7 @@ class BaseEpochs(
         split_fnames = _make_split_fnames(fname, n_parts, split_naming)
         if overwrite and isinstance(self, EpochsFIF) and not self.preload:
             assert isinstance(self._raw, list)
-            # Read before overwriting any part that still backs these epochs.
+            # Protect every source split, including aliases of the original files.
             if any(
                 dest.samefile(raw.fname)
                 for dest in split_fnames
@@ -3528,7 +3536,10 @@ class BaseEpochs(
                 for raw in self._raw
                 if raw.fname.exists()
             ):
-                self.load_data()
+                raise ValueError(
+                    "Cannot overwrite an original epochs file unless the data "
+                    "are preloaded. Call load_data() first."
+                )
         for part_idx, epoch_idx in enumerate(epoch_idxs):
             this_epochs = self[epoch_idx] if n_parts > 1 else self
             # avoid missing event_ids in splits
@@ -5760,6 +5771,9 @@ def combine_event_ids(
     )
     # replace the event numbers in the events list
     epochs.events[inds, 2] = new_event_num
+    orig_events = epochs._orig_events
+    if orig_events is not None:
+        orig_events[np.isin(orig_events[:, 2], old_event_nums), 2] = new_event_num
     # delete old entries
     for key in old_event_id_arr:
         epochs.event_id.pop(key)
@@ -6009,6 +6023,7 @@ def _read_one_epoch_file(f, tree, preload, fname):
                 mappings = dict()
             else:
                 raise
+        orig_events = _read_orig_events_fif(fid, tree)
         #   Metadata
         metadata = None
         metadata_tree = dir_tree_find(tree, FIFF.FIFFB_MNE_METADATA)
@@ -6175,6 +6190,7 @@ def _read_one_epoch_file(f, tree, preload, fname):
         fmt,
         annotations,
         raw_sfreq,
+        orig_events,
     )
 
 
@@ -6256,6 +6272,8 @@ class _EpochFileHandles:
 class _EpochsFIFIterator:
     def __init__(self, epochs):
         self._epochs = epochs
+        self._current = 0
+        self._current_detrend_picks = epochs._detrend_picks
         self._handles = _EpochFileHandles()
 
     def __getstate__(self):
@@ -6283,6 +6301,7 @@ class _EpochsFIFIterator:
             return self._epochs._next_epoch(
                 return_event_id,
                 partial(self._epochs._read_epoch, get_fid=self._handles.get_fid),
+                state=self,
             )
         except BaseException:
             self.close()
@@ -6369,6 +6388,7 @@ class EpochsFIF(BaseEpochs):
                 fmt,
                 annotations,
                 raw_sfreq,
+                orig_events,
             ) = _read_one_epoch_file(fid, tree, preload, _path_from_fname(fname))
 
             if (events[:, 0] < 0).any():
@@ -6399,6 +6419,7 @@ class EpochsFIF(BaseEpochs):
                 verbose=False,
                 raw_sfreq=raw_sfreq,
             )
+            epoch._orig_events = orig_events
             epoch.baseline = baseline
             epoch._do_baseline = False  # might be superfluous but won't hurt
             ep_list.append(epoch)
@@ -6432,6 +6453,7 @@ class EpochsFIF(BaseEpochs):
             baseline,
             selection,
             drop_log,
+            orig_events,
         ) = _concatenate_epochs(
             ep_list,
             with_data=preload,
@@ -6453,6 +6475,8 @@ class EpochsFIF(BaseEpochs):
                 if a == ("IGNORED",) and b != ("IGNORED",):
                     drop_log[k] = b
         drop_log = tuple(drop_log[:step])
+        if orig_events is not None:
+            orig_events = orig_events[:step]
         _check_event_id_unique(
             event_id,
             on_duplicate="warn",
@@ -6484,6 +6508,7 @@ class EpochsFIF(BaseEpochs):
             annotations=annotations,
             **reject_params,
         )
+        self._orig_events = orig_events
         self.baseline = baseline
         self._do_baseline = False
         # use the private property instead of drop_bad so that epochs
@@ -6499,24 +6524,10 @@ class EpochsFIF(BaseEpochs):
             return super()._get_data(*args, _read_epoch=read_epoch, **kwargs)
 
     def __iter__(self):
-        """Iterate over epochs, sharing open files for this pass."""
-        self._close_direct_reader()
-        super().__iter__()
+        """Use a separate cursor and file cache for each lazy pass."""
+        if self.preload:
+            return super().__iter__()
         return _EpochsFIFIterator(self)
-
-    def _next_epoch(self, return_event_id, read_epoch):
-        if read_epoch is not None or self.preload:
-            return super()._next_epoch(return_event_id, read_epoch)
-        if not hasattr(self, "_current_detrend_picks"):
-            super().__iter__()
-        if not hasattr(self, "_direct_reader"):
-            self._direct_reader = _EpochFileHandles()
-        read_epoch = partial(self._read_epoch, get_fid=self._direct_reader.get_fid)
-        try:
-            return super()._next_epoch(return_event_id, read_epoch)
-        except BaseException:
-            self._close_direct_reader()
-            raise
 
     @_verbose_control
     def _get_epoch_from_raw(self, idx, verbose=None):
@@ -6657,6 +6668,9 @@ def _concatenate_epochs(
     drop_log = out.drop_log
     event_id = deepcopy(out.event_id)
     selection = out.selection
+    orig_events = out._orig_events  # None if any of them is None
+    if orig_events is not None:
+        orig_events = orig_events.copy()
     # offset is the last epoch + tmax + 10 second
     shift = np.int64((10 + tmax) * out.info["sfreq"])
     # Allow reading empty epochs (ToDo: Maybe not anymore in the future)
@@ -6708,6 +6722,11 @@ def _concatenate_epochs(
             epochs.drop_bad()
             offsets.append(len(epochs))
         evs = epochs.events.copy()
+        this_orig_events = epochs._orig_events
+        if this_orig_events is None:
+            orig_events = None
+        else:
+            this_orig_events = this_orig_events.copy()
         if len(epochs.events) == 0:
             warn("One of the Epochs objects to concatenate was empty.")
         elif add_offset:
@@ -6715,6 +6734,8 @@ def _concatenate_epochs(
             # overflow of a numpy int32 (which is the default on windows)
             max_timestamp = int(np.max(evs[:, 0]))
             evs[:, 0] += events_offset
+            if this_orig_events is not None:
+                this_orig_events[:, 0] += events_offset
             events_offset += max_timestamp + shift
             if events_offset > INT32_MAX:
                 warn(
@@ -6725,6 +6746,8 @@ def _concatenate_epochs(
                 events_overflow = True
                 add_offset = False  # we no longer need to add offset
         events.append(evs)
+        if orig_events is not None and this_orig_events is not None:
+            orig_events = np.concatenate((orig_events, this_orig_events), axis=0)
         selection = np.concatenate((selection, epochs.selection))
         drop_log = drop_log + epochs.drop_log
         event_id.update(epochs.event_id)
@@ -6733,6 +6756,8 @@ def _concatenate_epochs(
     # check to see if we exceeded our maximum event offset
     if events_overflow:
         events[:, 0] = np.arange(1, len(events) + 1)
+        if orig_events is not None:
+            orig_events[:, 0] = np.arange(1, len(orig_events) + 1)
 
     # Create metadata object (or make it None)
     n_have = sum(this_meta is not None for this_meta in metadata)
@@ -6773,6 +6798,7 @@ def _concatenate_epochs(
         baseline,
         selection,
         drop_log,
+        orig_events,
     )
 
 
@@ -6834,6 +6860,7 @@ def concatenate_epochs(
         baseline,
         selection,
         drop_log,
+        orig_events,
     ) = _concatenate_epochs(
         epochs_list,
         with_data=True,
@@ -6855,6 +6882,7 @@ def concatenate_epochs(
         metadata=metadata,
         raw_sfreq=raw_sfreq,
     )
+    out._orig_events = orig_events
     # Don't reapply baseline correction. Restore the original baseline metadata.
     out.baseline = baseline
     out.drop_bad()
@@ -7053,8 +7081,9 @@ def average_movements(
     decomp_coil_scale = coil_scale[good_mask]
     exp = dict(int_order=int_order, ext_order=ext_order, head_frame=True, origin=origin)
     n_in = _get_n_moments(int_order)
-    for ei, epoch in enumerate(epochs):
-        event_time = epochs.events[epochs._current - 1, 0] / orig_sfreq
+    iterator = iter(epochs)
+    for ei, epoch in enumerate(iterator):
+        event_time = epochs.events[iterator._current - 1, 0] / orig_sfreq
         use_idx = np.where(t <= event_time)[0]
         if len(use_idx) == 0:
             trans = info_to["dev_head_t"]["trans"]

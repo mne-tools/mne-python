@@ -537,8 +537,8 @@ def test_snirf_kernel_basic(kind, shape, fname):
     assert np.sum(bad_nans) == 0
 
     assert len(raw.annotations.description) == 8
-    assert raw.annotations.onset[0] == 4.988107
-    assert raw.annotations.onset[1] == 5.988107
+    assert raw.annotations.onset[0] == 4.988107204437256
+    assert raw.annotations.onset[1] == 5.988107204437256
     assert raw.annotations.description[0] == "StartBlock"
     assert raw.annotations.description[1] == "StartTrial"
 

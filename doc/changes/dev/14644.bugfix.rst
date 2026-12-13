@@ -1,0 +1,1 @@
+Fix incorrect sample offsets in :func:`mne.events_from_annotations` when using ``chunk_duration`` with recordings that have a nonzero first sample and no measurement date, by `Vivin Anitha Thambidurai`_.

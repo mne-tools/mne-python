@@ -250,6 +250,24 @@ class GetEpochsMixin:
                 reason = tuple(reason)
                 for idx in np.setdiff1d(inst.selection, key_selection):
                     drop_log[idx] = reason
+                # When selecting by event name, also mark epochs dropped earlier
+                # whose original event is not among the requested ones (gh-12953),
+                # unless the event codes have been modified in the meantime
+                orig_events = getattr(inst, "_orig_events", None)
+                codes = _event_name_codes(inst.event_id, item)
+                if (
+                    reason == ("IGNORED",)
+                    and codes is not None
+                    and orig_events is not None
+                    and len(orig_events) == len(drop_log)
+                    and np.array_equal(
+                        orig_events[inst.selection, 2], inst.events[:, 2]
+                    )
+                ):
+                    dropped = np.setdiff1d(np.arange(len(drop_log)), inst.selection)
+                    for idx in dropped[~np.isin(orig_events[dropped, 2], codes)]:
+                        if "IGNORED" not in drop_log[idx]:
+                            drop_log[idx] += ("IGNORED",)
             inst.drop_log = tuple(drop_log)
             inst.selection = key_selection
             del drop_log
@@ -387,9 +405,12 @@ class GetEpochsMixin:
         Where ``epoch`` is given by successive outputs of
         :meth:`mne.Epochs.next`.
         """
+        self._reset_iter()
+        return self
+
+    def _reset_iter(self):
         self._current = 0
         self._current_detrend_picks = self._detrend_picks
-        return self
 
     def __next__(self, return_event_id=False):
         """Iterate over epoch data.
@@ -406,29 +427,29 @@ class GetEpochsMixin:
         event_id : int
             The event id. Only returned if ``return_event_id`` is ``True``.
         """
-        return self._next_epoch(return_event_id, None)
-
-    def _next_epoch(self, return_event_id, read_epoch):
         if not hasattr(self, "_current_detrend_picks"):
-            self.__iter__()  # ensure we're ready to iterate
+            self._reset_iter()
+        return self._next_epoch(return_event_id, None, state=self)
+
+    def _next_epoch(self, return_event_id, read_epoch, *, state):
         if self.preload:
-            if self._current >= len(self._data):
-                self._stop_iter()
-            epoch = self._data[self._current]
-            self._current += 1
+            if state._current >= len(self._data):
+                self._stop_iter(state)
+            epoch = self._data[state._current]
+            state._current += 1
         else:
             if read_epoch is None:
                 read_epoch = self._get_epoch_from_raw
             is_good = False
             while not is_good:
-                if self._current >= len(self.events):
-                    self._stop_iter()
-                epoch_noproj = read_epoch(self._current)
+                if state._current >= len(self.events):
+                    self._stop_iter(state)
+                epoch_noproj = read_epoch(state._current)
                 epoch_noproj = self._detrend_offset_decim(
-                    epoch_noproj, self._current_detrend_picks
+                    epoch_noproj, state._current_detrend_picks
                 )
                 epoch = self._project_epoch(epoch_noproj)
-                self._current += 1
+                state._current += 1
                 is_good, _ = self._is_good_epoch(epoch)
             # If delayed-ssp mode, pass 'virgin' data after rejection decision.
             if self._do_delayed_proj:
@@ -437,11 +458,13 @@ class GetEpochsMixin:
         if not return_event_id:
             return epoch
         else:
-            return epoch, self.events[self._current - 1][-1]
+            return epoch, self.events[state._current - 1][-1]
 
-    def _stop_iter(self):
-        del self._current
-        del self._current_detrend_picks
+    def _stop_iter(self, state=None):
+        if state is None:
+            state = self
+        del state._current
+        del state._current_detrend_picks
         raise StopIteration  # signal the end
 
     next = __next__  # originally for Python2, now b/c public
@@ -497,6 +520,19 @@ class GetEpochsMixin:
             action = "Not setting" if metadata is None else "Adding"
         logger.info(f"{action} metadata{n_col}")
         self._metadata = metadata
+
+
+def _event_name_codes(event_id, item):
+    """Get the event codes requested by event name(s), or None if not by name."""
+    from ..event import match_event_names  # avoid circular import
+
+    keys = [item] if isinstance(item, str) else item
+    if not (isinstance(keys, list | tuple) and len(keys) and isinstance(keys[0], str)):
+        return None  # e.g., an integer index or slice
+    try:
+        return [event_id[k] for k in match_event_names(event_id, keys)]
+    except KeyError:  # e.g., a metadata query
+        return None
 
 
 def _check_decim(info, decim, offset, check_filter=True):

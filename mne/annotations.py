@@ -8,7 +8,7 @@ import warnings
 from collections import Counter, OrderedDict, UserDict, UserList
 from collections.abc import Iterable
 from copy import copy, deepcopy
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from itertools import takewhile
 from textwrap import shorten
 
@@ -239,16 +239,6 @@ def _check_o_d_s_c_e(onset, duration, description, ch_names, extras):
 
     extras = _validate_extras(extras, len(onset))
     return onset, duration, description, ch_names, extras
-
-
-def _seconds_to_us(seconds):
-    """Convert float seconds to integer microseconds like datetime.timedelta does."""
-    # timedelta(seconds=x) splits off the whole seconds exactly and rounds the
-    # fraction to the nearest microsecond (ties to even), as does np.round
-    whole = np.trunc(seconds)
-    return whole.astype(np.int64) * 10**6 + np.round((seconds - whole) * 1e6).astype(
-        np.int64
-    )
 
 
 def _ndarray_ch_names(ch_names):
@@ -987,27 +977,42 @@ class Annotations:
         return order
 
     def _get_crop_lims(self, tmin, tmax, use_orig_time):
-        """Compute absolute crop limits and offset."""
-        if not use_orig_time or self.orig_time is None:
-            offset = _handle_meas_date(0)
-        else:
-            offset = self.orig_time
-        if tmin is None:
-            tmin = timedelta(seconds=self.onset.min()) + offset
-        if tmax is None:
-            tmax = timedelta(seconds=(self.onset + self.duration).max()) + offset
-        for key, val in [("tmin", tmin), ("tmax", tmax)]:
-            _validate_type(
-                val, ("numeric", _datetime), key, "numeric, datetime, or None"
-            )
-        absolute_tmin = _handle_meas_date(tmin)
-        absolute_tmax = _handle_meas_date(tmax)
-        if absolute_tmin > absolute_tmax:
+        """Compute crop limits in relative seconds."""
+        epoch = _handle_meas_date(0)
+        offset = self.orig_time if use_orig_time else None
+        offset = epoch if offset is None else offset
+        origin = (offset - epoch).total_seconds()
+
+        duration = np.nan_to_num(self.duration, nan=0.0)
+        defaults = (
+            self.onset.min(),
+            (self.onset + duration).max(),
+        )
+        limits = []
+        for key, val, default in zip(("tmin", "tmax"), (tmin, tmax), defaults):
+            if val is None:
+                val = default
+            else:
+                _validate_type(
+                    val,
+                    ("numeric", _datetime),
+                    key,
+                    "numeric, datetime, or None",
+                )
+                if isinstance(val, _datetime):
+                    val = (_handle_meas_date(val) - offset).total_seconds()
+                else:
+                    val = float(val) - origin
+            if not np.isfinite(val):
+                raise ValueError(f"{key} must be finite.")
+            limits.append(val)
+
+        lower, upper = limits
+        if lower > upper:
             raise ValueError(
-                f"tmax should be greater than or equal to tmin ({absolute_tmin} < "
-                f"{absolute_tmax})."
+                f"tmax should be greater than or equal to tmin ({lower} < {upper})."
             )
-        return offset, absolute_tmin, absolute_tmax
+        return lower, upper
 
     @verbose_static()
     def crop(
@@ -1042,35 +1047,28 @@ class Annotations:
         """
         if len(self) == 0:
             return self  # no annotations, nothing to do
-        offset, absolute_tmin, absolute_tmax = self._get_crop_lims(
-            tmin, tmax, use_orig_time
-        )
-        del tmin, tmax
-        logger.debug(f"Cropping annotations {absolute_tmin} - {absolute_tmax}")
+        lower, upper = self._get_crop_lims(tmin, tmax, use_orig_time)
+        logger.debug(f"Cropping annotations {lower} - {upper}")
+        duration = np.nan_to_num(self.duration, nan=0.0)
 
-        # Work in integer microseconds relative to offset, which gives the same
-        # results as datetime/timedelta arithmetic (including kept onsets being
-        # rounded to whole microseconds)
-        one_us = timedelta(microseconds=1)
-        tmin_us = (absolute_tmin - offset) // one_us
-        tmax_us = (absolute_tmax - offset) // one_us
-        duration = np.nan_to_num(self.duration, nan=0.0)  # NaN behaves like zero
-        onset_us = _seconds_to_us(self.onset)
-        offset_us = onset_us + _seconds_to_us(duration)
-        out_of_bounds = (onset_us > tmax_us) | (offset_us < tmin_us)
+        onset = self.onset
+        ends = onset + duration
+        out_of_bounds = (onset > upper) | (ends < lower)
         keep = np.flatnonzero(~out_of_bounds)
-        onset_us, offset_us, duration = onset_us[keep], offset_us[keep], duration[keep]
-        clip_left = onset_us < tmin_us
-        clip_right = offset_us > tmax_us
+
+        onset, ends, duration = onset[keep], ends[keep], duration[keep]
+        clip_left = onset < lower
+        clip_right = ends > np.nextafter(upper, np.inf)
         clipped = clip_left | clip_right
-        onset_us[clip_left] = tmin_us
-        offset_us[clip_right] = tmax_us
-        duration[clipped] = (offset_us[clipped] - onset_us[clipped]) / 1e6
+
+        onset[clip_left] = lower
+        ends[clip_right] = upper
+        duration[clipped] = ends[clipped] - onset[clipped]
         logger.debug(
             f"Cropping complete (kept {len(keep)}, dropped {out_of_bounds.sum()}, "
             f"clipped {clipped.sum()})"
         )
-        self._onset = onset_us / 1e6
+        self._onset = onset
         self._duration = duration
         assert (self._duration >= 0).all()
         self._description = self._description[keep]
@@ -1078,6 +1076,8 @@ class Annotations:
         self._extras = _AnnotationsExtrasList._from_validated(
             self._extras[i] for i in keep
         )
+
+        self._crop_extra_fields(keep)
 
         if emit_warning:
             omitted = out_of_bounds.sum()
@@ -1091,6 +1091,9 @@ class Annotations:
                 )
 
         return self
+
+    def _crop_extra_fields(self, keep):
+        """Crop additional fields in subclasses."""
 
     @verbose_static()
     def set_durations(self, mapping, verbose=None):
@@ -1573,67 +1576,13 @@ class HEDAnnotations(Annotations):
                 i, self.hed_string._objs[i].get_original_hed_string()
             )
 
-    @verbose_static()
-    def crop(
-        self, tmin=None, tmax=None, emit_warning=False, use_orig_time=True, verbose=None
-    ):
-        """Remove all annotations that are outside of [tmin, tmax].
-
-        The method operates inplace.
-
-        Parameters
-        ----------
-        tmin : float | datetime | None
-            Start time of selection in seconds.
-        tmax : float | datetime | None
-            End time of selection in seconds.
-        emit_warning : bool
-            Whether to emit warnings when limiting or omitting annotations.
-            Defaults to False.
-        use_orig_time : bool
-            Whether to use orig_time as an offset.
-            Defaults to True.
-        verbose : bool | str | int | None
-            Control verbosity of the logging output. If ``None``, use the default
-            verbosity level. See the :ref:`logging documentation <tut-logging>` and
-            :func:`mne.verbose` for details. Should only be passed as a keyword
-            argument.
-
-        Returns
-        -------
-        self : instance of HEDAnnotations
-            The cropped HEDAnnotations object.
-        """
-        if len(self) == 0:
-            return self
-        offset, absolute_tmin, absolute_tmax = self._get_crop_lims(
-            tmin, tmax, use_orig_time
-        )
-
-        keep = []
+    def _crop_extra_fields(self, keep):
+        """Keep HED strings aligned with cropped annotations."""
         hed_strings = list(self.hed_string)
-        for idx, (onset, duration) in enumerate(zip(self.onset, self.duration)):
-            if np.isnan(duration):
-                duration = 0.0
-            absolute_onset = timedelta(seconds=onset) + offset
-            absolute_offset = absolute_onset + timedelta(seconds=duration)
-            out_of_bounds = (
-                absolute_onset > absolute_tmax or absolute_offset < absolute_tmin
-            )
-            if not out_of_bounds:
-                keep.append(idx)
-
-        super().crop(
-            tmin=absolute_tmin,
-            tmax=absolute_tmax,
-            emit_warning=emit_warning,
-            use_orig_time=use_orig_time,
-            verbose=verbose,
-        )
         self.hed_string = _HEDStrings(
-            [hed_strings[idx] for idx in keep], hed_version=self._hed_version
+            [hed_strings[idx] for idx in keep],
+            hed_version=self._hed_version,
         )
-        return self
 
     @fill_doc_static("time_format_df_raw")
     def to_data_frame(self, time_format="datetime"):
@@ -2123,7 +2072,7 @@ def _write_annotations_txt(fname, annot):
     assert data.shape[1] == n_cols
     with open(fname, "wb") as fid:
         fid.write(content.encode())
-        np.savetxt(fid, data, delimiter=",", fmt="%s")
+        np.savetxt(fid, data, delimiter=",", fmt="%s", encoding="utf-8")
 
 
 @fill_doc_static("encoding_edf")
@@ -2351,7 +2300,7 @@ def _read_annotations_txt_parse_header(fname):
     def is_columns(x):
         return x.startswith("# onset, duration, description")
 
-    with open(fname) as fid:
+    with open(fname, encoding="utf-8") as fid:
         header = list(takewhile(lambda x: x.startswith("#"), fid))
 
     orig_values = [h[13:].strip() for h in header if is_orig_time(h)]
@@ -2369,7 +2318,8 @@ def _read_annotations_txt_parse_header(fname):
 def _read_annotations_txt(fname):
     with warnings.catch_warnings(record=True):
         warnings.simplefilter("ignore")
-        out = np.loadtxt(fname, delimiter=",", dtype=np.bytes_, unpack=True)
+        out = np.loadtxt(fname, delimiter=",", dtype=str, encoding="utf-8", unpack=True)
+    out = np.char.encode(out, "utf-8")  # downstream code expects bytes
     orig_time, columns, n_rows_header = _read_annotations_txt_parse_header(fname)
     ch_names = extras = None
     if len(out) == 0:
@@ -2717,7 +2667,8 @@ def events_from_annotations(
                 _inds = raw.time_as_index(
                     _onsets, use_rounding=use_rounding, origin=annotations.orig_time
                 )
-                _inds += raw.first_samp
+                if annotations.orig_time is not None:
+                    _inds += raw.first_samp
                 inds = np.append(inds, _inds)
                 _values = np.full(
                     shape=len(_inds),
