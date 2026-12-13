@@ -1,0 +1,1 @@
+Fix :func:`mne.io.read_raw_edf` not scaling data for the physical dimensions ``UV`` and ``nV``, which left values in volts 1e6 and 1e9 times too large, by :newcontrib:`Aditya Kumar`.
