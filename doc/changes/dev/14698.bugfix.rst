@@ -1,0 +1,1 @@
+Fix tubes in the 3D renderer, used e.g. by :func:`mne_connectivity.viz.plot_sensors_connectivity`, crashing when several are drawn with values at once and ignoring the values in the ``notebook_js`` backend, by `Payam Sadeghi-Shabestari`_.
