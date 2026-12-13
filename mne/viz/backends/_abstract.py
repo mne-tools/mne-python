@@ -361,8 +361,10 @@ class _AbstractRenderer(ABC):
             The color of the tube as a tuple (red, green, blue) of float
             values between 0 and 1 or a valid color name (i.e. 'white'
             or 'w').
-        scalars : array, shape (n_quivers,) | None
-            The optional scalar data to use.
+        scalars : array, shape (n_lines, 2) | None
+            The optional values at both ends of each tube, colored with
+            ``colormap``. The ``notebook_js`` backend colors each tube by the
+            mean of its two values.
         vmin : float | None
             vmin is used to scale the colormap.
             If None, the min of the data will be used.
@@ -383,7 +385,7 @@ class _AbstractRenderer(ABC):
         actor :
             The actor in the scene.
         surface :
-            Handle of the tube in the scene.
+            The mesh of all the tubes.
         """
         pass
 
