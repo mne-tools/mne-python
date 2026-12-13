@@ -1211,6 +1211,12 @@ def test_vhdr_comment_table_without_filter_columns(tmp_path):
     [
         ("valid", None, 100, None),
         ("valid", 100, 100, None),
+        ("valid", 0, 100, None),
+        ("valid", -1, 100, None),
+        ("valid", "", 100, None),
+        ("valid", "invalid", 100, None),
+        ("valid", "1.5", 100, None),
+        ("partial_byte", 100, 99, "incomplete sample frame"),
         ("partial_byte", None, 99, "incomplete sample frame"),
         ("partial_sample", None, 99, "incomplete sample frame"),
         ("extra_byte", None, 100, "incomplete sample frame"),
@@ -1280,8 +1286,16 @@ def test_binary_data_size(
         raw = read_raw_brainvision(fname, preload=preload)
         assert len(recwarn) == 0
     else:
-        with pytest.warns(RuntimeWarning, match=warning):
+        with pytest.warns(RuntimeWarning) as caught:
             raw = read_raw_brainvision(fname, preload=preload)
+
+        messages = [str(item.message) for item in caught]
+        assert any(warning in message for message in messages)
+        if case == "partial_byte" and declared_samples == 100:
+            assert len(messages) == 2
+            assert any("DataPoints=100" in message for message in messages)
+        else:
+            assert len(messages) == 1
 
     assert raw.n_times == expected_samples
     assert raw.preload == preload
