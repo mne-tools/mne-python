@@ -585,10 +585,7 @@ def test_plot_ica_overlay():
 
 
 def _get_geometry(fig):
-    try:
-        return fig.axes[0].get_subplotspec().get_geometry()  # pragma: no cover
-    except AttributeError:  # MPL < 3.4 (probably)
-        return fig.axes[0].get_geometry()  # pragma: no cover
+    return fig.axes[0].get_subplotspec().get_geometry()
 
 
 def test_plot_ica_scores():

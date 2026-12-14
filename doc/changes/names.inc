@@ -524,6 +524,7 @@
 .. _Young Truong: https://github.com/dungscout96
 .. _Yousra Bekhti: https://www.linkedin.com/pub/yousra-bekhti/56/886/421
 .. _Yu-Han Luo: https://github.com/yh-luo
+.. _Yug Srivastav: https://github.com/YugSrivastav
 .. _Zahra M. Aghajan: https://github.com/Zahra-M-Aghajan
 .. _Zhi Zhang: https://github.com/tczhangzhi/
 .. _Ziqi Chen: https://github.com/ChenziqiAdam/
