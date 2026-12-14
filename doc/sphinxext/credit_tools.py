@@ -50,6 +50,7 @@ import dataclasses
 import difflib
 import fnmatch
 import json
+import logging
 import os
 import re
 import subprocess
@@ -57,13 +58,10 @@ import unicodedata
 from collections import defaultdict
 from pathlib import Path
 
-import numpy as np
-import sphinx.util.logging
-
-import mne
-from mne.utils import _replace_md5, logger, verbose
-
-sphinx_logger = sphinx.util.logging.getLogger("mne")
+# Heavier imports (NumPy, MNE) are nested so that tools/check_changelog_names.py
+# can use the name helpers with nothing installed. This is what
+# sphinx.util.logging.getLogger("mne") wraps
+sphinx_logger = logging.getLogger("sphinx.mne")
 
 repo_root = Path(__file__).parents[2]
 doc_root = repo_root / "doc"
@@ -207,8 +205,10 @@ def _load_mailmap():
             name_ok.add(name)
         elif not _good_name(name):
             problems.append(
-                f".mailmap:{number}: name {name!r} looks incomplete; fix it or "
-                f"append a trailing {NAME_OK_MARKER!r} comment to the line"
+                f".mailmap:{number}: {name!r} is not a full name (first and last, "
+                "with normal capitalization); use one there and anywhere else the "
+                "name appears (doc/changes/names.inc, changelog entries). A "
+                f"maintainer can instead end the line with {NAME_OK_MARKER!r}"
             )
         for email in re.findall("<([^<>]+)>", entry):
             if names.setdefault(email, name) != name:
@@ -316,6 +316,8 @@ def _load_pr_stats(mailmap):
     emails = defaultdict(set)  # credited name -> author addresses seen
     # (name, pr) -> total change count, used for logging the biggest PRs
     commits = defaultdict(int)
+    import numpy as np
+
     # filename -> name -> [additions, deletions]
     stats = defaultdict(lambda: defaultdict(lambda: np.zeros(2, int)))
 
@@ -519,11 +521,19 @@ def _report_problems(mailmap, unresolved):
     return "\n\n".join(parts)
 
 
-@verbose
 def generate_credit_rst(
     app=None, *, fix_mailmap=False, report_file=None, verbose=False
 ):
     """Get the credit RST."""
+    from mne.utils import use_log_level
+
+    with use_log_level(verbose):
+        _generate_credit_rst(fix_mailmap=fix_mailmap, report_file=report_file)
+
+
+def _generate_credit_rst(*, fix_mailmap, report_file):
+    from mne.utils import logger
+
     sphinx_logger.info("Creating code credit RST inclusion file")
     mailmap = _load_mailmap()
     stats, commits, ignores, unresolved, logins, emails = _load_pr_stats(mailmap)
@@ -847,7 +857,7 @@ def _build_globs():
     globs = {key: "null" for key in _NULL_GLOBS.split()}
     # These must beat the mne/ scan patterns below
     globs["mne/io/edf/_open.py"] = globs["mne/_edf/open.py"] = "mne.io"
-    root_path = Path(mne.__file__).parent
+    root_path = repo_root / "mne"
     mod_file_map = dict()
     for file in root_path.iterdir():
         rel = file.relative_to(root_path).with_suffix("")
@@ -871,6 +881,10 @@ def _build_globs():
 
 def _aggregate_module_stats(stats):
     """Roll per-file stats up to per-module stats using the glob mapping."""
+    import numpy as np
+
+    from mne.utils import logger
+
     globs, link_overrides, mod_file_map = _build_globs()
     mod_stats = defaultdict(lambda: defaultdict(lambda: np.zeros(2, int)))
     other_files = set()
@@ -1038,6 +1052,8 @@ contributions by submodule as well below.
 """
     out_fname = doc_root / "credits" / "code_credit.inc.new"
     out_fname.write_text(content, encoding="utf-8")
+    from mne.utils import _replace_md5
+
     _replace_md5(str(out_fname))
 
 

@@ -935,7 +935,7 @@ def test_tfce_thresholds(numba_conditional):
 # 1D gives slices, 2D+ gives boolean masks
 @pytest.mark.parametrize("shape", ((11,), (11, 3), (11, 1, 2)))
 @pytest.mark.parametrize("out_type", ("mask", "indices"))
-@pytest.mark.parametrize("adjacency", (None, "sparse"))
+@pytest.mark.parametrize("adjacency", (None, "sparse", False))
 @pytest.mark.parametrize("threshold", (None, dict(start=0, step=0.1)))
 def test_output_equiv(shape, out_type, adjacency, threshold):
     """Test equivalence of output types."""
@@ -950,10 +950,11 @@ def test_output_equiv(shape, out_type, adjacency, threshold):
     if not tfce:
         want_mask[2:4] = 1
         want_mask[6:9] = 2
+        if adjacency is False:  # each point is its own cluster (gh-12613)
+            want_mask[want_mask > 0] = np.arange(1, np.count_nonzero(want_mask) + 1)
     else:
         want_mask = np.arange(want_mask.size).reshape(shape) + 1
-    if adjacency is not None:
-        assert adjacency == "sparse"
+    if adjacency == "sparse":
         adjacency = combine_adjacency(*shape)
     clusters = permutation_cluster_1samp_test(
         X=data,
