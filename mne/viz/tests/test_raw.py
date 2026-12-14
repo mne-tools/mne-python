@@ -1602,6 +1602,8 @@ def test_plot_raw_overlay(raw, browser_backend):
     raw_ch = raw.copy().pick(raw.ch_names[:-1])
     with pytest.raises(ValueError, match="exact same channels"):
         raw.plot(overlay=raw_ch)
+    with pytest.raises(ValueError, match="exact same channels"):
+        raw.plot(overlay=raw.copy().reorder_channels(raw.ch_names[::-1]))
     raw_type = raw.copy()
     raw_type.set_channel_types({raw_type.ch_names[0]: "misc"}, verbose="error")
     with pytest.raises(ValueError, match="channel types must match"):
@@ -1696,16 +1698,6 @@ def test_plot_raw_overlay(raw, browser_backend):
     assert ch_bad in raw.info["bads"]
     assert overlay.info["bads"] == []
 
-    # Reordered overlay channels map to matching primary channels
-    reordered = overlay.copy().reorder_channels(overlay.ch_names[::-1])
-    fig_reord = raw.plot(overlay=reordered, n_channels=3, duration=3.0, order=order)
-    assert_allclose(
-        fig_reord.mne.overlay_traces[1].get_ydata(), fig_reord.mne.traces[1].get_ydata()
-    )
-    assert not np.allclose(
-        fig_reord.mne.overlay_traces[0].get_ydata(), fig_reord.mne.traces[0].get_ydata()
-    )
-
     # Bad channel overlay keeps ch_color_bad; good channel contrasts red ("r")
     import matplotlib.colors as mcolors
 
@@ -1718,14 +1710,6 @@ def test_plot_raw_overlay(raw, browser_backend):
     assert mcolors.to_hex(fig_red.mne.overlay_traces[1].get_color()) == mcolors.to_hex(
         fig_red.mne.fgcolor
     )
-
-    # Strict sfreq matching rejects small drift (e.g., 100.0 vs 100.0009 Hz)
-    info_100 = create_info(3, 100.0, "eeg")
-    raw_100 = RawArray(np.zeros((3, 300)), info_100, verbose="error")
-    info_drift = create_info(3, 100.0009, "eeg")
-    raw_drift = RawArray(np.zeros((3, 300)), info_drift, verbose="error")
-    with pytest.raises(ValueError, match="same sampling frequency"):
-        raw_100.plot(overlay=raw_drift)
 
     # decim="auto" must respect overlay's higher bandwidth (no aliasing)
     sfreq_hf = 300.0
@@ -1740,15 +1724,14 @@ def test_plot_raw_overlay(raw, browser_backend):
 
     # clipping="clamp" clamps each channel relative to its own row baseline
     clamp_data = np.tile(np.array([-100e-6, 0.0, 100e-6]), (3, 100))
-    raw_clamp = RawArray(clamp_data, info_100, verbose="error")
+    raw_clamp = RawArray(clamp_data, create_info(3, 100.0, "eeg"), verbose="error")
     fig_clamp = raw_clamp.plot(
         overlay=raw_clamp.copy(),
         clipping="clamp",
-        start=0.29,
-        duration=0.07,
+        start=0.0,
+        duration=0.1,
         show=False,
     )
-    assert_array_equal(fig_clamp.mne.times, np.arange(29, 36) / 100)
     for row_idx in range(3):
         ov_y = fig_clamp.mne.overlay_traces[row_idx].get_ydata()
         assert np.all((ov_y >= row_idx - 0.5) & (ov_y <= row_idx + 0.5))

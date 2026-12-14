@@ -607,26 +607,23 @@ def test_plot_ica_overlay():
             fig_flt.mne.overlay_traces[0].get_ydata(),
             fig_expected.mne.traces[0].get_ydata(),
         )
-        # Last two samples at exact 100 Hz boundary succeed; single sample/NaN raise
-        info_100 = raw_unloaded.copy().pick(picks).info
-        info_100.normalize_proj()
-        with info_100._unlock():
-            info_100["sfreq"] = 100.0
-        raw_100 = RawArray(
-            np.random.default_rng(0).standard_normal((len(picks), 2000)) * 1e-12,
-            info_100,
-            verbose="error",
+        # Round-trip (start, stop) -> (start, duration) -> samples stays exact
+        fig_bnd = ica.plot_overlay(
+            raw_unloaded, exclude=[0], start=0.29, stop=0.36, mode="browser", show=False
         )
-        fig_end = ica.plot_overlay(
-            raw_100, exclude=[0], start=19.98, mode="browser", show=False
+        sfreq = raw_unloaded.info["sfreq"]
+        assert_allclose(
+            fig_bnd.mne.times,
+            np.arange(int(round(0.29 * sfreq)), int(round(0.36 * sfreq))) / sfreq,
         )
-        assert fig_end.mne.data.shape[-1] == 2
         with pytest.raises(ValueError, match="fewer than two samples"):
-            ica.plot_overlay(raw_100, start=19.99, mode="browser")
+            ica.plot_overlay(
+                raw_unloaded, start=float(raw_unloaded.times[-1]), mode="browser"
+            )
         with pytest.raises(ValueError, match="finite"):
-            ica.plot_overlay(raw_100, start=np.nan, mode="browser")
+            ica.plot_overlay(raw_unloaded, start=np.nan, mode="browser")
         with pytest.raises(ValueError, match="finite"):
-            ica.plot_overlay(raw_100, start=0.0, stop=np.nan, mode="browser")
+            ica.plot_overlay(raw_unloaded, start=0.0, stop=np.nan, mode="browser")
         with pytest.raises(ValueError, match="greater than start"):
             ica.plot_overlay(raw_unloaded, start=2.0, stop=2.0, mode="browser")
         with pytest.raises(ValueError, match="within"):

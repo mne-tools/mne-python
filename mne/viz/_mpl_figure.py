@@ -2397,10 +2397,7 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
 
         if is_bad:
             return self.mne.ch_color_bad
-        rgba = to_rgba(primary_color)[:3]
-        if np.allclose(rgba, (0.839, 0.153, 0.157), atol=0.35) or np.allclose(
-            rgba, (1.0, 0.0, 0.0), atol=0.35
-        ):
+        if np.allclose(to_rgba(primary_color)[:3], (1.0, 0.0, 0.0), atol=0.4):
             return self.mne.fgcolor
         return "#d62728"
 

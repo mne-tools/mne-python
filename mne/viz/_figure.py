@@ -138,8 +138,6 @@ class BrowserBase(ABC):
         # overlay
         if not hasattr(self.mne, "overlay"):
             self.mne.overlay = None
-        if not hasattr(self.mne, "overlay_ch_order"):
-            self.mne.overlay_ch_order = None
         self.mne.overlay_data = None
         self.mne.overlay_traces = list()
         if self.mne.overlay is not None and not self._has_overlay:
@@ -372,7 +370,7 @@ class BrowserBase(ABC):
             ).astype(int)
         else:
             sfreq = self.mne.info["sfreq"]
-            # Allow one ULP of round-off at integer sample boundaries.
+            # Allow one ULP of round-off when converting seconds back to samples.
             start = int(np.nextafter(start_sec * sfreq, np.inf))
             n_samples = int(np.ceil(np.nextafter(self.mne.duration * sfreq, 0.0)))
             stop = start + n_samples
@@ -400,16 +398,6 @@ class BrowserBase(ABC):
             )
             times = np.arange(start, stop) / self.mne.info["sfreq"]
             return data, times
-
-    def _load_overlay_data(self, start=None, stop=None):
-        """Retrieve matching overlay data ordered to match the primary channels."""
-        ch_order = (
-            slice(None)
-            if self.mne.overlay_ch_order is None
-            else self.mne.overlay_ch_order
-        )
-        data, _ = self.mne.overlay[ch_order, slice(start, stop)]
-        return data
 
     def _apply_filter(self, data, start, stop, picks):
         """Filter (with same defaults as raw.filter())."""
@@ -533,7 +521,7 @@ class BrowserBase(ABC):
         assert data.ndim >= 2 and data.shape[-1] == (use_stop - use_start)
         # process the data
         if self.mne.overlay is not None:
-            overlay_data = self._load_overlay_data(use_start, use_stop)
+            overlay_data, _ = self.mne.overlay[:, slice(use_start, use_stop)]
             assert overlay_data.ndim >= 2 and overlay_data.shape[-1] == (
                 use_stop - use_start
             )
@@ -920,7 +908,6 @@ def set_browser_backend(backend_name, verbose=None):
        | Selection Mode                       | ✓          | ✓  |
        +--------------------------------------+------------+----+
        | Overlay Raw Traces                   | ✓          |    |
-       +--------------------------------------+------------+----+
        +--------------------------------------+------------+----+
        | Smooth Scrolling                     |            | ✓  |
        +--------------------------------------+------------+----+

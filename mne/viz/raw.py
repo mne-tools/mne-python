@@ -418,8 +418,8 @@ def plot_raw(
             info["projs"] = list()
 
     _validate_type(raw, BaseRaw, "raw", "Raw")
-    overlay_ch_order = _validate_overlay(raw, overlay)
     if overlay is not None:
+        _validate_overlay(raw, overlay)
         _check_overlay_backend()
     # handle defaults / check arg validity
     color = _handle_default("color", color)
@@ -597,7 +597,6 @@ def plot_raw(
         splash=splash,
         figure_class=figure_class,
         overlay=overlay,
-        overlay_ch_order=overlay_ch_order,
     )
 
     fig = _get_browser(show=show, block=block, **params)
@@ -606,42 +605,29 @@ def plot_raw(
 
 
 def _validate_overlay(raw, overlay):
-    """Validate an overlay Raw instance and return any channel index map."""
+    """Validate an overlay Raw instance against the primary Raw instance."""
     from ..io import BaseRaw
 
-    if overlay is None:
-        return None
     _validate_type(overlay, BaseRaw, "overlay", "Raw")
     if overlay.n_times != raw.n_times:
         raise ValueError(
             f"overlay must have the same number of time points as raw "
             f"({raw.n_times}), got {overlay.n_times}"
         )
-    sfreq_raw = float(raw.info["sfreq"])
-    sfreq_ov = float(overlay.info["sfreq"])
-    if not np.isclose(sfreq_ov, sfreq_raw, rtol=1e-7, atol=0.0) or (
-        abs(sfreq_ov - sfreq_raw) * raw.n_times / sfreq_raw > 0.1
-    ):
+    if overlay.info["sfreq"] != raw.info["sfreq"]:
         raise ValueError(
             f"overlay must have the same sampling frequency as raw "
-            f"({sfreq_raw}), got {sfreq_ov}"
+            f"({raw.info['sfreq']}), got {overlay.info['sfreq']}"
         )
     if overlay.first_samp != raw.first_samp:
         raise ValueError(
             f"overlay must have the same first_samp as raw "
             f"({raw.first_samp}), got {overlay.first_samp}"
         )
-    if overlay.ch_names == raw.ch_names:
-        overlay_ch_order = None
-        overlay_types = overlay.get_channel_types()
-    elif sorted(overlay.ch_names) == sorted(raw.ch_names):
-        overlay_ch_order = np.array([overlay.ch_names.index(ch) for ch in raw.ch_names])
-        overlay_types = overlay.get_channel_types(picks=overlay_ch_order)
-    else:
+    if overlay.ch_names != raw.ch_names:
         raise ValueError("overlay must contain the exact same channels as raw")
-    if overlay_types != raw.get_channel_types():
+    if overlay.get_channel_types() != raw.get_channel_types():
         raise ValueError("overlay channel types must match raw channel types")
-    return overlay_ch_order
 
 
 @legacy(alt="Raw.compute_psd().plot()")
