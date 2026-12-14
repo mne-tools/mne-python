@@ -116,7 +116,13 @@ repos:
       - id: zizmor
         args: [--fix]
         # We correctly use pull_request_trigger, and need Zizmor 2.0+ to configure the ignore
-        exclude: ^.github/workflows/(automerge|compound_surname).yml
+        # The release workflows have their own, stricter hook below
+        exclude: ^.github/workflows/(automerge|compound_surname|release|release_prep).yml
+      - id: zizmor
+        name: zizmor (release, SHA pins)
+        alias: zizmor-release
+        args: [--fix, --config, .github/zizmor-release.yml]
+        files: ^.github/workflows/release(_prep)?.yml$
 
 # The following is too slow to run on local commits, so let's only run on CIs:
 #
