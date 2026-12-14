@@ -946,6 +946,7 @@ def sys_info(
         "pybv",
         "pymef",
         "antio",
+        "pydicom",
         "defusedxml",
         "",
     )

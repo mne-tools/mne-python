@@ -116,6 +116,7 @@ test_extra_ft = [
   "nbformat",
   "neo",
   "pybv",
+  "pydicom >= 3.0",
   "snirf",
   "sphinx",
   "sphinx-gallery",
@@ -222,6 +223,7 @@ full-no-qt = [
   "pillow",  # for `Brain.save_image` and `mne.Report`
   "pyarrow",  # only needed to avoid a deprecation warning in pandas
   "pybv",
+  "pydicom >= 3.0",
   "pymef",
   "pyobjc-framework-Cocoa >= 5.2.0; platform_system == 'Darwin'",
   "python-picard >= 0.4",
