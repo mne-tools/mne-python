@@ -130,6 +130,8 @@ def test_event_repeated():
     epochs = mne.Epochs(raw, events, event_repeated="merge")
     assert epochs.drop_log == ((), ("MERGE DUPLICATE",))
     assert_array_equal(epochs.selection, [0])
+    # the original events use the merged code, too (gh-12953)
+    assert_array_equal(epochs._orig_events[0], epochs.events[0])
 
 
 def test_handle_event_repeated():
@@ -501,6 +503,46 @@ def _assert_drop_log_types(drop_log):
     assert all(type(s) is str for log in drop_log for s in log), (
         "drop_log[ii][jj] should be built-in str"
     )
+
+
+def test_drop_log_ignored_on_subset(tmp_path):
+    """Test that dropped epochs are marked IGNORED only if excluded (gh-12953)."""
+    data = np.zeros((6, 1, 10))
+    data[[1, 2, 4], 0, 5] = 1.0  # both "stim/right" epochs and one "blank" are bad
+    events = np.array([[10 * ii, 0, code] for ii, code in enumerate([1, 2, 3] * 2)])
+    event_id = {"stim/left": 1, "stim/right": 2, "blank": 3}
+    info = create_info(["EEG044"], 100.0, "eeg")
+    epochs = EpochsArray(data, info, events, event_id=event_id)
+    epochs.drop_bad(reject=dict(eeg=0.5))
+    bad, ign = ("EEG044",), ("IGNORED",)
+    assert epochs.drop_log == ((), bad, bad, (), bad, ())
+    want = {
+        "stim": ((), bad, bad + ign, (), bad, ign),
+        "blank": (ign, bad + ign, bad, ign, bad + ign, ()),
+    }
+    for key, drop_log in want.items():
+        assert epochs[key].drop_log == drop_log
+    # selecting by index (not by event name) does not use the event codes
+    assert epochs[:1].drop_log == ((), bad, bad, ign, bad, ign)
+    # original events survive a FIF round trip
+    fname = tmp_path / "test-epo.fif"
+    epochs.save(fname)
+    epochs_read = read_epochs(fname)
+    assert_array_equal(epochs_read._orig_events, epochs._orig_events)
+    assert epochs_read["stim"].drop_log == want["stim"]
+    # ... and concatenation
+    assert concatenate_epochs([epochs] * 2)["stim"].drop_log == want["stim"] * 2
+    # combine_event_ids remaps the original events, too
+    combined = combine_event_ids(epochs, ["stim/left", "stim/right"], {"stim": 4})
+    assert combined["stim"].drop_log == want["stim"]
+    # with hand-modified event codes or without original events (e.g., old
+    # files), the old behavior is kept
+    recoded = epochs.copy()
+    recoded.events[:, 2] += 10
+    recoded.event_id = {key: val + 10 for key, val in event_id.items()}
+    epochs._orig_events = None
+    for inst in (recoded, epochs):
+        assert inst["stim"].drop_log == ((), bad, bad, (), bad, ign)
 
 
 def test_reject():
@@ -1912,7 +1954,7 @@ def test_split_many_reset(tmp_path):
     fname = tmp_path / "temp-reset-epo.fif"
     epochs.reset_drop_log_selection()
     saved_fnames = epochs.save(fname, split_size="2MiB", verbose="debug")
-    assert len(saved_fnames) == 4
+    assert len(saved_fnames) == 5  # original events are written to each part
     assert all(0 < f.stat().st_size <= 2**21 for f in saved_fnames)
     epochs_read = read_epochs(fname)
     assert_allclose(epochs.get_data(), epochs_read.get_data())

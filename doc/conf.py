@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from importlib.metadata import metadata
 from pathlib import Path
 
+import jinja2
 import matplotlib
 import sphinx
 from intersphinx_registry import get_intersphinx_mapping
@@ -665,8 +666,7 @@ JUPYTERLITE_EXCLUDE = (
     # is the 3D SourceSpaces view
     "examples/inverse/mixed_source_space_inverse.py",
     # nilearn.datasets.load_mni152_template() downloads a template at runtime,
-    # which the browser blocks (CORS); the surrounding try only catches
-    # TypeError, so the failure is not survivable
+    # which the browser blocks (CORS)
     "tutorials/inverse/20_dipole_fit.py",
     # make_field_map(upsampling=2) subdivides the helmet mesh through VTK, and
     # plot_field needs the interactive viewer that the browser renderer skips
@@ -935,6 +935,9 @@ linkcheck_ignore = [  # will be compiled to regex
     "https://www.mathworks.com/products/compiler/matlab-runtime.html",
     "https://medicine.umich.edu/dept/khri/ross-maddox-phd",
     "http://blog.kaggle.com/2015/08/12/july-2015-scripts-of-the-week",
+    "https://research.aalto.fi/",  # Cloudflare challenge
+    # 455 Client Error from CI only
+    "https://milanrybar.cz",
     # 500 server error
     "https://openwetware.org/wiki/Beauchamp:FreeSurfer",
     # 503 Server error
@@ -967,8 +970,8 @@ linkcheck_ignore = [  # will be compiled to regex
     "https://megcore.nih.gov/index.php/Staff",
     # Not rendered by linkcheck builder
     r"ides\.html",
-    # Sponsors not rendered properly by linkcheck builder
-    "{{inst.url}}",
+    # GitHub rate-limits linkcheck (~2200 links, mostly our own issues and PRs)
+    "https://github.com/",
 ]
 linkcheck_anchors = False  # saves a bit of time
 linkcheck_timeout = 15  # some can be quite slow
@@ -1743,13 +1746,10 @@ def make_version(app, exception):
 
 def rstjinja(app, docname, source):
     """Use Jinja to process the sponsors page."""
-    # Make sure we're outputting HTML
-    if app.builder.format != "html":
-        return
+    # Plain Jinja rather than app.builder.templates so that non-HTML builders
+    # (e.g., linkcheck) also get rendered RST
     if docname == "credits/sponsors":
-        src = source[0]
-        rendered = app.builder.templates.render_string(src, app.config.html_context)
-        source[0] = rendered
+        source[0] = jinja2.Template(source[0]).render(app.config.html_context)
 
 
 def set_toc_level(app, pagename, templatename, context, doctree):
