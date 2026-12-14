@@ -2551,8 +2551,8 @@ labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
     - a two-element list or tuple, the first element being a path to an atlas,
       and the second being a list or dict of ``volume_labels`` to extract
       (see :func:`mne.setup_volume_source_space` for details).
-    - a :class:`~mne.VolLabel` or a list of them, all from the same
-      segmentation.
+    - a :class:`~mne.VolLabel` or a list of non-overlapping ones on the same
+      MRI voxel grid (see :func:`mne.read_vol_labels`).
 
     Each structure of a :func:`mne.setup_subcortical_source_space` source space
     adds one time course after those of the labels, extracted using ``mode`` like
