@@ -528,7 +528,7 @@ def annotate_break(
         i.e., ``('bad',)`` and ``('BAD',)`` are equivalent. By default, all
         annotation descriptions starting with "bad", annotations
         indicating "edges" (produced by data concatenation), and
-        "New Segment" annotations (produced by BrainVision systems at the
+        "new segment" annotations (produced by BrainVision systems at the
         start of a recording run) will be ignored. Pass an empty list or
         tuple to take all existing annotations
         into account. If ``events`` is passed, this parameter has no effect.
