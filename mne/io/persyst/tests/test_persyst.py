@@ -49,9 +49,11 @@ def test_persyst_lay_load():
 
 
 @requires_testing_data
-def test_persyst_raw():
+def test_persyst_raw(capsys):
     """Test reading Persyst files using path to header file."""
     raw = read_raw_persyst(fname_lay, preload=False)
+    assert capsys.readouterr().out == ""  # unparsable birthdate not printed
+    assert "birthday" not in raw.info["subject_info"]
 
     # defaults channels to EEG
     raw = raw.pick("eeg")
@@ -91,9 +93,12 @@ def test_persyst_dates(tmp_path):
             for idx, line in enumerate(fin):
                 if line.startswith("TestDate"):
                     line = "TestDate=01/23/2000\n"
+                elif line.startswith("BirthDate"):
+                    continue  # missing birthdate is okay
                 fout.write(line)
     # file should update correctly with datetime
     raw = read_raw_persyst(new_fname_lay)
+    assert "birthday" not in raw.info["subject_info"]
     assert raw.info["meas_date"].month == 1
     assert raw.info["meas_date"].day == 23
     assert raw.info["meas_date"].year == 2000
