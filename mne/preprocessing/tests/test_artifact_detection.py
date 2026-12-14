@@ -291,9 +291,7 @@ def test_annotate_breaks(meas_date):
             t_stop_before_next=t_stop_before_next,
         )
 
-        assert_allclose(
-            break_annots.onset, expected_onsets[[True, False, True, True]]
-        )
+        assert_allclose(break_annots.onset, expected_onsets[[True, False, True, True]])
         assert_allclose(
             break_annots.duration,
             [15 - raw.first_time - t_stop_before_next] + list(expected_durations[2:]),
