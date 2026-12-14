@@ -666,8 +666,7 @@ JUPYTERLITE_EXCLUDE = (
     # is the 3D SourceSpaces view
     "examples/inverse/mixed_source_space_inverse.py",
     # nilearn.datasets.load_mni152_template() downloads a template at runtime,
-    # which the browser blocks (CORS); the surrounding try only catches
-    # TypeError, so the failure is not survivable
+    # which the browser blocks (CORS)
     "tutorials/inverse/20_dipole_fit.py",
     # make_field_map(upsampling=2) subdivides the helmet mesh through VTK, and
     # plot_field needs the interactive viewer that the browser renderer skips

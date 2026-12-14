@@ -382,19 +382,10 @@ def plot_head_positions(
         scale = (maxs - mins).max() / 2.0
         xlim, ylim, zlim = (maxs + mins)[:, np.newaxis] / 2.0 + [-scale, scale]
         ax.set(xlabel="x", ylabel="y", zlabel="z", xlim=xlim, ylim=ylim, zlim=zlim)
-        _set_aspect_equal(ax)
+        ax.set_aspect("equal")
         ax.view_init(30, 45)
     plt_show(show)
     return fig
-
-
-def _set_aspect_equal(ax):
-    # XXX recent MPL throws an error for 3D axis aspect setting, not much
-    # we can do about it at this point
-    try:
-        ax.set_aspect("equal")
-    except NotImplementedError:
-        pass
 
 
 @verbose_static("n_jobs", "interpolation_brain_time", "interaction_scene")
