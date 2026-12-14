@@ -734,6 +734,9 @@ def test_plot_spectrum(method, output, average, request):
         bad_color = "0.5" if sc else "r"
         n_bad = sum(same_color(line.get_color(), bad_color) for line in lines)
         assert n_bad == 1
+        if sc:  # bad traces are drawn thicker so that their dashes stay visible
+            widths = [line.get_linewidth() for line in lines]
+            assert sorted(widths)[-1] > sorted(widths)[-2]
     spectrum.plot_topo()
     spectrum.plot_topomap()
 
