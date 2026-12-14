@@ -134,7 +134,11 @@ class Raw(BaseRaw):
         next_fname = fname
         while next_fname is not None:
             raw, next_fname, buffer_size_sec = self._read_raw_file(
-                next_fname, allow_maxshield, preload, do_check_ext
+                next_fname,
+                allow_maxshield,
+                preload,
+                do_check_ext,
+                on_split_missing=on_split_missing,
             )
             do_check_ext = False
             raws.append(raw)
@@ -209,7 +213,14 @@ class Raw(BaseRaw):
 
     @_verbose_control
     def _read_raw_file(
-        self, fname, allow_maxshield, preload, do_check_ext=True, verbose=None
+        self,
+        fname,
+        allow_maxshield,
+        preload,
+        do_check_ext=True,
+        verbose=None,
+        *,
+        on_split_missing="raise",
     ):
         """Read in header information from a raw file."""
         logger.info(f"Opening raw data file {fname}...")
@@ -366,7 +377,9 @@ class Raw(BaseRaw):
                     tag = read_tag(fid, ent.pos)
                     nskip = int(tag.data.item())
 
-            next_fname = _get_next_fname(fid, _path_from_fname(fname), tree)
+            next_fname = _get_next_fname(
+                fid, _path_from_fname(fname), tree, on_split_missing=on_split_missing
+            )
 
         # reformat raw_extras to be a dict of list/ndarray rather than
         # list of dict (faster access)

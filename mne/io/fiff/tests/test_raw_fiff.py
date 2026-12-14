@@ -771,6 +771,16 @@ def test_split_numbers(tmp_path, monkeypatch):
     raw_read = read_raw_fif(dashes_fname)
     assert_allclose(raw.times, raw_read.times)
     assert_allclose(raw.get_data(), raw_read.get_data(), atol=1e-16)
+    msg = "numbered split without a source filename"
+    for policy, context in (
+        ("raise", pytest.raises(ValueError, match=msg)),
+        ("warn", pytest.warns(RuntimeWarning, match=msg)),
+        ("ignore", nullcontext()),
+    ):
+        with BytesIO(dashes_fname.read_bytes()) as stream, context:
+            first = read_raw_fif(stream, preload=True, on_split_missing=policy)
+            assert first.n_times == raw_read._raw_lengths[0]
+            assert_allclose(first.get_data(), raw_read.get_data(stop=first.n_times))
 
 
 def test_load_bad_channels(tmp_path):

@@ -7,8 +7,10 @@
 import json
 import operator
 import os.path as op
+import weakref
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import ExitStack, closing
 from copy import deepcopy
 from functools import partial
 from inspect import getfullargspec
@@ -27,7 +29,7 @@ from ._fiff.meas_info import (
     read_meas_info,
     write_meas_info,
 )
-from ._fiff.open import _get_next_fname, fiff_open
+from ._fiff.open import _fiff_get_fid, _get_next_fname, fiff_open
 from ._fiff.pick import (
     _DATA_CH_TYPES_SPLIT,
     _pick_data_channels,
@@ -1320,14 +1322,9 @@ class BaseEpochs(
         evoked : instance of Evoked
             The epochs as a sequence of Evoked objects, one per epoch.
         """
-        self.__iter__()
-
-        while True:
-            try:
-                out = self.__next__(True)
-            except StopIteration:
-                break
-            data, event_id = out
+        iterator = iter(self)
+        for data in iterator:
+            event_id = self.events[iterator._current - 1, -1]
             tmin = self.times[0]
             info = self.info
             if copy:
@@ -2636,6 +2633,7 @@ class BaseEpochs(
         tmax=None,
         copy=False,
         on_empty="warn",
+        _read_epoch=None,
         verbose=None,
     ):
         """Load all data, dropping bad epochs along the way.
@@ -2695,6 +2693,9 @@ class BaseEpochs(
         if copy is not None:
             _validate_type(copy, bool, "copy")
 
+        if _read_epoch is None:
+            _read_epoch = self._get_epoch_from_raw
+
         # Handle empty epochs
         self._handle_empty(on_empty, "_get_data")
         # if called with 'out=False', the call came from 'drop_bad()'
@@ -2702,8 +2703,7 @@ class BaseEpochs(
         if not out:
             # make sure first and last epoch not out of bounds of raw
             in_bounds = self.preload or (
-                self._get_epoch_from_raw(idx=0) is not None
-                and self._get_epoch_from_raw(idx=-1) is not None
+                _read_epoch(idx=0) is not None and _read_epoch(idx=-1) is not None
             )
             # might be BaseEpochs or Epochs, only the latter has the attribute
             reject_by_annotation = getattr(self, "reject_by_annotation", False)
@@ -2779,7 +2779,7 @@ class BaseEpochs(
             detrend_picks = self._detrend_picks
             for ii, idx in enumerate(use_idx):
                 # faster to pre-allocate memory here
-                epoch_noproj = self._get_epoch_from_raw(idx)
+                epoch_noproj = _read_epoch(idx)
                 epoch_noproj = self._detrend_offset_decim(epoch_noproj, detrend_picks)
                 if self._do_delayed_proj:
                     epoch_out = epoch_noproj
@@ -2810,7 +2810,7 @@ class BaseEpochs(
                         epoch_noproj = None
                         epoch = self._data[idx]
                 else:  # from disk
-                    epoch_noproj = self._get_epoch_from_raw(idx)
+                    epoch_noproj = _read_epoch(idx)
                     epoch_noproj = self._detrend_offset_decim(
                         epoch_noproj, detrend_picks
                     )
@@ -3333,6 +3333,11 @@ class BaseEpochs(
         """
         return deepcopy(self)
 
+    def __setstate__(self, state):
+        """Restore the read-only time axis after unpickling."""
+        self.__dict__.update(state)
+        self._times_readonly.flags.writeable = False
+
     def __deepcopy__(self, memodict):
         """Make a deepcopy."""
         cls = self.__class__
@@ -3521,6 +3526,20 @@ class BaseEpochs(
 
         _check_option("split_naming", split_naming, ("neuromag", "bids"))
         split_fnames = _make_split_fnames(fname, n_parts, split_naming)
+        if overwrite and isinstance(self, EpochsFIF) and not self.preload:
+            assert isinstance(self._raw, list)
+            # Protect every source split, including aliases of the original files.
+            if any(
+                dest.samefile(raw.fname)
+                for dest in split_fnames
+                if dest.exists()
+                for raw in self._raw
+                if raw.fname.exists()
+            ):
+                raise ValueError(
+                    "Cannot overwrite an original epochs file unless the data "
+                    "are preloaded. Call load_data() first."
+                )
         for part_idx, epoch_idx in enumerate(epoch_idxs):
             this_epochs = self[epoch_idx] if n_parts > 1 else self
             # avoid missing event_ids in splits
@@ -5986,9 +6005,10 @@ def _is_good(
             return False, bad_tuple
 
 
-def _read_one_epoch_file(f, tree, preload):
+def _read_one_epoch_file(f, tree, preload, fname):
     """Read a single FIF file."""
     with f as fid:
+        next_fname = _get_next_fname(fid, fname, tree)
         #   Read the measurement info
         info, meas = read_meas_info(fid, tree, clean_bads=True)
 
@@ -6152,6 +6172,7 @@ def _read_one_epoch_file(f, tree, preload):
             drop_log = ((),) * len(events)
 
     return (
+        next_fname,
         info,
         data,
         data_tag,
@@ -6218,8 +6239,8 @@ def read_epochs(
 class _RawContainer:
     """Helper for a raw data container."""
 
-    def __init__(self, fid, data_tag, event_samps, epoch_shape, cals, fmt):
-        self.fid = fid
+    def __init__(self, fname, data_tag, event_samps, epoch_shape, cals, fmt):
+        self.fname = fname
         self.data_tag = data_tag
         self.event_samps = event_samps
         self.epoch_shape = epoch_shape
@@ -6227,8 +6248,66 @@ class _RawContainer:
         self.proj = False
         self.fmt = fmt
 
-    def __del__(self):  # noqa: D105
-        self.fid.close()
+
+class _EpochFileHandles:
+    def __init__(self):
+        self._stack = ExitStack()
+        self._finalizer = weakref.finalize(self, self._stack.close)
+        self._fids = {}
+
+    def close(self):
+        finalizer = getattr(self, "_finalizer", None)
+        if finalizer is not None and finalizer.alive:
+            finalizer()
+        else:
+            self._stack.close()
+        self._fids.clear()
+
+    def get_fid(self, fname):
+        if fname not in self._fids:
+            self._fids[fname] = self._stack.enter_context(_fiff_get_fid(fname))
+        return self._fids[fname]
+
+
+class _EpochsFIFIterator:
+    def __init__(self, epochs):
+        self._epochs = epochs
+        self._current = 0
+        self._current_detrend_picks = epochs._detrend_picks
+        self._handles = _EpochFileHandles()
+
+    def __getstate__(self):
+        """Exclude the open files and their finalizer from serialized state."""
+        state = self.__dict__.copy()
+        state.pop("_handles", None)
+        return state
+
+    def __setstate__(self, state):
+        """Restore the iteration state with a fresh file handle cache."""
+        self.__dict__.update(state)
+        self._handles = _EpochFileHandles()
+
+    def close(self):
+        self._handles.close()
+        self._epochs = None
+
+    def __iter__(self):
+        return self
+
+    def __next__(self, return_event_id=False):
+        if self._epochs is None:
+            raise StopIteration
+        try:
+            return self._epochs._next_epoch(
+                return_event_id,
+                partial(self._epochs._read_epoch, get_fid=self._handles.get_fid),
+                state=self,
+            )
+        except BaseException:
+            self.close()
+            raise
+
+    next = __next__
 
 
 @fill_doc_static("fname_epochs", "proj_epochs", "verbose")
@@ -6270,6 +6349,7 @@ class EpochsFIF(BaseEpochs):
     @_verbose_control
     def __init__(self, fname, proj=True, preload=True, verbose=None):
         from .io.base import _get_fname_rep
+        from .io.fiff.raw import _path_from_fname
 
         fname = _check_bids_path_split(fname)
         if _path_like(fname):
@@ -6289,8 +6369,8 @@ class EpochsFIF(BaseEpochs):
         for fname in fnames:
             logger.info(f"Reading {fname_rep} ...")
             fid, tree, _ = fiff_open(fname, preload=preload)
-            next_fname = _get_next_fname(fid, fname, tree)
             (
+                next_fname,
                 info,
                 data,
                 data_tag,
@@ -6309,7 +6389,7 @@ class EpochsFIF(BaseEpochs):
                 annotations,
                 raw_sfreq,
                 orig_events,
-            ) = _read_one_epoch_file(fid, tree, preload)
+            ) = _read_one_epoch_file(fid, tree, preload, _path_from_fname(fname))
 
             if (events[:, 0] < 0).any():
                 events = events.copy()
@@ -6348,7 +6428,7 @@ class EpochsFIF(BaseEpochs):
                 # store everything we need to index back to the original data
                 raw.append(
                     _RawContainer(
-                        fiff_open(fname)[0],
+                        fname,
                         data_tag,
                         events[:, 0].copy(),
                         epoch_shape,
@@ -6421,7 +6501,7 @@ class EpochsFIF(BaseEpochs):
             on_missing="ignore",
             selection=selection,
             drop_log=drop_log,
-            filename=fname_rep,
+            filename=fnames[0] if isinstance(fnames[0], Path) else None,
             metadata=metadata,
             verbose=verbose,
             raw_sfreq=raw_sfreq,
@@ -6438,9 +6518,24 @@ class EpochsFIF(BaseEpochs):
         # annotations
         self._unsafe_annot_add = unsafe_annot_add
 
+    def _get_data(self, *args, **kwargs):
+        with closing(_EpochFileHandles()) as handles:
+            read_epoch = partial(self._read_epoch, get_fid=handles.get_fid)
+            return super()._get_data(*args, _read_epoch=read_epoch, **kwargs)
+
+    def __iter__(self):
+        """Use a separate cursor and file cache for each lazy pass."""
+        if self.preload:
+            return super().__iter__()
+        return _EpochsFIFIterator(self)
+
     @_verbose_control
     def _get_epoch_from_raw(self, idx, verbose=None):
         """Load one epoch from disk."""
+        with closing(_EpochFileHandles()) as handles:
+            return self._read_epoch(idx, get_fid=handles.get_fid)
+
+    def _read_epoch(self, idx, *, get_fid):
         # Find the right file and offset to use
         event_samp = self.events[idx, 0]
         assert self._raw is not None
@@ -6459,20 +6554,21 @@ class EpochsFIF(BaseEpochs):
             )
         # the following is equivalent to this, but faster:
         #
-        # >>> data = read_tag(raw.fid, raw.data_tag.pos).data.astype(float)
+        # >>> data = read_tag(fid, raw.data_tag.pos).data.astype(float)
         # >>> data *= raw.cals[np.newaxis, :, :]
         # >>> data = data[idx]
         #
         # Eventually this could be refactored in io/tag.py if other functions
         # could make use of it
-        raw.fid.seek(raw.data_tag.pos + offset, 0)
         if fmt == ">c8":
             read_fmt = ">f4"
         elif fmt == ">c16":
             read_fmt = ">f8"
         else:
             read_fmt = fmt
-        data = np.frombuffer(raw.fid.read(size), read_fmt)
+        fid = get_fid(raw.fname)
+        fid.seek(raw.data_tag.pos + offset, 0)
+        data = np.frombuffer(fid.read(size), read_fmt)
         if read_fmt != fmt:
             data = data.view(fmt)
             data = data.astype(np.complex128)
@@ -6985,8 +7081,9 @@ def average_movements(
     decomp_coil_scale = coil_scale[good_mask]
     exp = dict(int_order=int_order, ext_order=ext_order, head_frame=True, origin=origin)
     n_in = _get_n_moments(int_order)
-    for ei, epoch in enumerate(epochs):
-        event_time = epochs.events[epochs._current - 1, 0] / orig_sfreq
+    iterator = iter(epochs)
+    for ei, epoch in enumerate(iterator):
+        event_time = epochs.events[iterator._current - 1, 0] / orig_sfreq
         use_idx = np.where(t <= event_time)[0]
         if len(use_idx) == 0:
             trans = info_to["dev_head_t"]["trans"]
