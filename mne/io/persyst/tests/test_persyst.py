@@ -51,7 +51,7 @@ def test_persyst_lay_load():
 @requires_testing_data
 def test_persyst_raw(capsys):
     """Test reading Persyst files using path to header file."""
-    raw = read_raw_persyst(fname_lay, preload=False)
+    raw = read_raw_persyst(fname_lay, preload=False, verbose="warning")
     assert capsys.readouterr().out == ""  # unparsable birthdate not printed
     assert "birthday" not in raw.info["subject_info"]
 
