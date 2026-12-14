@@ -413,6 +413,7 @@ def gamma_map(
             tstep,
             active_is_idx=True,
             pick_ori=pick_ori,
+            method="Gamma-MAP",
             verbose=verbose,
         )
 

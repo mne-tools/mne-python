@@ -52,7 +52,6 @@ from mne.decoding.base import (
 )
 from mne.decoding.search_light import SlidingEstimator
 from mne.decoding.tests._sklearn import parametrize_with_checks
-from mne.utils import check_version
 
 
 def _make_data(n_samples=1000, n_features=5, n_targets=3):
@@ -100,8 +99,6 @@ def test_get_coef():
     """Test getting linear coefficients (filters/patterns) from estimators."""
     lm_classification = LinearModel(LogisticRegression(random_state=0))
     assert hasattr(lm_classification, "__sklearn_tags__")
-    if check_version("sklearn", "1.6"):
-        print(lm_classification.__sklearn_tags__())
     assert is_classifier(lm_classification.model)
     assert is_classifier(lm_classification)
     assert not is_regressor(lm_classification.model)
