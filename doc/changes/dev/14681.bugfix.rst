@@ -1,0 +1,1 @@
+Fix the documentation checker so it detects malformed Sphinx directives after introductory text, by :newcontrib:`Rahul Adya`.
