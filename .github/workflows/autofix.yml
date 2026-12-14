@@ -41,6 +41,9 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
       # Run this last, since it can fail the job if moved up
       - uses: j178/prek-action@v3.1.2
+        env:
+          # zizmor's online audits, e.g. that a pinned SHA is not from a fork
+          GH_TOKEN: ${{ github.token }}
       - uses: autofix-ci/action@c5b2d67aa2274e7b5a18224e8171550871fc7e4a
         if: success() || failure()
   changed-files:
