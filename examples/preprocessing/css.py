@@ -6,7 +6,7 @@ Cortical Signal Suppression (CSS) for removal of cortical signals
 =================================================================
 
 This script shows an example of how to use CSS
-:footcite:`Samuelsson2019` . CSS suppresses the cortical contribution
+:footcite:`Samuelsson2019`). CSS suppresses the cortical contribution
 to the signal subspace in EEG data using MEG data, facilitating
 detection of subcortical signals. We will illustrate how it works by
 simulating one cortical and one subcortical oscillation at different
@@ -18,6 +18,7 @@ density of the raw and processed data.
 # Author: John G Samuelsson <johnsam@mit.edu>
 # License: BSD-3-Clause
 # Copyright the MNE-Python contributors.
+# This script demonstrates Cortical Signal Suppression (CSS) for EEG/MEG
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -35,7 +36,8 @@ fwd_fname = meg_path / "sample_audvis-meg-eeg-oct-6-fwd.fif"
 ave_fname = meg_path / "sample_audvis-no-filter-ave.fif"
 cov_fname = meg_path / "sample_audvis-cov.fif"
 trans_fname = meg_path / "sample_audvis_raw-trans.fif"
-bem_fname = subjects_dir / "sample" / "bem" / "/sample-5120-bem-sol.fif"
+# BEM solution file for the sample subject (boundary element model)
+bem_fname = subjects_dir / "sample" / "bem" / "sample-5120-bem-sol.fif"
 
 raw = mne.io.read_raw_fif(meg_path / "sample_audvis_raw.fif")
 fwd = mne.read_forward_solution(fwd_fname)
