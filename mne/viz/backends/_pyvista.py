@@ -19,7 +19,6 @@ from inspect import signature
 import numpy as np
 import pyvista
 from pyvista import (
-    Line,
     Plotter,  # noqa: F401  # re-exported
     PolyData,  # noqa: F401  # re-exported
     close_all,
@@ -633,27 +632,26 @@ class _PyVistaRenderer(_AbstractRenderer):
         opacity=None,
     ):
         cmap = _get_colormap_from_array(colormap, normalized_colormap)
-        for pointa, pointb in zip(origin, destination):
-            line = Line(pointa, pointb)
-            if scalars is not None:
-                line.point_data["scalars"] = scalars[0, :]
-                scalars = "scalars"
-                color = None
-            else:
-                scalars = None
-            tube = line.tube(radius=radius, n_sides=self.tube_n_sides)
-            actor = _add_mesh(
-                plotter=self.plotter,
-                mesh=tube,
-                scalars=scalars,
-                flip_scalars=reverse_lut,
-                rng=[vmin, vmax],
-                color=color,
-                show_scalar_bar=False,
-                cmap=cmap,
-                smooth_shading=self.smooth_shading,
-                opacity=opacity,
-            )
+        points = np.stack([origin, destination], axis=1).reshape(-1, 3).astype(float)
+        ends = np.arange(len(points)).reshape(-1, 2)
+        line = PolyData(points, lines=np.c_[np.full(len(ends), 2), ends])
+        if scalars is not None:
+            line.point_data["scalars"] = np.reshape(scalars, len(points))
+            scalars = "scalars"
+            color = None
+        tube = line.tube(radius=radius, n_sides=self.tube_n_sides)
+        actor = _add_mesh(
+            plotter=self.plotter,
+            mesh=tube,
+            scalars=scalars,
+            flip_scalars=reverse_lut,
+            rng=[vmin, vmax],
+            color=color,
+            show_scalar_bar=False,
+            cmap=cmap,
+            smooth_shading=self.smooth_shading,
+            opacity=opacity,
+        )
         return actor, tube
 
     def quiver3d(
