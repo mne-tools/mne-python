@@ -6270,6 +6270,7 @@ class EpochsFIF(BaseEpochs):
     @_verbose_control
     def __init__(self, fname, proj=True, preload=True, verbose=None):
         from .io.base import _get_fname_rep
+        from .io.fiff.raw import _path_from_fname
 
         fname = _check_bids_path_split(fname)
         if _path_like(fname):
@@ -6289,7 +6290,7 @@ class EpochsFIF(BaseEpochs):
         for fname in fnames:
             logger.info(f"Reading {fname_rep} ...")
             fid, tree, _ = fiff_open(fname, preload=preload)
-            next_fname = _get_next_fname(fid, fname, tree)
+            next_fname = _get_next_fname(fid, _path_from_fname(fname), tree)
             (
                 info,
                 data,
@@ -6421,7 +6422,7 @@ class EpochsFIF(BaseEpochs):
             on_missing="ignore",
             selection=selection,
             drop_log=drop_log,
-            filename=fname_rep,
+            filename=_path_from_fname(fnames[0]),
             metadata=metadata,
             verbose=verbose,
             raw_sfreq=raw_sfreq,

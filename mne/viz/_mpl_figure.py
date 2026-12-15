@@ -38,7 +38,6 @@ matplotlib.figure.Figure
 import datetime
 import platform
 from collections import OrderedDict, defaultdict
-from contextlib import contextmanager
 from functools import partial
 
 import matplotlib.pyplot as plt
@@ -57,7 +56,7 @@ from .._fiff.pick import (
 )
 from ..defaults import DEFAULTS
 from ..fixes import _close_event
-from ..utils import Bunch, _click_ch_name, logger
+from ..utils import _click_ch_name, logger
 from ._figure import BrowserBase
 from .utils import (
     _BLIT_KWARGS,
@@ -611,8 +610,7 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
         loc = div.new_locator(nx=0, ny=0)
         ax_help.set_axes_locator(loc)
         # HELP BUTTON: make it a proper button
-        with _patched_canvas(ax_help.figure):
-            self.mne.button_help = Button(ax_help, "Help")
+        self.mne.button_help = Button(ax_help, "Help")
         # PROJ BUTTON
         ax_proj = None
         if len(self.mne.projs) and not self.mne.inst.proj:
@@ -625,8 +623,7 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
             loc = div.new_locator(nx=4, ny=0)
             ax_proj = self.add_axes(proj_button_pos)
             ax_proj.set_axes_locator(loc)
-            with _patched_canvas(ax_help.figure):
-                self.mne.button_proj = Button(ax_proj, "Prj")
+            self.mne.button_proj = Button(ax_proj, "Prj")
 
         # INIT TRACES
         self.mne.trace_kwargs = dict(antialiased=True, linewidth=0.5)
@@ -2669,17 +2666,6 @@ def _calc_new_margins(fig, old_width, old_height, new_width, new_height):
         and new_margins["left"] < new_margins["right"]
     ):
         return new_margins
-
-
-@contextmanager
-def _patched_canvas(fig):
-    old_canvas = fig.canvas
-    if fig.canvas is None:  # XXX old MPL (at least 3.0.3) does this for Agg
-        fig.canvas = Bunch(mpl_connect=lambda event, callback: None)
-    try:
-        yield
-    finally:
-        fig.canvas = old_canvas
 
 
 def _init_browser(**kwargs):
