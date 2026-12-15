@@ -2145,6 +2145,28 @@ def test_find_bads_maxwell_flat():
     assert noisy == want_noisy
 
 
+def test_find_bads_maxwell_mc_interp():
+    """Test mc_interp parameter in find_bad_channels_maxwell."""
+    raw = mne.io.read_raw_fif(raw_small_fname).crop(0, 6).pick("meg").load_data()
+    T = raw.info["dev_head_t"]["trans"]
+    q = rot_to_quat(T[:3, :3])
+    t = T[:3, 3]
+    pos = np.array(
+        [
+            np.r_[raw.first_time, q, t, 1, 0, 0],
+            np.r_[raw.first_time + 3.0, q, t + [0.01, 0.0, 0.0], 1, 0, 0],
+        ]
+    )
+    kwargs = dict(head_pos=pos, bad_condition="ignore", return_scores=True)
+
+    scores_hann = find_bad_channels_maxwell(raw, mc_interp="hann", **kwargs)[2]
+    scores_zero = find_bad_channels_maxwell(raw, mc_interp="zero", **kwargs)[2]
+    assert not np.allclose(scores_zero["scores_noisy"], scores_hann["scores_noisy"])
+
+    with pytest.raises(ValueError, match="interp must be one of"):
+        find_bad_channels_maxwell(raw, mc_interp="bogus", **kwargs)
+
+
 @pytest.mark.slowtest
 @testing.requires_testing_data
 def test_find_bads_maxwell_head_pos():
