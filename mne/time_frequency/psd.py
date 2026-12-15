@@ -91,7 +91,18 @@ def _check_nfft(n, n_fft, n_per_seg, n_overlap):
     return n_fft, n_per_seg, n_overlap
 
 
-@verbose_static("n_jobs", "window_psd", "remove_dc")
+def _check_return_generator(return_generator, x):
+    """Disable return_generator for 1-D data, as there is no dimension to iterate."""
+    if return_generator and x.ndim == 1:
+        warn(
+            "return_generator=True has no effect for 1-D input data, returning an "
+            "array instead."
+        )
+        return False
+    return return_generator
+
+
+@verbose_static("n_jobs", "window_psd", "remove_dc", "return_generator_psd")
 def psd_array_welch(
     x,
     sfreq,
@@ -106,6 +117,7 @@ def psd_array_welch(
     remove_dc=True,
     *,
     output="power",
+    return_generator=False,
     verbose=None,
 ):
     """Compute power spectral density (PSD) using Welch's method.
@@ -165,6 +177,12 @@ def psd_array_welch(
           window.
 
         .. versionadded:: 1.4.0
+    return_generator : bool
+        If ``True``, return the spectra as a generator over the first dimension of
+        ``x``. This avoids holding the spectra of all items in memory at once. Has no
+        effect if ``x`` is 1-D array of shape ``(times, )``.
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -173,13 +191,15 @@ def psd_array_welch(
 
     Returns
     -------
-    psds : ndarray, shape (..., n_freqs) or (..., n_freqs, n_segments)
+    psds : ndarray | generator, shape (..., n_freqs) or (..., n_freqs, n_segments)
         The power spectral densities. If ``average='mean`` or
         ``average='median'``, the returned array will have the same shape
         as the input data plus an additional frequency dimension.
         If ``average=None``, the returned array will have the same shape as
         the input data plus two additional dimensions corresponding to
-        frequencies and the unaggregated segments, respectively.
+        frequencies and the unaggregated segments, respectively. If
+        ``return_generator=True``, a generator yielding these arrays for each item along
+        the first dimension of ``x``.
     freqs : ndarray, shape (n_freqs,)
         The frequencies.
 
@@ -195,6 +215,7 @@ def psd_array_welch(
 
     _check_option("average", average, (None, False, "mean", "median"))
     _check_option("output", output, ("power", "complex"))
+    return_generator = _check_return_generator(return_generator, x)
     detrend = "constant" if remove_dc else False
     mode = "complex" if output == "complex" else "psd"
     n_fft = _ensure_int(n_fft, "n_fft")
@@ -278,12 +299,11 @@ def psd_array_welch(
     if nan_present and aligned_nan:
         # Aligned NaNs across channels → treat as bad annotations.
         good_mask = ~nan_mask_full
-        t_onsets, t_offsets = _mask_to_onsets_offsets(good_mask[0])
-        x_splits = [x[..., t_ons:t_off] for t_ons, t_off in zip(t_onsets, t_offsets)]
+        spans = list(zip(*_mask_to_onsets_offsets(good_mask[0])))
         # Weights reflect the number of samples used from each span (trailing
         # samples that do not fill a whole window are discarded).
         step = n_per_seg - n_overlap
-        span_lengths = [span.shape[-1] for span in x_splits]
+        span_lengths = [t_off - t_ons for t_ons, t_off in spans]
         weights = [
             w if w < n_per_seg else w - ((w - n_overlap) % step) for w in span_lengths
         ]
@@ -313,7 +333,7 @@ def psd_array_welch(
         agg_func = partial(np.average, weights=weights)
         if n_jobs > 1:
             logger.info(
-                f"Data split into {len(x_splits)} (probably unequal) chunks due to "
+                f"Data split into {len(spans)} (probably unequal) chunks due to "
                 '"bad_*" annotations. Parallelization may be sub-optimal.'
             )
 
@@ -324,20 +344,66 @@ def psd_array_welch(
                 "NaN masks are not aligned across channels; treating NaNs as "
                 "per-channel contamination."
             )
-        x_splits = [arr for arr in np.array_split(x, n_jobs) if arr.size != 0]
+        spans = None  # split across signals instead
         agg_func = np.concatenate
-        funcs = [_func] * len(x_splits)
+        funcs = [_func] * n_jobs
+
+    # Non-finite values and NaN alignment are checked across all of x above, so
+    # results are the same whether or not we return a generator
+    x = x.reshape(dshape + (n_times,))
+    bad_ch = bad_ch.reshape(dshape)
+    kwargs = dict(
+        parallel=parallel,
+        spect_func=my_spect_func,
+        funcs=funcs,
+        spans=spans,
+        agg_func=agg_func,
+        n_jobs=n_jobs,
+        freq_sl=freq_sl,
+        n_freqs=len(freqs),
+        average=average,
+        output=output,
+    )
+    if return_generator:
+        psds = (_psd_welch(x_, bad_, **kwargs) for x_, bad_ in zip(x, bad_ch))
+    else:
+        psds = _psd_welch(x, bad_ch, **kwargs)
+    return psds, freqs
+
+
+def _psd_welch(
+    x,
+    bad_ch,
+    *,
+    parallel,
+    spect_func,
+    funcs,
+    spans,
+    agg_func,
+    n_jobs,
+    freq_sl,
+    n_freqs,
+    average,
+    output,
+):
+    """Compute Welch PSDs of (pre-checked) data with arbitrary leading dimensions."""
+    dshape = x.shape[:-1]
+    x = x.reshape(-1, x.shape[-1])
+    if spans is None:
+        x_splits = [arr for arr in np.array_split(x, n_jobs) if arr.size != 0]
+    else:
+        x_splits = [x[..., t_ons:t_off] for t_ons, t_off in spans]
+    # if splitting across signals, funcs are identical and zip truncates them
     f_spect = parallel(
-        my_spect_func(d, func=fn, freq_sl=freq_sl, average=average, output=output)
+        spect_func(d, func=fn, freq_sl=freq_sl, average=average, output=output)
         for d, fn in zip(x_splits, funcs)
     )
     psds = agg_func(f_spect, axis=0)
-    shape = dshape + (len(freqs),)
+    shape = dshape + (n_freqs,)
     if average is None:
         shape = shape + (-1,)
 
-    if bad_ch.any():
-        psds[bad_ch] = np.nan
+    psds[np.reshape(bad_ch, -1)] = np.nan
 
     psds = psds.reshape(shape, copy=False)
-    return psds, freqs
+    return psds

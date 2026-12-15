@@ -15,6 +15,7 @@ from ..utils import (
     verbose_static,
     warn,
 )
+from .psd import _check_return_generator
 
 
 def dpss_windows(N, half_nbw, Kmax, *, sym=True, norm=None, low_bias=True):
@@ -331,7 +332,12 @@ def _compute_mt_params(n_times, sfreq, bandwidth, low_bias, adaptive, verbose=No
 
 
 @verbose_static(
-    "fmin_fmax_psd", "normalization", "remove_dc", "n_jobs", "max_iter_multitaper"
+    "fmin_fmax_psd",
+    "normalization",
+    "remove_dc",
+    "n_jobs",
+    "max_iter_multitaper",
+    "return_generator_psd",
 )
 def psd_array_multitaper(
     x,
@@ -350,6 +356,7 @@ def psd_array_multitaper(
     n_per_seg=None,
     n_overlap=0,
     average="mean",
+    return_generator=False,
     verbose=None,
 ):
     r"""Compute power spectral density (PSD) using a multi-taper method.
@@ -419,6 +426,12 @@ def psd_array_multitaper(
         unaggregated segments. Must be ``None`` when ``output="complex"``.
 
         .. versionadded:: 1.14
+    return_generator : bool
+        If ``True``, return the spectra as a generator over the first dimension of
+        ``x``. This avoids holding the spectra of all items in memory at once. Has no
+        effect if ``x`` is 1-D array of shape ``(times, )``.
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -427,12 +440,14 @@ def psd_array_multitaper(
 
     Returns
     -------
-    psds : ndarray
+    psds : ndarray | generator
         The power spectral densities. If ``average='mean'`` or
         ``average='median'``, the returned array will have the same shape
         as the input data plus an additional frequency dimension (and tapers
         dimension if ``output='complex'``). If ``average=None``, the returned
-        array will also include an additional segment dimension.
+        array will also include an additional segment dimension. If
+        ``return_generator=True``, a generator yielding these arrays for each item along
+        the first dimension of ``x``.
     freqs : array
         The frequency points in Hz of the PSD.
     weights : ndarray
@@ -459,14 +474,10 @@ def psd_array_multitaper(
     _check_option("average", average, (None, False, "mean", "median"))
     _check_option("output", output, ("power", "complex"))
     _check_option("normalization", normalization, ["length", "full"])
+    return_generator = _check_return_generator(return_generator, x)
 
-    # Reshape data so its 2-D for parallelization
-    ndim_in = x.ndim
-    x = np.atleast_2d(x)
     n_times = x.shape[-1]
-    dshape = x.shape[:-1]
-    x_2d = x.reshape(-1, n_times)
-    n_seg_samples, n_segments, x_flat = n_times, 1, x_2d
+    n_seg_samples, n_segments, step = n_times, 1, None
 
     if average is False:
         average = None
@@ -487,21 +498,77 @@ def psd_array_multitaper(
             n_seg_samples = n_per_seg
             step = n_per_seg - n_overlap
             n_segments = (n_times - n_overlap) // step
-            x_flat = np.lib.stride_tricks.sliding_window_view(x_2d, n_per_seg, axis=-1)[
-                :, : n_segments * step : step
-            ].reshape(-1, n_per_seg)
 
     dpss, eigvals, adaptive = _compute_mt_params(
         n_seg_samples, sfreq, bandwidth, low_bias, adaptive
     )
-    n_tapers = len(dpss)
     weights = np.sqrt(eigvals)[np.newaxis, :, np.newaxis]
 
     # decide which frequencies to keep
     freqs = rfftfreq(n_seg_samples, 1.0 / sfreq)
     freq_mask = (freqs >= fmin) & (freqs <= fmax)
     freqs = freqs[freq_mask]
-    n_freqs = len(freqs)
+
+    kwargs = dict(
+        sfreq=sfreq,
+        dpss=dpss,
+        eigvals=eigvals,
+        weights=weights,
+        freq_mask=freq_mask,
+        adaptive=adaptive,
+        max_iter=max_iter,
+        normalization=normalization,
+        remove_dc=remove_dc,
+        output=output,
+        n_per_seg=n_per_seg,
+        n_segments=n_segments,
+        step=step,
+        average=average,
+        n_jobs=n_jobs,
+    )
+    if return_generator:
+        psd = (_psd_multitaper(x_, **kwargs) for x_ in x)
+    else:
+        psd = _psd_multitaper(x, **kwargs)
+
+    if output == "complex":
+        return psd, freqs, weights
+    return psd, freqs
+
+
+def _psd_multitaper(
+    x,
+    *,
+    sfreq,
+    dpss,
+    eigvals,
+    weights,
+    freq_mask,
+    adaptive,
+    max_iter,
+    normalization,
+    remove_dc,
+    output,
+    n_per_seg,
+    n_segments,
+    step,
+    average,
+    n_jobs,
+):
+    """Compute multitaper PSDs of data with arbitrary leading dimensions."""
+    # Reshape data so its 2-D for parallelization
+    ndim_in = x.ndim
+    x = np.atleast_2d(x)
+    n_times = x.shape[-1]
+    dshape = x.shape[:-1]
+    x_2d = x.reshape(-1, n_times)
+    x_flat = x_2d
+    if step is not None:  # segment data into the overlapping windows set up above
+        x_flat = np.lib.stride_tricks.sliding_window_view(x_2d, n_per_seg, axis=-1)[
+            :, : n_segments * step : step
+        ].reshape(-1, n_per_seg)
+    n_tapers = len(dpss)
+    n_freqs = np.count_nonzero(freq_mask)
 
     if output == "complex":
         psd = np.zeros((x_flat.shape[0], n_tapers, n_freqs), dtype="complex")
@@ -557,11 +624,7 @@ def psd_array_multitaper(
     psd = psd.reshape(dshape + psd.shape[1:], copy=False)
     if ndim_in == 1:
         psd = psd[0]
-
-    if output == "complex":
-        return psd, freqs, weights
-    else:
-        return psd, freqs
+    return psd
 
 
 @verbose_static(

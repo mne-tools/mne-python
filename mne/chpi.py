@@ -8,7 +8,9 @@
    ``_fit_chpi_quat_subset``, iteratively dropping coils (as long as 3 remain)
    to find the best GOF. With ``weighted=True`` all remaining coils are fit at
    once, smoothly down-weighting each coil by its GOF and inter-coil distance error
-   so that coils do not switch in and out of the fit discontinuously (see :gh:`11330`).
+   (relative to the other coils, weighted by their GOF, ignoring the worst one)
+   so that coils do not switch in and out of the fit discontinuously (see
+   :gh:`11330`).
 3. If fewer than 3 coils meet the ``dist_limit`` criteria following
    projection of the fitted device coil locations into the head frame,
    abandon fitting for the chunk.
@@ -442,6 +444,9 @@ def get_chpi_info(info, on_missing="raise", verbose=None):
 @_verbose_control
 def _get_hpi_initial_fit(info, adjust=False, verbose=None):
     """Get HPI fit locations from raw."""
+    _validate_type(adjust, (bool, str), "adjust_dig")
+    if isinstance(adjust, str):
+        _check_option("adjust_dig", adjust, ("per-coil",), extra="if a string")
     if info["hpi_results"] is None or len(info["hpi_results"]) == 0:
         raise RuntimeError("no initial cHPI head localization performed")
 
@@ -469,7 +474,7 @@ def _get_hpi_initial_fit(info, adjust=False, verbose=None):
     # zero-based indexing, dig->info
     # CTF does not populate some entries so we use .get here
     pos_order = hpi_result.get("order", np.arange(1, len(hpi_dig) + 1)) - 1
-    used = hpi_result.get("used", np.arange(len(hpi_dig)))
+    used = hpi_result.get("used", np.arange(1, len(hpi_dig) + 1))
     dist_limit = hpi_result.get("dist_limit", 0.005)
     good_limit = hpi_result.get("good_limit", 0.98)
     goodness = hpi_result.get("goodness", np.ones(len(hpi_dig)))
@@ -498,19 +503,26 @@ def _get_hpi_initial_fit(info, adjust=False, verbose=None):
     # hpi_result['dig_points'] are in FIFFV_COORD_UNKNOWN coords, but this
     # is probably a misnomer because it should be FIFFV_COORD_DEVICE for this
     # to work
-    assert hpi_result["coord_trans"]["to"] == FIFF.FIFFV_COORD_HEAD
-    hpi_rrs_fit = apply_trans(hpi_result["coord_trans"]["trans"], hpi_rrs_fit)
+    fit_trans = hpi_result["coord_trans"]
+    assert fit_trans["to"] == FIFF.FIFFV_COORD_HEAD
+    if fit_trans["from"] != FIFF.FIFFV_COORD_DEVICE:
+        # CTF (like MNE-C) stores CTF head->head here, but the points are device
+        fit_trans = info["dev_head_t"]
+    hpi_rrs_fit = apply_trans(fit_trans["trans"], hpi_rrs_fit)
     if "moments" in hpi_result:
         logger.debug(f"HPI coil moments {hpi_result['moments'].shape[::-1]}:")
         for moment in hpi_result["moments"]:
             logger.debug(f"{moment[0]:g} {moment[1]:g} {moment[2]:g}")
     errors = np.linalg.norm(hpi_rrs - hpi_rrs_fit, axis=1)
     logger.debug(f"HPIFIT errors:  {', '.join(f'{1000 * e:0.1f}' for e in errors)} mm.")
+    do_loop = True
     if errors.sum() < len(errors) * dist_limit:
         logger.info("HPI consistency of isotrak and hpifit is OK.")
+        do_loop = adjust == "per-coil"  # per-coil ignores the summed error
     elif not adjust and (len(used) == len(hpi_dig)):
         warn("HPI consistency of isotrak and hpifit is poor.")
-    else:
+        do_loop = False
+    if do_loop:
         # adjust HPI coil locations using the hpifit transformation
         for hi, (err, r_fit) in enumerate(zip(errors, hpi_rrs_fit)):
             # transform to head frame
@@ -952,15 +964,23 @@ def compute_head_pos(
         Minimum distance (m) to accept for coil position fitting.
     gof_limit : float
         Minimum goodness of fit to accept for each coil.
-    adjust_dig : bool
+    adjust_dig : bool | str
         If True, adjust the digitization locations used for fitting based on
-        the positions localized at the start of the file.
+        the positions localized at the start of the file. Coils that were not used
+        in the initial fit but were fit well are adjusted only when the summed
+        discrepancy over all coils exceeds the stored limit. If ``"per-coil"``,
+        adjust every such coil regardless of the total.
+
+        .. versionchanged:: 1.14
+           Added the ``"per-coil"`` option.
     weighted : bool
         If ``True``, fit all coils that pass the ``gof_limit`` and ``dist_limit``
         criteria simultaneously, weighting each coil by its goodness of fit and its
-        inter-coil distance error. If ``False``, subselect the three coils that yield
-        the best fit. Weighting avoids discontinuous jumps in the estimated head
-        position caused by coils switching in and out of the fit (see :gh:`11330`).
+        inter-coil distance error (relative to the other coils, weighted by their
+        goodness of fit, ignoring the one that agrees worst). If ``False``,
+        subselect the three coils that yield the best fit. Weighting avoids
+        discontinuous jumps in the estimated head position caused by coils
+        switching in and out of the fit (see :gh:`11330`).
 
         .. versionadded:: 1.13
         .. versionchanged:: 1.14
@@ -1032,12 +1052,20 @@ def compute_head_pos(
             # GOF and its inter-coil distance error, so that coils enter and leave
             # the fit continuously rather than switching in and out (gh-11330).
             these_dists = cdist(this_coil_dev_rrs, this_coil_dev_rrs)
-            dist_err = np.abs(hpi_coil_dists - these_dists).sum(axis=1) / max(
-                n_coils - 1, 1
-            )
             w_gof = np.clip(
                 (g_coils - gof_limit) / max(1.0 - gof_limit, 1e-12), 0.0, 1.0
             )
+            # Weight each coil's distance errors by the other coils' GOF weights,
+            # leaving out its worst partner (min over excluded partners, which is
+            # continuous), so that a single poorly fit or moved coil does not
+            # inflate the distance error of the good ones (and get them dropped).
+            pair_err = np.abs(hpi_coil_dists - these_dists)
+            num = (pair_err @ w_gof)[:, np.newaxis] - pair_err * w_gof
+            den = (w_gof.sum() - w_gof)[:, np.newaxis] - w_gof  # (coil, excluded)
+            np.fill_diagonal(den, 0.0)  # a coil cannot exclude itself
+            valid = den > 1e-12
+            dist_err = np.where(valid, num / np.where(valid, den, 1.0), np.inf)
+            dist_err = dist_err.min(axis=1)
             w_dist = np.clip(1.0 - dist_err / dist_limit, 0.0, 1.0)
             weights = w_gof * w_dist
             use_idx = np.where(weights > 0)[0]
@@ -1396,9 +1424,15 @@ def compute_chpi_locs(
     too_close : str
         How to handle HPI positions too close to the sensors,
         can be ``'raise'`` (default), ``'warning'``, or ``'info'``.
-    adjust_dig : bool
+    adjust_dig : bool | str
         If True, adjust the digitization locations used for fitting based on
-        the positions localized at the start of the file.
+        the positions localized at the start of the file. Coils that were not used
+        in the initial fit but were fit well are adjusted only when the summed
+        discrepancy over all coils exceeds the stored limit. If ``"per-coil"``,
+        adjust every such coil regardless of the total.
+
+        .. versionchanged:: 1.14
+           Added the ``"per-coil"`` option.
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and

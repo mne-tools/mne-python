@@ -688,7 +688,6 @@ def test_linalg_warning():
 @parametrize_with_checks([TimeDelayingRidge(0, 10, 1.0, 0.1, "laplacian", n_jobs=1)])
 def test_tdr_sklearn_compliance(estimator, check):
     """Test sklearn estimator compliance."""
-    pytest.importorskip("sklearn", minversion="1.6")  # TODO VERSION remove on 1.6+
     ignores = (
         # TDR convolves and thus its output cannot be invariant when
         # shuffled or subsampled.
@@ -710,7 +709,6 @@ def test_tdr_sklearn_compliance(estimator, check):
 )
 def test_rf_sklearn_compliance(estimator, check):
     """Test sklearn RF compliance."""
-    pytest.importorskip("sklearn", minversion="1.6")  # TODO VERSION remove on 1.6+
     ignores = (
         # RF does time-lagging, so its output cannot be invariant when
         # shuffled or subsampled.
