@@ -1,0 +1,1 @@
+Fix an indexing error in :meth:`mne.Evoked.animate_topomap` when using custom axes with the butterfly plot enabled and the colorbar disabled, by `Vivin Anitha Thambidurai`_.
