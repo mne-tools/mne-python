@@ -1378,3 +1378,109 @@ def test_edf_read_from_file_like():
         ]
 
         assert raw.ch_names == channels
+
+
+@pytest.mark.parametrize("preload", [False, True])
+@pytest.mark.parametrize("gap", [0, 1, 3])
+@pytest.mark.parametrize("initial_onset", [0, 0.125])
+def test_edf_discontinuous(tmp_path, preload, gap, initial_onset):
+    """Test EDF+D acquisition gaps and annotation alignment."""
+    blob = bytearray((data_dir / "test_stim_channel.edf").read_bytes())
+    header_size = int(blob[184:192])
+    record_size = 2 * (3 * 200 + 57)
+    tal_size = 2 * 57
+
+    # Retain four records and write explicit record timestamps.
+    blob = blob[: header_size + 4 * record_size]
+    blob[236:244] = b"4       "
+
+    def write_recordings(discontinuous):
+        blob[192:236] = (b"EDF+D" if discontinuous else b"EDF+C").ljust(44)
+        for record in range(4):
+            onset = initial_onset + record
+            if discontinuous and record >= 2:
+                onset += gap
+            tal = (f"+{onset}\x14\x14\x00+{onset + 0.25}\x14Event\x14\x00").encode()
+            stop = header_size + (record + 1) * record_size
+            blob[stop - tal_size : stop] = tal.ljust(tal_size, b"\x00")
+        path = tmp_path / ("gap.edf" if discontinuous else "continuous.edf")
+        path.write_bytes(blob)
+        return path
+
+    reference = read_raw_edf(write_recordings(False), preload=True, stim_channel=None)
+    raw = read_raw_edf(write_recordings(True), preload=preload, stim_channel=None)
+
+    expected = reference.get_data()
+    expected = np.concatenate(
+        (expected[:, :400], np.full((3, gap * 200), np.nan), expected[:, 400:]),
+        axis=1,
+    )
+    assert raw.n_times == (4 + gap) * 200
+    assert_array_equal(raw.get_data(), expected)
+    assert_array_equal(
+        raw.get_data(start=350, stop=450 + gap * 200),
+        expected[:, 350 : 450 + gap * 200],
+    )
+
+    events, _ = events_from_annotations(raw)
+    assert_array_equal(
+        events[:, 0],
+        [50, 250, 450 + gap * 200, 650 + gap * 200],
+    )
+
+    mask = raw.annotations.description == "BAD_ACQ_SKIP"
+    assert_array_equal(raw.annotations.onset[mask], [2.0] if gap else [])
+    assert_array_equal(raw.annotations.duration[mask], [gap] if gap else [])
+
+
+@pytest.mark.parametrize(
+    "case, match",
+    [
+        ("missing_annotation", "requires an annotation channel"),
+        ("sampling", "Inconsistent EDF.D sampling parameters"),
+        ("malformed", "Invalid EDF.D record timestamp"),
+        ("nonfinite", "Invalid EDF.D timestamps"),
+        ("off_grid", "do not align with the sampling grid"),
+        ("overlap", "Overlapping EDF.D records"),
+    ],
+)
+def test_edf_discontinuous_invalid(tmp_path, case, match):
+    """Reject invalid discontinuous record mappings."""
+    from mne.io.edf.edf import _set_edf_record_map
+
+    path = tmp_path / "invalid.edf"
+
+    info = dict(
+        n_samps=np.array([200, 57]),
+        tal_idx=np.array([1]),
+        max_samp=200,
+        record_length=np.array([1, 1]),
+        n_records=2,
+        data_offset=0,
+    )
+
+    sfreq = 200.0
+    timestamps = [b"+0", b"+2"]
+
+    if case == "missing_annotation":
+        info["tal_idx"] = np.array([], dtype=int)
+    elif case == "sampling":
+        sfreq = 100.0
+    elif case == "nonfinite":
+        timestamps[1] = b"+nan"
+    elif case == "off_grid":
+        timestamps[1] = b"+2.001"
+    elif case == "overlap":
+        timestamps[1] = b"+0.5"
+
+    records = []
+    for timestamp in timestamps:
+        tal = timestamp + b"\x14\x14\x00"
+        if case == "malformed":
+            tal = timestamp + b"\x00"
+        records.append(bytes(400) + tal.ljust(114, b"\x00"))
+
+    path.write_bytes(b"".join(records))
+
+    with pytest.raises(ValueError, match=match):
+        _set_edf_record_map(path, info, sfreq)
