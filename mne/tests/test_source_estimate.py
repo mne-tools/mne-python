@@ -1042,6 +1042,10 @@ def test_extract_label_time_course_volume(
             mne.VolLabel([1], (1, 1, 1), hip.vox_mri_t)
         with pytest.raises(ValueError, match="must not overlap"):
             eltc(labels + [hip], src)
+        # unnamed labels are okay
+        args = (hip.mri_shape, hip.vox_mri_t)
+        unnamed = [mne.VolLabel(lab.voxel_indices, *args) for lab in labels[1:3]]
+        assert_array_equal(eltc(unnamed, src), eltc(labels[1:3], src))
         bad = mne.VolLabel(
             hip.voxel_indices, hip.mri_shape, mne.Transform("mri_voxel", "mri")
         )

@@ -5089,13 +5089,14 @@ def _vol_labels_to_atlas(labels, subject):
                 f"All VolLabels must use the same MRI voxel grid, labels[{li}] does "
                 "not match labels[0]"
             )
-        if label.name in names or (data[label.voxel_indices] != -1).any():
+        name = label.name or f"labels[{li}]"  # unnamed labels use their position
+        if name in names or (data[label.voxel_indices] != -1).any():
             raise ValueError(
                 f"VolLabels must have unique names and must not overlap, got "
                 f"labels[{li}] ({label.name!r})"
             )
         data[label.voxel_indices] = li
-        names[label.name] = li
+        names[name] = li
         subject = _check_subject(
             label.subject,
             subject,
