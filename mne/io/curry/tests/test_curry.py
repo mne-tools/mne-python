@@ -3,6 +3,7 @@
 # License: BSD-3-Clause
 # Copyright the MNE-Python contributors.
 
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from shutil import copyfile
@@ -136,8 +137,6 @@ def test_read_raw_curry_hpi(good_match, tmp_path):
         read_raw_curry(fname, on_bad_hpi_match="raise")
 
         # Partial fiducials should leave dev_head_t as None instead of crashing
-        import re
-
         dpa = fname.with_suffix(".cdt.dpa")
         dpa.write_text(
             re.sub(
