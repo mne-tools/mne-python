@@ -2555,7 +2555,7 @@ labels : list of str | None
     ``None``, all labels that are defined in the segmentation file are used.
 """
 docdict["labels_eltc"] = """
-labels : Label | BiHemiLabel | list | tuple | str | None
+labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
     If using a surface or mixed source space, this should be the
     :class:`~mne.Label`'s for which to extract the time course.
     If working with whole-brain volume source estimates, this must be one of:
@@ -2566,6 +2566,8 @@ labels : Label | BiHemiLabel | list | tuple | str | None
     - a two-element list or tuple, the first element being a path to an atlas,
       and the second being a list or dict of ``volume_labels`` to extract
       (see :func:`mne.setup_volume_source_space` for details).
+    - a :class:`~mne.VolLabel` or a list of non-overlapping ones on the same
+      MRI voxel grid (see :func:`mne.read_vol_labels`).
 
     Each structure of a :func:`mne.setup_subcortical_source_space` source space
     adds one time course after those of the labels, extracted using ``mode`` like
@@ -2575,7 +2577,7 @@ labels : Label | BiHemiLabel | list | tuple | str | None
        Support for volume source estimates.
 
     .. versionchanged:: 1.14
-       Support for subcortical surface source spaces.
+       Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
 """
 docdict["layout_scale"] = """
 layout_scale : float

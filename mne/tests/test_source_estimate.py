@@ -912,6 +912,9 @@ def test_extract_label_time_course(kind, vector):
     # test some invalid inputs
     with pytest.raises(ValueError, match="Invalid value for the 'mode'"):
         extract_label_time_course(stcs, labels, src, mode="notamode")
+    vol_label = mne.VolLabel([0], (1, 1, 1), mne.Transform("mri_voxel", "mri"))
+    with pytest.raises(ValueError, match="only be used with volume source spaces"):
+        extract_label_time_course(stcs, labels + [vol_label], src)
 
     # have an empty label
     empty_label = labels[0].copy()
@@ -1022,6 +1025,7 @@ def test_extract_label_time_course(kind, vector):
         (str, True, False, False, "mri", "func"),  # mri_resolution
         (list, True, False, False, "mri", "func"),  # volume label as list
         (dict, True, False, False, "mri", "func"),  # volume label as dict
+        (mne.VolLabel, True, False, False, "mri", "func"),  # list of VolLabel
     ],
 )
 def test_extract_label_time_course_volume(
@@ -1098,6 +1102,36 @@ def test_extract_label_time_course_volume(
         labels = fname_aseg
     elif label_type is list:
         labels = (fname_aseg, volume_labels)
+    elif label_type is mne.VolLabel:
+        kw = dict(subjects_dir=subjects_dir)
+        labels = mne.read_vol_labels("sample", volume_labels=volume_labels, **kw)
+        all_labels = mne.read_vol_labels("sample", **kw)
+        assert [lab.name for lab in all_labels] == list(volume_labels[1:])  # no Unknown
+        (hip,) = mne.read_vol_labels("sample", fname_aseg, {"foo": 17}, **kw)
+        assert hip.name == "foo" and hip.subject == "sample"
+        assert_array_equal(
+            hip.voxel_indices,
+            labels[volume_labels.index("Left-Hippocampus")].voxel_indices,
+        )
+        with pytest.raises(ValueError, match="1D integer"):
+            mne.VolLabel(np.zeros((1, 3), int), hip.mri_shape, hip.vox_mri_t)
+        with pytest.raises(ValueError, match="within mri_shape"):
+            mne.VolLabel([1], (1, 1, 1), hip.vox_mri_t)
+        with pytest.raises(ValueError, match="must not overlap"):
+            eltc(labels + [hip], src)
+        # unnamed labels are okay
+        args = (hip.mri_shape, hip.vox_mri_t)
+        unnamed = [mne.VolLabel(lab.voxel_indices, *args) for lab in labels[1:3]]
+        assert_array_equal(eltc(unnamed, src), eltc(labels[1:3], src))
+        bad = mne.VolLabel(
+            hip.voxel_indices, hip.mri_shape, mne.Transform("mri_voxel", "mri")
+        )
+        with pytest.raises(ValueError, match="same MRI voxel grid"):
+            eltc(labels + [bad], src)
+        src_bad = src.copy()
+        src_bad[0]["subject_his_id"] = "foo"
+        with pytest.raises(ValueError, match="did not match source space subject"):
+            eltc(labels, src_bad)
     else:
         assert label_type is dict
         labels = (fname_aseg, {k: lut[k] for k in volume_labels})
@@ -1125,14 +1159,15 @@ def test_extract_label_time_course_volume(
                 verbose=True,
             )
         log = log.getvalue()
-        assert re.search("^Reading atlas.*aseg\\.mgz\n", log) is not None
+        if label_type is not mne.VolLabel:  # no file read at extraction
+            assert re.search("^Reading atlas.*aseg\\.mgz\n", log) is not None
         if len(missing):
             # assert that the missing ones get logged
             assert "does not contain" in log
             assert repr(missing) in log
         else:
             assert "does not contain" not in log
-        assert f"\n{n_want}/{n_tot} atlas regions had at least" in log
+        assert re.search(f"^{n_want}/{n_tot} atlas regions had at least", log, re.M)
         assert len(label_tc) == 1
         label_tc = label_tc[0]
         assert label_tc.shape == (n_tot,) + end_shape
