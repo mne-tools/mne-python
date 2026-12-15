@@ -140,13 +140,6 @@ class BrowserBase(ABC):
             self.mne.overlay = None
         self.mne.overlay_data = None
         self.mne.overlay_traces = list()
-        if self.mne.overlay is not None and not self._has_overlay:
-            raise NotImplementedError(
-                "The 'overlay' parameter is currently only supported by the "
-                "'matplotlib' browser backend. Use "
-                "mne.viz.use_browser_backend('matplotlib') or "
-                "mne.viz.set_browser_backend('matplotlib') to use this feature."
-            )
         # decim
         self.mne.decim_times = None
         self.mne.decim_data = None
@@ -369,11 +362,13 @@ class BrowserBase(ABC):
                 * self.mne.info["sfreq"]
             ).astype(int)
         else:
-            sfreq = self.mne.info["sfreq"]
-            # Allow one ULP of round-off when converting seconds back to samples.
-            start = int(np.nextafter(start_sec * sfreq, np.inf))
-            n_samples = int(np.ceil(np.nextafter(self.mne.duration * sfreq, 0.0)))
-            stop = start + n_samples
+            # ensure our end time includes the last sample
+            disp_duration = (
+                np.ceil(self.mne.duration * self.mne.info["sfreq"])
+                / self.mne.info["sfreq"]
+            )
+            stop_sec = start_sec + disp_duration
+            start, stop = self.mne.inst.time_as_index((start_sec, stop_sec))
 
         return start, stop
 
@@ -420,19 +415,9 @@ class BrowserBase(ABC):
                 )
             data[_picks, _start:_stop] = this_data
 
-    def _apply_preprocessing(
-        self,
-        data,
-        start,
-        stop,
-        picks,
-        thread=None,
-        *,
-        time_slice=None,
-        norms=None,
-        store_zero_line=True,
-    ):
-        """Project, demean, filter, and normalize a raw data block."""
+    def _process_data(self, data, start, stop, picks, thread=None, *, time_slice=None):
+        """Update self.mne.data after user interaction."""
+        # apply projectors
         if time_slice is None:
             time_slice = slice(None)
         if self.mne.projector is not None:
@@ -461,36 +446,23 @@ class BrowserBase(ABC):
         # scale the data for display in a 1-vertical-axis-unit slot
         if thread:
             thread.processText.emit("Scale Data...")
-        if norms is None:
-            this_names = self.mne.ch_names[picks]
-            this_types = self.mne.ch_types[picks]
-            stims = this_types == "stim"
-            white = np.logical_and(
-                np.isin(this_names, self.mne.whitened_ch_names),
-                np.isin(this_names, self.mne.info["bads"], invert=True),
-            )
-            norms = np.vectorize(self.mne.scalings.__getitem__)(this_types)
-            norms[stims] = data[stims].max(axis=-1)
-            norms[white] = self.mne.scalings["whitened"]
-            norms[norms == 0] = 1
-        data /= 2 * norms[:, np.newaxis]
-        if store_zero_line:
-            self.mne.zero_line_offset = (
-                dc_offset[:, 0] / (2 * norms) if dc_offset is not None else None
-            )
-
-        return data, norms
-
-    def _process_data(self, data, start, stop, picks, thread=None, *, time_slice=None):
-        """Update self.mne.data after user interaction."""
-        data, _ = self._apply_preprocessing(
-            data, start, stop, picks, thread=thread, time_slice=time_slice
+        this_names = self.mne.ch_names[picks]
+        this_types = self.mne.ch_types[picks]
+        stims = this_types == "stim"
+        white = np.logical_and(
+            np.isin(this_names, self.mne.whitened_ch_names),
+            np.isin(this_names, self.mne.info["bads"], invert=True),
         )
-        return data
+        norms = np.vectorize(self.mne.scalings.__getitem__)(this_types)
+        norms[stims] = data[stims].max(axis=-1)
+        norms[white] = self.mne.scalings["whitened"]
+        norms[norms == 0] = 1
+        data /= 2 * norms[:, np.newaxis]
+        self.mne.zero_line_offset = (
+            dc_offset[:, 0] / (2 * norms) if dc_offset is not None else None
+        )
 
-    @property
-    def _has_overlay(self):
-        return False
+        return data
 
     @property
     def _has_time_slice(self):
@@ -520,31 +492,17 @@ class BrowserBase(ABC):
         data, times = self._load_data(use_start, use_stop)
         assert data.ndim >= 2 and data.shape[-1] == (use_stop - use_start)
         # process the data
-        if self.mne.overlay is not None:
-            overlay_data, _ = self.mne.overlay[:, slice(use_start, use_stop)]
-            assert overlay_data.ndim >= 2 and overlay_data.shape[-1] == (
-                use_stop - use_start
-            )
-            data, norms = self._apply_preprocessing(
-                data, use_start, use_stop, picks=self.mne.picks, **kwargs
-            )
-            self.mne.overlay_data, _ = self._apply_preprocessing(
-                overlay_data,
+        if self.mne.overlay is not None:  # first, so the main zero_line_offset wins
+            self.mne.overlay_data = self._process_data(
+                self.mne.overlay[:, use_start:use_stop][0],
                 use_start,
                 use_stop,
                 picks=self.mne.picks,
-                norms=norms,
-                store_zero_line=False,
                 **kwargs,
             )
-            assert self.mne.overlay_data.ndim >= 2 and self.mne.overlay_data.shape[
-                -1
-            ] == (stop - start)
-        else:
-            data = self._process_data(
-                data, use_start, use_stop, picks=self.mne.picks, **kwargs
-            )
-            self.mne.overlay_data = None
+        data = self._process_data(
+            data, use_start, use_stop, picks=self.mne.picks, **kwargs
+        )
         if padlen is not None:
             self.mne.filter_coefs["padlen"] = padlen
         times = times[time_slice]

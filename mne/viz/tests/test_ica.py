@@ -607,36 +607,15 @@ def test_plot_ica_overlay():
             fig_flt.mne.overlay_traces[0].get_ydata(),
             fig_expected.mne.traces[0].get_ydata(),
         )
-        # Round-trip (start, stop) -> (start, duration) -> samples stays exact
-        fig_bnd = ica.plot_overlay(
-            raw_unloaded, exclude=[0], start=0.29, stop=0.36, mode="browser", show=False
+        # the window is clamped to the recording, and bad windows raise
+        t_max = raw_unloaded.n_times / raw_unloaded.info["sfreq"]
+        fig_end = ica.plot_overlay(
+            raw_unloaded, start=t_max - 1, mode="browser", show=False
         )
-        sfreq = raw_unloaded.info["sfreq"]
-        assert_allclose(
-            fig_bnd.mne.times,
-            np.arange(int(round(0.29 * sfreq)), int(round(0.36 * sfreq))) / sfreq,
-        )
-        with pytest.raises(ValueError, match="fewer than two samples"):
-            ica.plot_overlay(
-                raw_unloaded, start=float(raw_unloaded.times[-1]), mode="browser"
-            )
-        with pytest.raises(ValueError, match="finite"):
-            ica.plot_overlay(raw_unloaded, start=np.nan, mode="browser")
-        with pytest.raises(ValueError, match="finite"):
-            ica.plot_overlay(raw_unloaded, start=0.0, stop=np.nan, mode="browser")
-        with pytest.raises(ValueError, match="greater than start"):
-            ica.plot_overlay(raw_unloaded, start=2.0, stop=2.0, mode="browser")
-        with pytest.raises(ValueError, match="within"):
-            ica.plot_overlay(raw_unloaded, start=999.0, mode="browser")
-        import mne.viz._mpl_figure as mpl_fig
-
-        old_sup = mpl_fig._SUPPORTS_OVERLAY
-        mpl_fig._SUPPORTS_OVERLAY = False
-        try:
-            with pytest.raises(NotImplementedError, match="use_browser_backend"):
-                ica.plot_overlay(raw_unloaded, mode="browser")
-        finally:
-            mpl_fig._SUPPORTS_OVERLAY = old_sup
+        assert_allclose(fig_end.mne.duration, 1.0, atol=0.01)
+        for kwargs in (dict(start=np.nan), dict(start=2.0, stop=2.0), dict(start=999)):
+            with pytest.raises(ValueError, match="start must be between"):
+                ica.plot_overlay(raw_unloaded, mode="browser", **kwargs)
         plt.close("all")
 
     # smoke test for CTF

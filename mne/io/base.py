@@ -2956,7 +2956,7 @@ class BaseRaw(
         overlay : instance of Raw | None
             Another :class:`~mne.io.Raw` instance representing an equivalent
             recording span (matching number of time points, sampling frequency,
-            ``first_samp``, channels, and channel types) whose traces will be
+            ``first_samp``, and channel names) whose traces will be
             superimposed on top of ``raw``. Useful for comparing processed vs.
             unprocessed data on identical scales. Currently only supported by the
             ``matplotlib`` backend. Default is ``None``.

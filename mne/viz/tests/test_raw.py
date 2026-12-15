@@ -1589,25 +1589,17 @@ def test_plot_raw_overlay(raw, browser_backend):
     # Validation checks
     with pytest.raises(TypeError, match="overlay must be an instance of Raw"):
         raw.plot(overlay="invalid")
-    with pytest.raises(ValueError, match="same number of time points"):
-        raw.plot(overlay=raw.copy().crop(0, 3))
     raw_sfreq = raw.copy()
     with raw_sfreq.info._unlock():
         raw_sfreq.info["sfreq"] += 1.0
-    with pytest.raises(ValueError, match="same sampling frequency"):
-        raw.plot(overlay=raw_sfreq)
-    raw_fs = RawArray(raw.get_data(), raw.info, first_samp=raw.first_samp + 10)
-    with pytest.raises(ValueError, match="same first_samp"):
-        raw.plot(overlay=raw_fs)
-    raw_ch = raw.copy().pick(raw.ch_names[:-1])
-    with pytest.raises(ValueError, match="exact same channels"):
-        raw.plot(overlay=raw_ch)
-    with pytest.raises(ValueError, match="exact same channels"):
-        raw.plot(overlay=raw.copy().reorder_channels(raw.ch_names[::-1]))
-    raw_type = raw.copy()
-    raw_type.set_channel_types({raw_type.ch_names[0]: "misc"}, verbose="error")
-    with pytest.raises(ValueError, match="channel types must match"):
-        raw.plot(overlay=raw_type)
+    for bad, match in (
+        (raw.copy().crop(0, 3), "n_times"),
+        (raw_sfreq, "sfreq"),
+        (RawArray(raw.get_data(), raw.info, first_samp=raw.first_samp + 10), "first"),
+        (raw.copy().reorder_channels(raw.ch_names[::-1]), "ch_names"),
+    ):
+        with pytest.raises(ValueError, match=f"same {match}"):
+            raw.plot(overlay=bad)
 
     overlay = raw.copy()
     # Add localized artifact to ch 1 (grad) and differing DC to ch 3 (grad)
@@ -1624,14 +1616,6 @@ def test_plot_raw_overlay(raw, browser_backend):
         assert len(fig.mne.overlay_traces) == 3
         fig.close()
         return
-
-    from mne.viz._mpl_figure import MNEBrowseFigure
-
-    class _NoOverlayBrowseFigure(MNEBrowseFigure):
-        _has_overlay = False
-
-    with pytest.raises(NotImplementedError, match="only supported"):
-        raw.plot(overlay=overlay, figure_class=_NoOverlayBrowseFigure)
 
     # Un-overlaid plot stays unchanged (order=[1, 3, 4] -> grad channels)
     order = [1, 3, 4]

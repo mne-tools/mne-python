@@ -1260,68 +1260,38 @@ def plot_ica_overlay(
                 FutureWarning,
             )
             mode = "static"
-        start_sec = 0.0 if start is None else float(start)
-        if not np.isfinite(start_sec):
-            raise ValueError(f"start must be finite, got {start}")
         if mode == "browser":
-            from ._figure import _check_overlay_backend
-
-            _check_overlay_backend()
-            sfreq = float(inst.info["sfreq"])
-            max_time = float(inst.times[-1])
-            if start_sec < 0.0 or start_sec > max_time:
-                raise ValueError(
-                    f"start ({start_sec}) must be within [0.0, {max_time}]"
-                )
-            start_samp = int(round(start_sec * sfreq))
-            if stop is not None:
-                stop_sec = float(stop)
-                if not np.isfinite(stop_sec):
-                    raise ValueError(f"stop must be finite, got {stop}")
-                if stop_sec <= start_sec:
-                    raise ValueError(
-                        f"stop ({stop_sec}) must be greater than start ({start_sec})"
-                    )
-                stop_samp = min(inst.n_times, int(round(stop_sec * sfreq)))
-            else:
-                stop_samp = min(inst.n_times, start_samp + int(round(10.0 * sfreq)))
-            if stop_samp - start_samp < 2:
-                raise ValueError(
-                    f"Plot window starting at {start_sec} contains fewer than two "
-                    "samples"
-                )
-            duration = (stop_samp - start_samp) / sfreq
+            start = 0.0 if start is None else start
             raw_cln = ica.apply(
                 inst.copy().load_data(),
                 exclude=exclude,
-                start=None,
-                stop=None,
                 n_pca_components=n_pca_components,
             )
             return inst.plot(
                 overlay=raw_cln,
                 picks=picks,
-                start=start_samp / sfreq,
-                duration=duration,
+                start=start,
+                duration=10.0 if stop is None else stop - start,
                 color="r",
                 title=title,
                 show=show,
             )
-        stop_sec = 3.0 if stop is None else float(stop)
-        start_samp, stop_samp = _check_start_stop(inst, start_sec, stop_sec)
+        start = 0.0 if start is None else start
+        stop = 3.0 if stop is None else stop
+        start, stop = _check_start_stop(inst, start, stop)
         raw_cln = ica.apply(
             inst.copy().load_data(),
             exclude=exclude,
-            start=start_samp,
-            stop=stop_samp,
+            start=start,
+            stop=stop,
             n_pca_components=n_pca_components,
         )
         fig = _plot_ica_overlay_raw(
             raw=inst,
             raw_cln=raw_cln,
             picks=picks,
-            start=start_samp,
-            stop=stop_samp,
+            start=start,
+            stop=stop,
             title=title,
             show=show,
         )

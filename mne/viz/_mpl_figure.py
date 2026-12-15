@@ -422,8 +422,6 @@ class MNESelectionFigure(MNEFigure):
 class MNEBrowseFigure(BrowserBase, MNEFigure):
     """Interactive figure with scrollbars, for data browsing."""
 
-    _has_overlay = True
-
     def __init__(self, inst, figsize, ica=None, xlabel="Time (s)", **kwargs):
         from matplotlib.colors import to_rgba_array
         from matplotlib.patches import Rectangle

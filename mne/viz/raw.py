@@ -348,7 +348,7 @@ def plot_raw(
     overlay : instance of Raw | None
         Another :class:`~mne.io.Raw` instance representing an equivalent
         recording span (matching number of time points, sampling frequency,
-        ``first_samp``, channels, and channel types) whose traces will be
+        ``first_samp``, and channel names) whose traces will be
         superimposed on top of ``raw``. Useful for comparing processed vs.
         unprocessed data on identical scales. Currently only supported by the
         ``matplotlib`` backend. Default is ``None``.
@@ -426,18 +426,13 @@ def plot_raw(
     scalings = _compute_scalings(scalings, raw, remove_dc=remove_dc, duration=duration)
     if scalings["whitened"] == "auto":
         scalings["whitened"] = 1.0
-    decim_info = info
-    if overlay is not None and isinstance(decim, str) and decim == "auto":
-        raw_lp = info["sfreq"] if info["lowpass"] is None else info["lowpass"]
-        ov_lp = (
-            overlay.info["sfreq"]
-            if overlay.info["lowpass"] is None
-            else overlay.info["lowpass"]
-        )
-        decim_info = info.copy()
-        with decim_info._unlock():
-            decim_info["lowpass"] = max(raw_lp, ov_lp)
-    decim, picks_data = _handle_decim(decim_info, decim, lowpass)
+    if overlay is not None:  # for decim="auto", use the wider of the two bands
+        with info._unlock():
+            info["lowpass"] = max(
+                sfreq if lp is None else lp
+                for lp in (info["lowpass"], overlay.info["lowpass"])
+            )
+    decim, picks_data = _handle_decim(info, decim, lowpass)
     noise_cov = _check_cov(noise_cov, info)
     units = _handle_default("units", None)
     unit_scalings = _handle_default("scalings", None)
@@ -454,7 +449,12 @@ def plot_raw(
         clipping = float(clipping)
 
     # be forgiving if user asks for too much time
-    duration = min(raw.times[-1], float(duration))
+    duration = min(raw.times[-1] - start, float(duration))
+    if start < 0 or not duration > 0:  # also catches NaN
+        raise ValueError(
+            f"start must be between 0 and {raw.times[-1]} and duration must be "
+            f"positive, got {start=} and {duration=}"
+        )
 
     # determine IIR filtering parameters
     if highpass is not None and highpass <= 0:
@@ -609,25 +609,11 @@ def _validate_overlay(raw, overlay):
     from ..io import BaseRaw
 
     _validate_type(overlay, BaseRaw, "overlay", "Raw")
-    if overlay.n_times != raw.n_times:
-        raise ValueError(
-            f"overlay must have the same number of time points as raw "
-            f"({raw.n_times}), got {overlay.n_times}"
-        )
+    for name in ("n_times", "first_samp", "ch_names"):
+        if getattr(overlay, name) != getattr(raw, name):
+            raise ValueError(f"overlay must have the same {name} as raw")
     if overlay.info["sfreq"] != raw.info["sfreq"]:
-        raise ValueError(
-            f"overlay must have the same sampling frequency as raw "
-            f"({raw.info['sfreq']}), got {overlay.info['sfreq']}"
-        )
-    if overlay.first_samp != raw.first_samp:
-        raise ValueError(
-            f"overlay must have the same first_samp as raw "
-            f"({raw.first_samp}), got {overlay.first_samp}"
-        )
-    if overlay.ch_names != raw.ch_names:
-        raise ValueError("overlay must contain the exact same channels as raw")
-    if overlay.get_channel_types() != raw.get_channel_types():
-        raise ValueError("overlay channel types must match raw channel types")
+        raise ValueError("overlay must have the same sfreq as raw")
 
 
 @legacy(alt="Raw.compute_psd().plot()")

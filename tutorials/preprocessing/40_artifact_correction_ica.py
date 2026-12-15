@@ -341,9 +341,9 @@ ica.plot_components()
 # `~mne.preprocessing.ICA.plot_overlay`:
 
 # blinks
-ica.plot_overlay(raw, exclude=[0], picks="eeg")
+ica.plot_overlay(raw, exclude=[0], picks="eeg", mode="static")
 # heartbeats
-ica.plot_overlay(raw, exclude=[1], picks="mag")
+ica.plot_overlay(raw, exclude=[1], picks="mag", mode="static")
 
 # %%
 # We can also plot some diagnostics of each IC using
