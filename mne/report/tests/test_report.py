@@ -37,7 +37,7 @@ from mne.report.report import (
 )
 from mne.utils import Bunch, _record_warnings
 from mne.utils._testing import assert_object_equal
-from mne.viz import plot_alignment, ui_events
+from mne.viz import plot_alignment
 
 data_dir = testing.data_path(download=False)
 subjects_dir = data_dir / "subjects"
@@ -957,7 +957,7 @@ def test_survive_pickle(tmp_path):
 @pytest.mark.slowtest  # ~30 s on Azure Windows
 @testing.requires_testing_data
 @pytest.mark.filterwarnings("ignore:Distances could not be calculated.*:RuntimeWarning")
-def test_manual_report_2d(tmp_path, invisible_fig):
+def test_manual_report_2d(tmp_path, invisible_fig, mpl_gc):
     """Simulate user manually creating report by adding one file at a time."""
     pytest.importorskip("sklearn")
     pytest.importorskip("pandas")
@@ -1016,7 +1016,6 @@ def test_manual_report_2d(tmp_path, invisible_fig):
         "eog/0/fake EOG channel": [1],
     }
 
-    channels_before = set(ui_events._event_channels)
     r.add_raw(raw=raw, title="my raw data", tags=("raw",), psd=True, projs=False)
     r.add_raw(raw=raw, title="my raw data 2", psd=False, projs=False, butterfly=1)
     r.add_events(events=events_fname, title="my events", sfreq=raw.info["sfreq"])
@@ -1108,8 +1107,6 @@ def test_manual_report_2d(tmp_path, invisible_fig):
     img = re.search(r"base64,([^\"]+)\"", r._content[-1].html).group(1)
     img = plt.imread(BytesIO(base64.b64decode(img)), "webp")
     assert img.shape[1] <= r.img_max_width
-    # closed figures should not be kept alive by their UI event channels
-    assert set(ui_events._event_channels) <= channels_before
     with pytest.raises(ValueError, match="source_segments must be at least 1"):
         r.add_ica(ica=ica, title="ica", inst=raw, plot_sources=True, source_segments=0)
     epochs_baseline = epochs_without_metadata.copy().load_data()
