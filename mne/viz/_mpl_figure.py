@@ -2058,7 +2058,9 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
             ticklabels = np.array(ticklabels)[keep_mask]
         elif self.mne.butterfly:
             _, ixs, _ = np.intersect1d(
-                _DATA_CH_TYPES_ORDER_DEFAULT, self.mne.ch_types, return_indices=True
+                _DATA_CH_TYPES_ORDER_DEFAULT,
+                self.mne.ch_types[self.mne.ch_order],
+                return_indices=True,
             )
             ixs.sort()
             ticklabels = np.array(_DATA_CH_TYPES_ORDER_DEFAULT)[ixs]
@@ -2147,7 +2149,7 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
                         offsets = np.append(offsets, sel_order.index(sel))
         # butterfly only
         elif self.mne.butterfly:
-            unique_ch_types = set(self.mne.ch_types)
+            unique_ch_types = set(self.mne.ch_types[self.mne.ch_order])  # only picked
             n_offsets = len(unique_ch_types)
             ch_type_order = [
                 _type
@@ -2155,7 +2157,10 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
                 if _type in unique_ch_types
             ]
             offsets = np.array(
-                [ch_type_order.index(ch_type) for ch_type in self.mne.ch_types]
+                [
+                    ch_type_order.index(ch_type) if ch_type in unique_ch_types else 0
+                    for ch_type in self.mne.ch_types
+                ]
             )
         # normal mode
         else:
@@ -2346,8 +2351,6 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
                 line.set_zorder(this_z)
                 if has_overlay:
                     ov_line = self.mne.overlay_traces[ii]
-                    line.set_linestyle("-")
-                    ov_line.set_linestyle("--")
                     if clip_rect is not None:
                         ov_line.set_clip_path(clip_rect)
                     ov_data = self._prep_trace_ydata(
@@ -2357,7 +2360,7 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
                     ov_line.set_xdata(this_times)
                     ov_line.set_ydata(ov_data)
                     ov_line.set_color(ov_color)
-                    ov_line.set_zorder(this_z + 0.1)
+                    ov_line.set_zorder(this_z - 0.1)
         if has_overlay and self.mne.overlay_legend is None and n_picks > 0:
             self._init_overlay_legend()
         # update xlim
@@ -2403,9 +2406,10 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
         """Create a compact legend on ax_main distinguishing raw vs overlay."""
         from matplotlib.lines import Line2D
 
+        colors = (self.mne.fgcolor, self._get_overlay_color(self.mne.fgcolor))
         handles = [
-            Line2D([], [], color=self.mne.fgcolor, ls="-", lw=1.0, label="Raw"),
-            Line2D([], [], color=self.mne.fgcolor, ls="--", lw=1.0, label="Overlay"),
+            Line2D([], [], color=color, lw=1.0, label=label)
+            for color, label in zip(colors, ("Raw", "Overlay"))
         ]
         self.mne.overlay_legend = self.mne.ax_main.legend(
             handles=handles,

@@ -1516,6 +1516,10 @@ def test_plotting_scalebars(browser_backend, qtbot):
         else:
             yvals = this_bar.get_ydata()
         assert_allclose(yvals, [ci - delta, ci + delta], err_msg=err_msg)
+    if ismpl:  # only the picked channel types get a row
+        fig = raw.plot(picks="eeg", butterfly=True)
+        assert [t.get_text() for t in fig.mne.ax_main.get_yticklabels()] == ["eeg"]
+        assert_allclose(fig.mne.scalebars["eeg"].get_data()[1], [-0.25, 0.25])
 
 
 @pytest.mark.parametrize("theme", ("light", "dark"))
@@ -1637,11 +1641,11 @@ def test_plot_raw_overlay(raw, browser_backend):
     assert len(fig.mne.overlay_traces) == 3
     assert fig.mne.overlay_legend is not None
     raw_key, overlay_key = fig.mne.overlay_legend.get_lines()
-    assert raw_key.get_linestyle() != overlay_key.get_linestyle()
-    assert all(t.get_linestyle() == raw_key.get_linestyle() for t in fig.mne.traces)
-    assert all(
-        t.get_linestyle() == overlay_key.get_linestyle() for t in fig.mne.overlay_traces
-    )
+    assert raw_key.get_color() != overlay_key.get_color()
+    for trace, ov_trace in zip(fig.mne.traces, fig.mne.overlay_traces):
+        assert trace.get_linestyle() == ov_trace.get_linestyle() == "-"
+        assert ov_trace.zorder < trace.zorder
+        assert ov_trace.get_color() == overlay_key.get_color()
     # Overlay must not overwrite primary zero_line_offset
     assert_allclose(fig.mne.zero_line_offset, base_zero_offset)
     # Channel 2 (row 1) is identical in both -> traces line up identically

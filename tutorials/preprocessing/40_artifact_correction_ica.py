@@ -338,13 +338,13 @@ ica.plot_components()
 # ECG artifacts, but there are additional ways visualize them anyway just to
 # be sure. First, we can plot an overlay of the original signal against the
 # reconstructed signal with the artifactual ICs excluded, using
-# `~mne.preprocessing.ICA.plot_overlay`:
+# `~mne.preprocessing.ICA.plot_overlay` (the original is drawn in red underneath):
 
 # sphinx_gallery_multi_image_block = "single"
 # blinks
-ica.plot_overlay(raw, exclude=[0], picks="eeg", mode="browser")
+ica.plot_overlay(raw, exclude=[0], picks="eeg", stop=5.0, mode="browser")
 # heartbeats
-ica.plot_overlay(raw, exclude=[2], picks="mag", mode="browser")
+ica.plot_overlay(raw, exclude=[2], picks="mag", stop=5.0, mode="browser")
 
 # %%
 # We can also plot some diagnostics of each IC using
@@ -470,7 +470,7 @@ ica.plot_sources(ecg_evoked)
 # artifact is coming through on *two* ICs, and we've only caught one of them.
 # In fact, if we look closely at the output of
 # `~mne.preprocessing.ICA.plot_sources` (online, you can right-click →
-# "view image" to zoom in), it looks like ``ICA014`` has a weak periodic
+# "view image" to zoom in), it looks like ``ICA009`` has a weak periodic
 # component that is in-phase with ``ICA002``. It might be worthwhile to re-run
 # the ICA with more components to see if that second heartbeat artifact
 # resolves out a little better:

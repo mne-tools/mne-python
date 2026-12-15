@@ -604,7 +604,7 @@ def test_plot_ica_overlay():
             show=False,
         )
         assert_allclose(
-            fig_flt.mne.overlay_traces[0].get_ydata(),
+            fig_flt.mne.traces[0].get_ydata(),
             fig_expected.mne.traces[0].get_ydata(),
         )
         # the window is clamped to the recording, and bad windows raise

@@ -1212,7 +1212,7 @@ def plot_ica_overlay(
         Plotting mode when ``inst`` is a :class:`~mne.io.Raw` instance. Can be
         ``'static'`` (the legacy multi-panel figure) or ``'browser'`` (the
         interactive :meth:`raw.plot(overlay=...)<mne.io.Raw.plot>` browser,
-        using ``raw.plot()``'s default non-blocking ``block=False`` behavior).
+        with the original data in red underneath).
         ``None`` (default) currently falls back to ``'static'`` with a
         ``FutureWarning``; the default will change to ``'browser'`` in 1.16.
         Ignored when ``inst`` is an :class:`~mne.Evoked` instance.
@@ -1266,12 +1266,13 @@ def plot_ica_overlay(
                 exclude=exclude,
                 n_pca_components=n_pca_components,
             )
-            return inst.plot(
-                overlay=raw_cln,
+            # cleaned data in the default colors, original underneath in red
+            return raw_cln.plot(
+                overlay=inst,
                 picks=picks,
                 start=start,
                 duration=10.0 if stop is None else stop - start,
-                color="r",
+                color="k",
                 title=title,
                 show=show,
             )

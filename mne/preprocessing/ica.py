@@ -3437,7 +3437,7 @@ class ICA(ContainsMixin):
             Plotting mode when ``inst`` is a :class:`~mne.io.Raw` instance. Can be
             ``'static'`` (the legacy multi-panel figure) or ``'browser'`` (the
             interactive :meth:`raw.plot(overlay=...)<mne.io.Raw.plot>` browser,
-            using ``raw.plot()``'s default non-blocking ``block=False`` behavior).
+            with the original data in red underneath).
             ``None`` (default) currently falls back to ``'static'`` with a
             ``FutureWarning``; the default will change to ``'browser'`` in 1.16.
             Ignored when ``inst`` is an :class:`~mne.Evoked` instance.
