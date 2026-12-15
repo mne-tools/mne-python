@@ -55,6 +55,11 @@ user-visible behavior; anything else can be added later, when something actually
   not reusable as it stands, factor the shared part out into a private helper (or generalize an
   existing private function) and call it from both places, rather than copying it and editing the
   copy. Near-duplicate blocks that drift apart are a long-term maintenance cost here.
+- **Before adding a workaround, look for the existing one.** If you are about to write a comment
+  explaining that some library or subsystem does not do what you need (e.g. "`plt.close()` doesn't
+  trigger `close_event` on Agg"), first grep the whole repo, including `doc/` and `tools/`, for the
+  key terms of that comment (here, `close_event`). The limitation has often been handled already,
+  possibly in a private helper. A passing test does not show that your fix is the right one.
 - **Implement at the highest layer that already exists.** Adding behavior once to a base class
   (e.g. `BaseRaw`) is usually both smaller and broader than adding it to three subclasses, and it
   covers formats added later for free.
