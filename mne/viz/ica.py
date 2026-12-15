@@ -1227,7 +1227,7 @@ def plot_ica_overlay(
     Returns
     -------
     fig : instance of Figure
-        The figure (an interactive Matplotlib figure when ``mode='browser'``).
+        The figure (the browser instance when ``mode='browser'``).
     """
     # avoid circular imports
     from ..evoked import Evoked
@@ -1254,8 +1254,7 @@ def plot_ica_overlay(
             warn(
                 "The default static Raw plot in plot_ica_overlay is deprecated "
                 "and will change to the interactive raw.plot(overlay=...) "
-                "browser (currently supported by the 'matplotlib' backend) in "
-                "1.16. Pass mode='browser' to use the interactive browser now, "
+                "browser in 1.16. Pass mode='browser' to use it now, "
                 "or mode='static' to suppress this warning.",
                 FutureWarning,
             )

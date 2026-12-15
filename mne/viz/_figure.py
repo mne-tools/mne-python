@@ -774,10 +774,8 @@ def _check_overlay_backend():
     get_browser_backend()
     if not getattr(backend, "_SUPPORTS_OVERLAY", False):
         raise NotImplementedError(
-            "The 'overlay' parameter is currently only supported by the "
-            "'matplotlib' browser backend. Use "
-            "mne.viz.use_browser_backend('matplotlib') or "
-            "mne.viz.set_browser_backend('matplotlib') to use this feature."
+            "The 'overlay' parameter requires mne-qt-browser >= 0.7.6 or the "
+            "'matplotlib' browser backend, see mne.viz.set_browser_backend."
         )
 
 
@@ -865,7 +863,7 @@ def set_browser_backend(backend_name, verbose=None):
        +--------------------------------------+------------+----+
        | Selection Mode                       | ✓          | ✓  |
        +--------------------------------------+------------+----+
-       | Overlay Raw Traces                   | ✓          |    |
+       | Overlay Raw Traces                   | ✓          | ✓  |
        +--------------------------------------+------------+----+
        | Smooth Scrolling                     |            | ✓  |
        +--------------------------------------+------------+----+

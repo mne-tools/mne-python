@@ -1609,7 +1609,7 @@ def test_plot_raw_overlay(raw, browser_backend):
 
     if browser_backend.name != "matplotlib":
         if not getattr(browser_backend, "_SUPPORTS_OVERLAY", False):
-            with pytest.raises(NotImplementedError, match="only supported"):
+            with pytest.raises(NotImplementedError, match="requires mne-qt-browser"):
                 raw.plot(overlay=overlay)
             return
         fig = raw.plot(overlay=overlay, n_channels=3, duration=3.0)

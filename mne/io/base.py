@@ -2958,8 +2958,8 @@ class BaseRaw(
             recording span (matching number of time points, sampling frequency,
             ``first_samp``, and channel names) whose traces will be
             superimposed on top of ``raw``. Useful for comparing processed vs.
-            unprocessed data on identical scales. Currently only supported by the
-            ``matplotlib`` backend. Default is ``None``.
+            unprocessed data on identical scales. Requires the ``matplotlib``
+            backend or ``mne-qt-browser`` 0.7.6 or newer.
 
             .. versionadded:: 1.14
 

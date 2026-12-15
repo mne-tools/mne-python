@@ -3452,7 +3452,7 @@ class ICA(ContainsMixin):
         Returns
         -------
         fig : instance of Figure
-            The figure (an interactive Matplotlib figure when ``mode='browser'``).
+            The figure (the browser instance when ``mode='browser'``).
         """  # noqa: E501
         from ..viz import (
             plot_ica_overlay,
