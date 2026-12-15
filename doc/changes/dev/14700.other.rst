@@ -1,0 +1,1 @@
+Fix the citation spacing and the leading slash in the BEM path in the Cortical Signal Suppression (CSS) example (`examples/preprocessing/css.py`), by `Purvajit Patil`_.
