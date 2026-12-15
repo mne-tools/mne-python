@@ -229,11 +229,10 @@ def test_make_grid_layout(tmp_path):
     assert layout.pos[0, 0] != layout.pos[1, 0]
     # Box sizes should be equal
     assert_array_equal(layout.pos[0, 3:], layout.pos[1, 3:])
-        # Test square number of channels (e.g., 1, 4, 9, 16)
+    # Test square number of channels (e.g., 1, 4, 9, 16)
     for n_ch in (1, 4, 9, 16):
         layout = make_grid_layout(create_info(n_ch, 100.0, "misc"))
         assert len(layout.names) == n_ch
-
 
 
 def test_find_layout():

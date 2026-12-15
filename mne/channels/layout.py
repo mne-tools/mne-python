@@ -541,7 +541,7 @@ def make_grid_layout(info, picks=None, n_col=None):
 
     if n_col is None:
         # prepare square-like layout
-        n_row = n_col = int(np.sqrt(size)) # try square
+        n_row = n_col = int(np.sqrt(size))  # try square
         if n_col * n_row < size:
             # try n*(n-1) rectangle
             n_col += 1
