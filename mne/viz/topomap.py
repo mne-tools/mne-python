@@ -4863,7 +4863,7 @@ def _topomap_animation(
         if colorbar:
             ax_cbar = axes[1]
         if butterfly:
-            ax_line = axes[2]
+            ax_line = axes[1 + bool(colorbar)]
         fig = ax.figure
     axes = [ax, ax_cbar] if colorbar else [ax]
 
