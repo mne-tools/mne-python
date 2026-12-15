@@ -135,6 +135,25 @@ def test_read_raw_curry_hpi(good_match, tmp_path):
         read_raw_curry(fname, on_bad_hpi_match="warn")
         read_raw_curry(fname, on_bad_hpi_match="raise")
 
+        # Partial fiducials should leave dev_head_t as None instead of crashing
+        import re
+
+        dpa = fname.with_suffix(".cdt.dpa")
+        dpa.write_text(
+            re.sub(
+                r"\b(lpa|left ear)\b",
+                "xpa",
+                dpa.read_text(encoding="latin-1"),
+                flags=re.IGNORECASE,
+            ),
+            encoding="latin-1",
+        )
+        with catch_logging() as log:
+            raw_partial = read_raw_curry(fname, verbose=True)
+            log_text = log.getvalue()
+        assert raw_partial.info["dev_head_t"] is None
+        assert "not all cardinal points found" in log_text
+
 
 @testing.requires_testing_data
 @pytest.mark.parametrize(
