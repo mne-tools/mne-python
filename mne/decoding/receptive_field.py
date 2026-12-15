@@ -15,9 +15,10 @@ from sklearn.base import (
 )
 from sklearn.exceptions import NotFittedError
 from sklearn.metrics import r2_score
+from sklearn.utils.validation import validate_data
 
 from ..utils import _validate_type, fill_doc_static
-from ._fixes import _check_n_features_3d, _get_array_namespace, validate_data
+from ._fixes import _check_n_features_3d, _get_array_namespace
 from .base import _check_estimator, get_coef
 from .time_delaying_ridge import TimeDelayingRidge
 

@@ -200,10 +200,11 @@ def test_3d_backend(renderer):
     # use tube
     rend.tube(origin=np.array([[0, 0, 0]]), destination=np.array([[0, 1, 0]]))
     _, tube = rend.tube(
-        origin=np.array([[1, 0, 0]]),
-        destination=np.array([[1, 1, 0]]),
-        scalars=np.array([[1.0, 1.0]]),
+        origin=np.array([[1, 0, 0], [2, 0, 0], [3, 0, 0]]),
+        destination=np.array([[1, 1, 0], [2, 1, 0], [3, 1, 0]]),
+        scalars=np.array([[1.0, 1.0], [2.0, 2.0], [3.0, 3.0]]),
     )
+    assert np.ptp(tube.points[:, 0]) > 1.5  # all tubes in one mesh
 
     # scalar bar
     rend.scalarbar(source=tube, title="Scalar Bar", bgcolor=[1, 1, 1])
@@ -451,6 +452,10 @@ def test_lite_primitives(renderer_lite):
     actor = rend.plotter.actors[-1]
     assert (actor["color"], actor["opacity"]) == ((1.0, 1.0, 1.0), 1.0)
     assert len(rend.plotter.actors) == 5
+    # with scalars each tube gets its own color from the colormap
+    rend.tube([[0.0, 0, 0]] * 2, [[1.0, 0, 0], [0, 2.0, 0]], scalars=[[0, 0], [1, 1]])
+    colors = rend.plotter.actors[-1]["mesh"]["Data"]
+    assert len(colors) == 2 and not np.array_equal(colors[0], colors[1])
 
 
 @pytest.mark.parametrize("mode", ("arrow", "cone", "cylinder", "sphere"))
