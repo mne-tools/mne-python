@@ -153,6 +153,10 @@ def test_read_raw_curry_hpi(good_match, tmp_path):
             log_text = log.getvalue()
         assert raw_partial.info["dev_head_t"] is None
         assert "not all cardinal points found" in log_text
+        assert (
+            sum(d["kind"] == FIFF.FIFFV_POINT_CARDINAL for d in raw_partial.info["dig"])
+            == 2
+        )
 
 
 @testing.requires_testing_data
