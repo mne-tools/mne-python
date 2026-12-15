@@ -421,15 +421,18 @@ class Annotations:
        :meth:`raw.set_annotations() <mne.io.Raw.set_annotations>` assumes that
        any :class:`~mne.Annotations` with ``orig_time=None`` start relative to
        ``raw.first_samp`` and adds ``raw.first_time`` again. As a result,
-       re-setting or saving and reloading ``raw.annotations`` will shift
-       ``onset`` by ``raw.first_time`` unless you subtract it first when
-       creating a new :class:`~mne.Annotations` object::
+       re-setting ``raw.annotations``, or saving them separately with
+       :meth:`raw.annotations.save() <mne.Annotations.save>`, reloading them,
+       and calling ``raw.set_annotations()`` will shift ``onset`` by
+       ``raw.first_time`` unless you subtract it first when creating a new
+       :class:`~mne.Annotations` object::
 
            annots = mne.Annotations(
                annots.onset - raw.first_time,
                annots.duration,
                annots.description,
                ch_names=annots.ch_names,
+               extras=annots.extras,
            )
            raw.set_annotations(annots)
 

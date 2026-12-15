@@ -851,8 +851,8 @@ class BaseRaw(
         When ``raw.info['meas_date'] is None`` and ``raw.first_samp != 0``,
         ``annotations`` with ``orig_time=None`` are assumed to be relative to
         ``raw.first_samp``, so ``raw.first_time`` is added to ``onset``. See
-        the :class:`~mne.Annotations` warning for how to round-trip saved
-        annotations on a cropped ``Raw`` without shifting ``onset``.
+        the :class:`~mne.Annotations` warning for how to reattach annotations
+        saved separately on a cropped ``Raw`` without shifting ``onset``.
         """
         meas_date = _handle_meas_date(self.info["meas_date"])
         if annotations is None:
