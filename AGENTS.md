@@ -76,6 +76,16 @@ user-visible behavior; anything else can be added later, when something actually
   standalone test became fewer than 10 lines added to the existing parametrized
   `test_anonymize_with_io`, which already had the fixture, the save/load round trip, and the
   `daysback` parametrization that exposed the bug.
+- **Write the cheapest test that fails without the change.** A regression test only has to
+  distinguish fixed from unfixed code, so look for the smallest observable that does: one
+  assertion on a value the existing test already computes, or one `pytest.raises` on an input
+  that used to be silently accepted, usually beats recomputing and comparing results. For a
+  typical bug fix this is a handful of lines in an existing test and adds no noticeable run time.
+  Do not parametrize over cases that take the same code path, assert on private attributes or
+  object identity beyond what the bug needs, or split checks that share setup across several
+  test functions. In mne-tools/mne-python#14715 (a parameter that was not forwarded) a 22-line,
+  5 s test comparing two full runs became two lines in an existing test asserting that an
+  invalid value now raises.
 - **Check that a new API spelling does not already mean something else.** A new sentinel or
   keyword value (`preload="auto"`, `memmap="auto"`, ...) must not collide with an existing meaning
   of the same string on a related argument.
