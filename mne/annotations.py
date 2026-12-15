@@ -415,12 +415,23 @@ class Annotations:
          orig_time                 onset[0]'
 
     .. warning::
-       This means that when ``raw.info['meas_date'] is None``, doing
-       ``raw.set_annotations(raw.annotations)`` will not alter ``raw`` if and
-       only if ``raw.first_samp == 0``. When it's non-zero,
-       ``raw.set_annotations`` will assume that the "new" annotations refer to
-       the original data (with ``first_samp==0``), and will be re-referenced to
-       the new time offset!
+       When ``raw.info['meas_date'] is None`` and ``raw.first_samp != 0`` (e.g.,
+       after :meth:`raw.crop() <mne.io.Raw.crop>`), ``raw.annotations.onset``
+       already includes ``raw.first_time``. However,
+       :meth:`raw.set_annotations() <mne.io.Raw.set_annotations>` assumes that
+       any :class:`~mne.Annotations` with ``orig_time=None`` start relative to
+       ``raw.first_samp`` and adds ``raw.first_time`` again. As a result,
+       re-setting or saving and reloading ``raw.annotations`` will shift
+       ``onset`` by ``raw.first_time`` unless you subtract it first when
+       creating a new :class:`~mne.Annotations` object::
+
+           annots = mne.Annotations(
+               annots.onset - raw.first_time,
+               annots.duration,
+               annots.description,
+               ch_names=annots.ch_names,
+           )
+           raw.set_annotations(annots)
 
     **Specific annotation**
 
