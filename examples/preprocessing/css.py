@@ -18,7 +18,6 @@ density of the raw and processed data.
 # Author: John G Samuelsson <johnsam@mit.edu>
 # License: BSD-3-Clause
 # Copyright the MNE-Python contributors.
-# This script demonstrates Cortical Signal Suppression (CSS) for EEG/MEG
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -36,7 +35,6 @@ fwd_fname = meg_path / "sample_audvis-meg-eeg-oct-6-fwd.fif"
 ave_fname = meg_path / "sample_audvis-no-filter-ave.fif"
 cov_fname = meg_path / "sample_audvis-cov.fif"
 trans_fname = meg_path / "sample_audvis_raw-trans.fif"
-# BEM solution file for the sample subject (boundary element model)
 bem_fname = subjects_dir / "sample" / "bem" / "sample-5120-bem-sol.fif"
 
 raw = mne.io.read_raw_fif(meg_path / "sample_audvis_raw.fif")
