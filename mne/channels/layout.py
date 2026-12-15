@@ -541,16 +541,14 @@ def make_grid_layout(info, picks=None, n_col=None):
 
     if n_col is None:
         # prepare square-like layout
-        n_row = n_col = np.sqrt(size)  # try square
-        if n_col % 1:
-            # try n * (n-1) rectangle
-            n_col, n_row = int(n_col + 1), int(n_row)
-
-        if n_col * n_row < size:  # jump to the next full square
+        n_row = n_col = int(np.sqrt(size)) # try square
+        if n_col * n_row < size:
+            # try n*(n-1) rectangle
+            n_col += 1
+        if n_col * n_row < size:
             n_row += 1
     else:
         n_row = int(np.ceil(size / float(n_col)))
-
     # setup position grid
     x, y = np.meshgrid(np.linspace(-0.5, 0.5, n_col), np.linspace(-0.5, 0.5, n_row))
     x, y = x.ravel()[:size], y.ravel()[:size]

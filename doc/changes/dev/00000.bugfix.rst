@@ -1,0 +1,1 @@
+Fix :func:`mne.channels.make_grid_layout` raising a ``TypeError`` when the number of channels is a perfect square, by `Aniket Underiya`_.
