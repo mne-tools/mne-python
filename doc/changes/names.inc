@@ -379,6 +379,7 @@
 .. _Pragnya Khandelwal: https://github.com/PragnyaKhandelwal
 .. _Praveen Sripad: https://github.com/pravsripad
 .. _Proloy Das: https://github.com/proloyd
+.. _Purvajit Patil: https://github.com/purvajitpatil
 .. _Qian Chu: https://github.com/qian-chu
 .. _Qianliang Li: https://www.dtu.dk/english/service/phonebook/person?id=126774
 .. _Quentin Barthélemy: https://github.com/qbarthelemy
