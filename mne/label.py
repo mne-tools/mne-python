@@ -25,6 +25,7 @@ from .parallel import parallel_func
 from .source_estimate import (
     SourceEstimate,
     VolSourceEstimate,
+    _atlas_to_vol_labels,
     _center_of_mass,
     _volume_labels,
     extract_label_time_course,
@@ -2715,16 +2716,11 @@ def labels_to_stc(
     labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
         If using a surface or mixed source space, this should be the
         :class:`~mne.Label`'s for which to extract the time course.
-        If working with whole-brain volume source estimates, this must be one of:
-
-        - a string path to a FreeSurfer atlas for the subject (e.g., their
-          'aparc.a2009s+aseg.mgz') to extract time courses for all volumes in the
-          atlas
-        - a two-element list or tuple, the first element being a path to an atlas,
-          and the second being a list or dict of ``volume_labels`` to extract
-          (see :func:`mne.setup_volume_source_space` for details).
-        - a :class:`~mne.VolLabel` or a list of non-overlapping ones on the same
-          MRI voxel grid (see :func:`mne.read_vol_labels`).
+        If working with whole-brain volume source estimates, this must be a
+        :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
+        grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
+        or a two-element list or tuple of an atlas path and the ``volume_labels`` to
+        extract, is deprecated.
 
         Each structure of a :func:`mne.setup_subcortical_source_space` source space
         adds one time course after those of the labels, extracted using ``mode`` like
@@ -2734,7 +2730,8 @@ def labels_to_stc(
            Support for volume source estimates.
 
         .. versionchanged:: 1.14
-           Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
+           Support for subcortical surface source spaces and :class:`~mne.VolLabel`,
+           atlas paths and (atlas, volume_labels) pairs are deprecated.
     values : ndarray, shape (n_labels, ...)
         The values in each label. Can be 1D or 2D.
     tmin : float
@@ -3428,7 +3425,8 @@ def volume_label_adjacency(src, subject, subjects_dir, *, aseg="auto", labels=No
     if labels is None:
         labels = get_volume_labels_from_aseg(aseg)
 
-    vol_labels = _volume_labels(src, (aseg, labels), mri_resolution=False)
+    vol_labels = _atlas_to_vol_labels((aseg, labels), src._subject)
+    vol_labels = _volume_labels(src, vol_labels, mri_resolution=False)
     src_adjacency = spatial_src_adjacency(src)
     label_src_ind = [
         np.searchsorted(src[0]["vertno"], label.vertices) for label in vol_labels

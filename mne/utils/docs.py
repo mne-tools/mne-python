@@ -2558,16 +2558,11 @@ docdict["labels_eltc"] = """
 labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
     If using a surface or mixed source space, this should be the
     :class:`~mne.Label`'s for which to extract the time course.
-    If working with whole-brain volume source estimates, this must be one of:
-
-    - a string path to a FreeSurfer atlas for the subject (e.g., their
-      'aparc.a2009s+aseg.mgz') to extract time courses for all volumes in the
-      atlas
-    - a two-element list or tuple, the first element being a path to an atlas,
-      and the second being a list or dict of ``volume_labels`` to extract
-      (see :func:`mne.setup_volume_source_space` for details).
-    - a :class:`~mne.VolLabel` or a list of non-overlapping ones on the same
-      MRI voxel grid (see :func:`mne.read_vol_labels`).
+    If working with whole-brain volume source estimates, this must be a
+    :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
+    grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
+    or a two-element list or tuple of an atlas path and the ``volume_labels`` to
+    extract, is deprecated.
 
     Each structure of a :func:`mne.setup_subcortical_source_space` source space
     adds one time course after those of the labels, extracted using ``mode`` like
@@ -2577,7 +2572,8 @@ labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
        Support for volume source estimates.
 
     .. versionchanged:: 1.14
-       Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
+       Support for subcortical surface source spaces and :class:`~mne.VolLabel`,
+       atlas paths and (atlas, volume_labels) pairs are deprecated.
 """
 docdict["layout_scale"] = """
 layout_scale : float
