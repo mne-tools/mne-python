@@ -57,8 +57,7 @@ print(src)
 # Check the source orientations
 # -----------------------------
 # Each source points along the outward normal of its structure's surface, here
-# shown as arrows for the left hippocampus. Checking these is worthwhile, e.g.,
-# before using ``mode="mean_flip"`` below on long, narrow structures.
+# shown as arrows for the left hippocampus.
 
 hippocampus = src[2]
 pos = hippocampus["rr"][hippocampus["vertno"]] * 1000  # mm
@@ -82,13 +81,17 @@ renderer.show()
 # Forward and inverse
 # -------------------
 # Subcortical surface sources are treated like cortical ones. Their orientations
-# follow the surface normals, and ``loose`` applies to them too.
+# follow the surface normals, and ``loose`` applies to them too. We pass
+# ``loose=0.2`` explicitly because the default ``"auto"`` only uses it for a purely
+# cortical source space, and would use free orientations (``loose=1.``) here.
+# With the default ``pick_ori=None``, the estimate is the magnitude of the
+# activity at each source.
 
 evoked = mne.read_evokeds(fname_evoked, condition="Left Auditory", baseline=(None, 0))
 evoked.pick("meg")
 fwd = mne.make_forward_solution(evoked.info, trans, src, fname_bem, mindist=5.0)
 noise_cov = mne.read_cov(fname_cov)
-inverse_operator = make_inverse_operator(evoked.info, fwd, noise_cov)
+inverse_operator = make_inverse_operator(evoked.info, fwd, noise_cov, loose=0.2)
 stc = apply_inverse(evoked, inverse_operator, lambda2=1.0 / 9.0, method="dSPM")
 print(stc)
 
@@ -117,18 +120,15 @@ brain = stc.plot(
 # --------------------------
 # For the cortex we pass labels from a parcellation. After applying
 # :func:`mne.extract_label_time_course`, each subcortical structure gives one
-# time course, after the cortical label time courses. With
-# ``mode="mean_flip"``, a dominant orientation is determined for each
-# structure, and the signs of sources whose orientation differs from it by more
-# than 90 degrees are flipped, to prevent signal cancellation between vertices
-# on opposite sides of the structure. The peak in the right hippocampus
-# coincides with the auditory response. Deep structures lie close to the
-# temporal cortex and pick up some of its activity, so such time courses need
-# careful interpretation.
+# time course, after the cortical label time courses. The estimate holds
+# magnitudes, which have no sign to flip, so we use ``mode="mean"``. The
+# structures peak around 80 to 100 ms, along with the auditory response. Deep
+# structures lie close to the temporal cortex and pick up some of its activity,
+# so such time courses need careful interpretation.
 
 labels = mne.read_labels_from_annot("sample", parc="aparc", subjects_dir=subjects_dir)
 label_tc = mne.extract_label_time_course(
-    stc, labels, inverse_operator["src"], mode="mean_flip"
+    stc, labels, inverse_operator["src"], mode="mean"
 )
 fig, ax = plt.subplots(layout="constrained")
 for s, tc in zip(inverse_operator["src"][2:], label_tc[len(labels) :]):
