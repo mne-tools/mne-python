@@ -34,6 +34,7 @@ from mne import (
     SourceEstimate,
     SourceSpaces,
     VectorSourceEstimate,
+    VolLabel,
     VolSourceEstimate,
     VolVectorSourceEstimate,
     compute_source_morph,
@@ -1025,11 +1026,11 @@ def test_extract_label_time_course(kind, vector):
         (str, True, False, False, "mri", "func"),  # mri_resolution
         (list, True, False, False, "mri", "func"),  # volume label as list
         (dict, True, False, False, "mri", "func"),  # volume label as dict
-        (mne.VolLabel, True, False, False, "mri", "func"),  # list of VolLabel
+        (VolLabel, True, False, False, "mri", "func"),  # list of VolLabel
     ],
 )
 def test_extract_label_time_course_volume(
-    src_volume_labels, label_type, mri_res, vector, test_label, cf, call
+    src_volume_labels, label_type, mri_res, vector, test_label, cf, call, tmp_path
 ):
     """Test extraction of label time courses from Vol(Vector)SourceEstimate."""
     src_labels, volume_labels, lut = src_volume_labels
@@ -1062,12 +1063,17 @@ def test_extract_label_time_course_volume(
     data = np.repeat(data[..., np.newaxis], n_times, -1)
     stcs = [klass(data.astype(float), vertices, 0, 1)]
 
-    def eltc(*args, **kwargs):
-        if call == "func":
-            return extract_label_time_course(stcs, *args, **kwargs)
-        else:
-            assert call == "meth"
-            return [stcs[0].extract_label_time_course(*args, **kwargs)]
+    def eltc(labels, *args, **kwargs):
+        deprecated = not (isinstance(labels, list) and isinstance(labels[0], VolLabel))
+        ctx = nullcontext()
+        if deprecated:  # an atlas path or an (atlas, names) pair
+            ctx = pytest.warns(FutureWarning, match="read_vol_labels")
+        with ctx:
+            if call == "func":
+                return extract_label_time_course(stcs, labels, *args, **kwargs)
+            else:
+                assert call == "meth"
+                return [stcs[0].extract_label_time_course(labels, *args, **kwargs)]
 
     with pytest.raises(RuntimeError, match="atlas vox_mri_t does not match"):
         eltc(fname_fs_t1, src, mri_resolution=mri_res)
@@ -1102,13 +1108,18 @@ def test_extract_label_time_course_volume(
         labels = fname_aseg
     elif label_type is list:
         labels = (fname_aseg, volume_labels)
-    elif label_type is mne.VolLabel:
+    elif label_type is VolLabel:
         kw = dict(subjects_dir=subjects_dir)
         labels = mne.read_vol_labels("sample", volume_labels=volume_labels, **kw)
         all_labels = mne.read_vol_labels("sample", **kw)
         assert [lab.name for lab in all_labels] == list(volume_labels[1:])  # no Unknown
         (hip,) = mne.read_vol_labels("sample", fname_aseg, {"foo": 17}, **kw)
         assert hip.name == "foo" and hip.subject == "sample"
+        nib = pytest.importorskip("nibabel")
+        bad = tmp_path / "bad_aseg.mgz"
+        nib.save(nib.MGHImage(np.full((2, 2, 2), 0.5, np.float32), np.eye(4)), bad)
+        with pytest.raises(RuntimeError, match="Non-integer values"):
+            mne.read_vol_labels("sample", bad, **kw)
         assert_array_equal(
             hip.voxel_indices,
             labels[volume_labels.index("Left-Hippocampus")].voxel_indices,
@@ -1159,8 +1170,8 @@ def test_extract_label_time_course_volume(
                 verbose=True,
             )
         log = log.getvalue()
-        if label_type is not mne.VolLabel:  # no file read at extraction
-            assert re.search("^Reading atlas.*aseg\\.mgz\n", log) is not None
+        if label_type is not VolLabel:  # no file read at extraction
+            assert re.search("^Reading atlas.*aseg\\.mgz$", log, re.M) is not None
         if len(missing):
             # assert that the missing ones get logged
             assert "does not contain" in log
@@ -1218,7 +1229,10 @@ def test_extract_label_time_course_volume(
                 ctx = pytest.warns(RuntimeWarning, match="does not contain")
             else:
                 ctx = nullcontext()
-            with ctx:
+            dep = nullcontext()
+            if label_type is not VolLabel:
+                dep = pytest.warns(FutureWarning, match="read_vol_labels")
+            with ctx, dep:
                 stc_back = labels_to_stc(labels, label_tc, src=src)
             assert stc_back.data.shape == stcs[0].data.shape
             corr = np.corrcoef(stc_back.data.ravel(), stcs[0].data.ravel())[0, 1]
@@ -2095,9 +2109,11 @@ def test_scale_morph_labels(kind, scale, monkeypatch, tmp_path):
         pytest.importorskip("dipy")
         src_from = read_source_spaces(fname_src_vol)
         src_from[0]["subject_his_id"] = subject_from
-        labels_from = tmp_path / subject_from / "mri" / "aseg.mgz"
+        aseg = tmp_path / subject_from / "mri" / "aseg.mgz"
+        names = mne.get_volume_labels_from_aseg(aseg)  # includes "Unknown"
+        labels_from = mne.read_vol_labels(subject_from, aseg, names)
         n_labels = 46
-        assert labels_from.is_file()
+        assert len(labels_from) == n_labels
         klass = VolSourceEstimate
         assert len(src_from) == 1
         assert src_from[0]["nuse"] == 4157
@@ -2125,7 +2141,8 @@ def test_scale_morph_labels(kind, scale, monkeypatch, tmp_path):
         src_to = read_source_spaces(
             tmp_path / subject_to / "bem" / f"{subject_to}-vol20-src.fif"
         )
-        labels_to = tmp_path / subject_to / "mri" / "aseg.mgz"
+        aseg = tmp_path / subject_to / "mri" / "aseg.mgz"
+        labels_to = mne.read_vol_labels(subject_to, aseg, names)
     # 1. Label->STC->Label for the given subject should be identity
     #    (for surfaces at least; for volumes it's not as clean as this
     #     due to interpolation)
@@ -2251,8 +2268,10 @@ def test_label_extraction_subject(kind):
         pytest.importorskip("nibabel")
         inv = read_inverse_operator(fname_inv_vol)
         inv["src"][0]["subject_his_id"] = "sample"  # modernize
-        labels = subjects_dir / "sample" / "mri" / "aseg.mgz"
-        labels_fs = subjects_dir / "fsaverage" / "mri" / "aseg.mgz"
+        names = mne.get_volume_labels_from_aseg(fname_aseg)  # includes "Unknown"
+        labels = mne.read_vol_labels("sample", fname_aseg, names)
+        aseg_fs = subjects_dir / "fsaverage" / "mri" / "aseg.mgz"
+        labels_fs = mne.read_vol_labels("fsaverage", aseg_fs, names)
         n_labels = 46
     src = inv["src"]
     assert src.kind == kind
@@ -2268,7 +2287,7 @@ def test_label_extraction_subject(kind):
     stc.subject = "sample"
     assert ltc.shape == (n_labels, 4)
     if kind == "volume":
-        with pytest.raises(RuntimeError, match="atlas.*not match.*source spa"):
+        with pytest.raises(ValueError, match=r"subject.*not match source space"):
             extract_label_time_course(stc, labels_fs, src)
     else:
         with pytest.raises(ValueError, match=r"label\.sub.*not match.* stc\."):

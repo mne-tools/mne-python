@@ -21,7 +21,6 @@ from .fixes import _safe_svd
 from .parallel import parallel_func
 from .source_space._source_space import (
     SourceSpaces,
-    _check_volume_labels,
     _ensure_src,
     _ensure_src_subject,
     _get_morph_src_reordering,
@@ -685,16 +684,11 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
             If using a surface or mixed source space, this should be the
             :class:`~mne.Label`'s for which to extract the time course.
-            If working with whole-brain volume source estimates, this must be one of:
-
-            - a string path to a FreeSurfer atlas for the subject (e.g., their
-              'aparc.a2009s+aseg.mgz') to extract time courses for all volumes in the
-              atlas
-            - a two-element list or tuple, the first element being a path to an atlas,
-              and the second being a list or dict of ``volume_labels`` to extract
-              (see :func:`mne.setup_volume_source_space` for details).
-            - a :class:`~mne.VolLabel` or a list of non-overlapping ones on the same
-              MRI voxel grid (see :func:`mne.read_vol_labels`).
+            If working with whole-brain volume source estimates, this must be a
+            :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
+            grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
+            or a two-element list or tuple of an atlas path and the ``volume_labels`` to
+            extract, is deprecated.
 
             Each structure of a :func:`mne.setup_subcortical_source_space` source space
             adds one time course after those of the labels, extracted using ``mode`` like
@@ -705,6 +699,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
 
             .. versionchanged:: 1.14
                Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
+               Atlas paths and (atlas, volume_labels) pairs are deprecated.
         src : instance of SourceSpaces
             The source spaces for the source time courses.
         mode : str
@@ -3726,16 +3721,11 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
         labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
             If using a surface or mixed source space, this should be the
             :class:`~mne.Label`'s for which to extract the time course.
-            If working with whole-brain volume source estimates, this must be one of:
-
-            - a string path to a FreeSurfer atlas for the subject (e.g., their
-              'aparc.a2009s+aseg.mgz') to extract time courses for all volumes in the
-              atlas
-            - a two-element list or tuple, the first element being a path to an atlas,
-              and the second being a list or dict of ``volume_labels`` to extract
-              (see :func:`mne.setup_volume_source_space` for details).
-            - a :class:`~mne.VolLabel` or a list of non-overlapping ones on the same
-              MRI voxel grid (see :func:`mne.read_vol_labels`).
+            If working with whole-brain volume source estimates, this must be a
+            :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
+            grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
+            or a two-element list or tuple of an atlas path and the ``volume_labels`` to
+            extract, is deprecated.
 
             Each structure of a :func:`mne.setup_subcortical_source_space` source space
             adds one time course after those of the labels, extracted using ``mode`` like
@@ -3746,6 +3736,7 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
 
             .. versionchanged:: 1.14
                Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
+               Atlas paths and (atlas, volume_labels) pairs are deprecated.
         src : instance of SourceSpaces
             The source spaces for the source time courses.
         mode : str
@@ -3890,7 +3881,8 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             volume_label = [label]
         else:
             volume_label = {f"Volume ID {label}": _ensure_int(label)}
-        label = _volume_labels(src, (mri, volume_label), mri_resolution=False)
+        label = _atlas_to_vol_labels((mri, volume_label), src._subject)
+        label = _volume_labels(src, label, mri_resolution=False)
         assert len(label) == 1
         label = label[0]
         vertices = label.vertices
@@ -5410,6 +5402,28 @@ def _vol_labels_to_atlas(labels, subject):
     return vol_info, names, subject
 
 
+def _atlas_to_vol_labels(labels, subject):
+    """Convert an atlas path or an (atlas, names) pair to a list of VolLabel."""
+    from .label import read_vol_labels
+
+    extra = " when using a volume source space"
+    _validate_type(labels, ("path-like", list, tuple), "labels" + extra)
+    if _path_like(labels):
+        mri, names = labels, None
+    else:
+        if len(labels) != 2:
+            raise ValueError(
+                f"labels, if list or tuple, must have length 2, got {len(labels)}"
+            )
+        mri, names = labels
+        _validate_type(mri, "path-like", "labels[0]" + extra)
+    logger.info(f"Reading atlas {mri}")
+    if names is None:  # all regions of the atlas, including "Unknown"
+        values = np.unique(_get_mri_info_data(str(mri), data=True)["data"])
+        names = {k: v for k, v in read_freesurfer_lut()[0].items() if v in values}
+    return read_vol_labels(subject, mri, names)
+
+
 def _volume_labels(src, labels, mri_resolution):
     # This will create Label objects that should do the right thing for our
     # given volumetric source space when used with extract_label_time_course
@@ -5417,46 +5431,22 @@ def _volume_labels(src, labels, mri_resolution):
 
     assert src.kind == "volume"
     subject = src._subject
-    extra = " when using a volume source space"
     _import_nibabel("use volume atlas labels")
     if isinstance(labels, VolLabel):
         labels = [labels]
-    if isinstance(labels, (list, tuple)) and any(
-        isinstance(label, VolLabel) for label in labels
+    if not (
+        isinstance(labels, (list, tuple))
+        and any(isinstance(label, VolLabel) for label in labels)
     ):
-        vol_info, labels, subject = _vol_labels_to_atlas(labels, subject)
-        atlas_data = vol_info["data"]
-    else:
-        _validate_type(labels, ("path-like", list, tuple), "labels" + extra)
-        if _path_like(labels):
-            mri = labels
-            infer_labels = True
-        else:
-            if len(labels) != 2:
-                raise ValueError(
-                    "labels, if list or tuple, must have length 2, got {len(labels)}"
-                )
-            mri, labels = labels
-            infer_labels = False
-            _validate_type(mri, "path-like", "labels[0]" + extra)
-        logger.info(f"Reading atlas {mri}")
-        vol_info = _get_mri_info_data(str(mri), data=True)
-        atlas_data = vol_info["data"]
-        atlas_values = np.unique(atlas_data)
-        if atlas_values.dtype.kind == "f":  # MGZ will be 'i'
-            atlas_values = atlas_values[np.isfinite(atlas_values)]
-            if not (atlas_values == np.round(atlas_values)).all():
-                raise RuntimeError(
-                    "Non-integer values present in atlas, cannot labelize"
-                )
-            atlas_values = np.round(atlas_values).astype(np.int64)
-        if infer_labels:
-            labels = {
-                k: v for k, v in read_freesurfer_lut()[0].items() if v in atlas_values
-            }
-        labels = _check_volume_labels(labels, mri, name="labels[1]")
-        assert isinstance(labels, dict)
-        del atlas_values
+        warn(
+            "Passing an atlas path or an (atlas, names) pair as labels is "
+            "deprecated and will be removed in 1.15, use mne.read_vol_labels to get "
+            "a list of VolLabel instead.",
+            FutureWarning,
+        )
+        labels = _atlas_to_vol_labels(labels, subject)
+    vol_info, labels, subject = _vol_labels_to_atlas(labels, subject)
+    atlas_data = vol_info["data"]
 
     vox_mri_t = vol_info["vox_mri_t"]
     want = src[0].get("vox_mri_t", None)
@@ -5704,16 +5694,11 @@ def extract_label_time_course(
     labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
         If using a surface or mixed source space, this should be the
         :class:`~mne.Label`'s for which to extract the time course.
-        If working with whole-brain volume source estimates, this must be one of:
-
-        - a string path to a FreeSurfer atlas for the subject (e.g., their
-          'aparc.a2009s+aseg.mgz') to extract time courses for all volumes in the
-          atlas
-        - a two-element list or tuple, the first element being a path to an atlas,
-          and the second being a list or dict of ``volume_labels`` to extract
-          (see :func:`mne.setup_volume_source_space` for details).
-        - a :class:`~mne.VolLabel` or a list of non-overlapping ones on the same
-          MRI voxel grid (see :func:`mne.read_vol_labels`).
+        If working with whole-brain volume source estimates, this must be a
+        :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
+        grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
+        or a two-element list or tuple of an atlas path and the ``volume_labels`` to
+        extract, is deprecated.
 
         Each structure of a :func:`mne.setup_subcortical_source_space` source space
         adds one time course after those of the labels, extracted using ``mode`` like
@@ -5724,6 +5709,7 @@ def extract_label_time_course(
 
         .. versionchanged:: 1.14
            Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
+           Atlas paths and (atlas, volume_labels) pairs are deprecated.
     src : instance of SourceSpaces
         The source spaces for the source time courses.
     mode : str
