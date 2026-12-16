@@ -1,0 +1,16 @@
+{
+  "merge_commit_sha": "17547154cf6521d9588f2c4f184a46b1c6f90fa3",
+  "authors": [
+    {
+      "n": "Thomas S. Binns",
+      "e": "t.s.binns@outlook.com",
+      "l": "tsbinns"
+    }
+  ],
+  "changes": {
+    "AGENTS.md": {
+      "a": 10,
+      "d": 7
+    }
+  }
+}

@@ -7,7 +7,6 @@
 
 import json
 import time
-import warnings
 from collections import OrderedDict
 from copy import deepcopy
 from functools import lru_cache, partial
@@ -16,20 +15,14 @@ from os import path as op
 from pathlib import Path
 
 import numpy as np
-from scipy.ndimage import binary_dilation
-from scipy.sparse import coo_array, csr_array
-from scipy.spatial import ConvexHull, Delaunay
-from scipy.spatial.distance import cdist
 
 from ._fiff.constants import FIFF
 from ._fiff.pick import pick_types
-from .fixes import bincount, jit, prange
 from .parallel import parallel_func
 from .transforms import (
     Transform,
     _angle_between_quats,
     _cart_to_sph,
-    _fit_matched_points,
     _get_trans,
     _MatchedDisplacementFieldInterpolator,
     _pol_to_cart,
@@ -47,11 +40,12 @@ from .utils import (
     _soft_import,
     _TempDir,
     _validate_type,
-    fill_doc,
+    _verbose_control,
+    fill_doc_static,
     get_subjects_dir,
     logger,
     run_subprocess,
-    verbose,
+    verbose_static,
     warn,
 )
 
@@ -62,7 +56,7 @@ _helmet_path = Path(__file__).parent / "data" / "helmets"
 # AUTOMATED SURFACE FINDING
 
 
-@verbose
+@verbose_static("on_defects")
 def get_head_surf(
     subject, source=("bem", "head"), subjects_dir=None, on_defects="raise", verbose=None
 ):
@@ -82,10 +76,21 @@ def get_head_surf(
     subjects_dir : path-like | None
         Path to the ``SUBJECTS_DIR``. If None, the path is obtained by using
         the environment variable ``SUBJECTS_DIR``.
-    %(on_defects)s
+    on_defects : 'raise' | 'warn' | 'ignore'
+        What to do if the surface is found to have topological defects.
+        Can be ``'raise'`` (default) to raise an error, ``'warn'`` to emit a
+        warning, or ``'ignore'`` to ignore when one or more defects are found.
+        Note that a lot of computations in MNE-Python assume the surfaces to be
+        topologically correct, topological defects may still make other
+        computations (e.g., `mne.make_bem_model` and `mne.make_bem_solution`)
+        fail irrespective of this parameter.
 
         .. versionadded:: 1.0
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -173,19 +178,28 @@ def _get_head_surface(subject, source, subjects_dir, on_defects, raise_error=Tru
 # mne.write_bem_surfaces(bem_fname, surfs, overwrite=True)
 
 
-@verbose
+@verbose_static("info_not_none", "helmet_upsampling")
 def get_meg_helmet_surf(info, trans=None, *, upsampling=1, verbose=None):
     """Load the MEG helmet associated with the MEG sensors.
 
     Parameters
     ----------
-    %(info_not_none)s
+    info : mne.Info
+        The :class:`mne.Info` object with information about the
+        sensors and methods of measurement.
     trans : dict
         The head<->MRI transformation, usually obtained using
         read_trans(). Can be None, in which case the surface will
         be in head coordinates instead of MRI coordinates.
-    %(helmet_upsampling)s
-    %(verbose)s
+    upsampling : int
+        The upsampling factor to use for the helmet mesh. The default (1) does no
+        upsampling. Larger integers lead to more densely sampled helmet surfaces, and
+        the number of vertices increases as a factor of ``4**(upsampling-1)``.
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -197,6 +211,8 @@ def get_meg_helmet_surf(info, trans=None, *, upsampling=1, verbose=None):
     A built-in helmet is loaded if possible. If not, a helmet surface
     will be approximated based on the sensor locations.
     """
+    from scipy.spatial import ConvexHull, Delaunay
+
     from .bem import _fit_sphere, read_bem_surfaces
     from .channels.channels import _get_meg_system
 
@@ -294,6 +310,8 @@ def _scale_helmet_to_sensors(system, surf, info):
     interp = _MatchedDisplacementFieldInterpolator(fro, to, extrema=extrema)
     new_rr = interp(surf["rr"])
     try:
+        from ._transforms_numba import _fit_matched_points
+
         quat, sc = _fit_matched_points(surf["rr"], new_rr)
     except np.linalg.LinAlgError as exc:
         logger.info(
@@ -320,13 +338,11 @@ def _reorder_ccw(rrs, tris):
     # This ensures that rendering with front-/back-face culling works properly
     com = np.mean(rrs, axis=0)
     rr_tris = rrs[tris]
-    dirs = np.sign(
-        (
-            np.cross(rr_tris[:, 1] - rr_tris[:, 0], rr_tris[:, 2] - rr_tris[:, 0])
-            * (rr_tris[:, 0] - com)
-        ).sum(-1)
-    ).astype(int)
-    return np.array([t[::d] for d, t in zip(dirs, tris)])
+    dirs = (
+        np.cross(rr_tris[:, 1] - rr_tris[:, 0], rr_tris[:, 2] - rr_tris[:, 0])
+        * (rr_tris[:, 0] - com)
+    ).sum(-1)
+    return np.where(dirs[:, np.newaxis] < 0, tris[:, ::-1], tris)
 
 
 ###############################################################################
@@ -336,9 +352,7 @@ def _reorder_ccw(rrs, tris):
 def fast_cross_3d(x, y):
     """Compute cross product between list of 3D vectors.
 
-    Much faster than np.cross() when the number of cross products
-    becomes large (>= 500). This is because np.cross() methods become
-    less memory efficient at this stage.
+    Equivalent to :func:`numpy.cross`.
 
     Parameters
     ----------
@@ -360,50 +374,7 @@ def fast_cross_3d(x, y):
     assert y.ndim >= 1
     assert x.shape[-1] == 3
     assert y.shape[-1] == 3
-    if max(x.size, y.size) >= 500:
-        out = np.empty(np.broadcast(x, y).shape)
-        _jit_cross(out, x, y)
-        return out
-    else:
-        return np.cross(x, y)
-
-
-@jit()
-def _jit_cross(out, x, y):
-    out[..., 0] = x[..., 1] * y[..., 2]
-    out[..., 0] -= x[..., 2] * y[..., 1]
-    out[..., 1] = x[..., 2] * y[..., 0]
-    out[..., 1] -= x[..., 0] * y[..., 2]
-    out[..., 2] = x[..., 0] * y[..., 1]
-    out[..., 2] -= x[..., 1] * y[..., 0]
-
-
-@jit()
-def _fast_cross_nd_sum(a, b, c):
-    """Fast cross and sum."""
-    return (
-        (a[..., 1] * b[..., 2] - a[..., 2] * b[..., 1]) * c[..., 0]
-        + (a[..., 2] * b[..., 0] - a[..., 0] * b[..., 2]) * c[..., 1]
-        + (a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]) * c[..., 2]
-    )
-
-
-@jit()
-def _accumulate_normals(tris, tri_nn, npts):
-    """Efficiently accumulate triangle normals."""
-    # this code replaces the following, but is faster (vectorized):
-    #
-    # this['nn'] = np.zeros((this['np'], 3))
-    # for p in xrange(this['ntri']):
-    #     verts = this['tris'][p]
-    #     this['nn'][verts, :] += this['tri_nn'][p, :]
-    #
-    nn = np.zeros((npts, 3))
-    for vi in range(3):
-        verts = tris[:, vi]
-        for idx in range(3):  # x, y, z
-            nn[:, idx] += bincount(verts, weights=tri_nn[:, idx], minlength=npts)
-    return nn
+    return np.cross(x, y)
 
 
 def _triangle_neighbors(tris, npts):
@@ -413,6 +384,8 @@ def _triangle_neighbors(tris, npts):
     # for ti, tri in enumerate(tris):
     #     for t in tri:
     #         neighbor_tri[t].append(ti)
+    from scipy.sparse import coo_array
+
     rows = tris.ravel()
     cols = np.repeat(np.arange(len(tris)), 3)
     data = np.ones(len(cols))
@@ -424,30 +397,12 @@ def _triangle_neighbors(tris, npts):
     return neighbor_tri
 
 
-@jit()
-def _triangle_coords(r, best, r1, nn, r12, r13, a, b, c):  # pragma: no cover
-    """Get coordinates of a vertex projected to a triangle."""
-    r1 = r1[best]
-    tri_nn = nn[best]
-    r12 = r12[best]
-    r13 = r13[best]
-    a = a[best]
-    b = b[best]
-    c = c[best]
-    rr = r - r1
-    z = np.sum(rr * tri_nn)
-    v1 = np.sum(rr * r12)
-    v2 = np.sum(rr * r13)
-    det = a * b - c * c
-    x = (b * v1 - c * v2) / det
-    y = (a * v2 - c * v1) / det
-    return x, y, z
-
-
 def _project_onto_surface(
     rrs, surf, project_rrs=False, return_nn=False, method="accurate"
 ):
     """Project points onto (scalp) surface."""
+    from ._surface_numba import _accumulate_normals, _find_nearest_tri_pts
+
     if method == "accurate":
         surf_geom = _get_tri_supp_geom(surf)
         pt_tris = np.empty((0,), int)
@@ -485,7 +440,7 @@ def _normal_orth(nn):
     return u.swapaxes(-1, -2)
 
 
-@verbose
+@verbose_static()
 def complete_surface_info(
     surf, do_neighbor_vert=False, copy=True, do_neighbor_tri=True, *, verbose=None
 ):
@@ -501,7 +456,11 @@ def complete_surface_info(
         If True (default), make a copy. If False, operate in-place.
     do_neighbor_tri : bool
         If True (default), compute triangle neighbors.
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -529,6 +488,8 @@ def complete_surface_info(
         logger.info(f"    Warning: zero size triangles: {zidx}")
 
     #    Find neighboring triangles, accumulate vertex normals, normalize
+    from ._surface_numba import _accumulate_normals
+
     logger.info("    Triangle neighbors and vertex normals...")
     surf["nn"] = _accumulate_normals(
         surf["tris"].astype(int), surf["tri_nn"], surf["np"]
@@ -561,8 +522,25 @@ def complete_surface_info(
     #   Determine the neighboring vertices and fix errors
     if do_neighbor_vert is True:
         logger.info("    Vertex neighbors...")
+        # Same sorted sets (and checks) as _get_surf_neighbors, for all vertices
+        edges = mesh_edges(surf["tris"])
+        n_vert = np.diff(edges.indptr)
+        n_tri = np.array([len(n) for n in surf["neighbor_tri"]])
+        bad = np.where(n_vert > n_tri)[0]
+        if len(bad):
+            raise RuntimeError(f"Too many neighbors for vertex {bad[0]}.")
+        for k in np.where(n_vert != n_tri)[0]:
+            logger.info(
+                "    Incorrect number of distinct neighbors for vertex"
+                " %d (%d instead of %d) [fixed].",
+                k,
+                n_vert[k],
+                n_tri[k],
+            )
+        indices = edges.indices.copy()  # don't hand out views of the cached edges
         surf["neighbor_vert"] = [
-            _get_surf_neighbors(surf, k) for k in range(surf["np"])
+            indices[start:stop]
+            for start, stop in zip(edges.indptr[:-1], edges.indptr[1:])
         ]
 
     return surf
@@ -594,8 +572,7 @@ def _get_surf_neighbors(surf, k):
 def _normalize_vectors(rr):
     """Normalize surface vertices."""
     size = np.linalg.norm(rr, axis=1)
-    mask = size > 0
-    rr[mask] /= size[mask, np.newaxis]  # operate in-place
+    np.divide(rr, size[:, np.newaxis], out=rr, where=size[:, np.newaxis] > 0)
     return size
 
 
@@ -606,6 +583,8 @@ class _CDist:
         self._xhs = xhs
 
     def query(self, rr):
+        from scipy.spatial.distance import cdist
+
         nearest = list()
         dists = list()
         for r in rr:
@@ -692,7 +671,7 @@ class _DistanceQuery:
         self.data = xhs
 
 
-@verbose
+@_verbose_control
 def _points_outside_surface(rr, surf, n_jobs=None, verbose=None):
     """Check whether points are outside a surface.
 
@@ -708,6 +687,8 @@ def _points_outside_surface(rr, surf, n_jobs=None, verbose=None):
     outside : ndarray
         1D logical array of size N for which points are outside the surface.
     """
+    from ._surface_numba import _get_solids
+
     rr = np.atleast_2d(rr)
     assert rr.shape[1] == 3
     parallel, p_fun, n_jobs = parallel_func(_get_solids, n_jobs)
@@ -743,7 +724,7 @@ def _polydata_to_surface(pd, normals=True):
 class _CheckInside:
     """Efficiently check if points are inside a surface."""
 
-    @verbose
+    @_verbose_control
     def __init__(self, surf, *, mode="old", verbose=None):
         assert mode in ("pyvista", "old")
         self.mode = mode
@@ -759,15 +740,17 @@ class _CheckInside:
         )
 
     def _init_old(self):
+        from scipy.spatial import Delaunay
+
         self.inner_r = None
-        self.cm = self.surf["rr"].mean(0)
+        self.center = self.surf["rr"].mean(0)
         # We could use Delaunay or ConvexHull here, Delaunay is slightly slower
         # to construct but faster to evaluate
         # See https://stackoverflow.com/questions/16750618/whats-an-efficient-way-to-find-if-a-point-lies-in-the-convex-hull-of-a-point-cl  # noqa
         self.del_tri = Delaunay(self.surf["rr"])
-        if self.del_tri.find_simplex(self.cm) >= 0:
+        if self.del_tri.find_simplex(self.center) >= 0:
             # Immediately cull some points from the checks
-            dists = np.linalg.norm(self.surf["rr"] - self.cm, axis=-1)
+            dists = np.linalg.norm(self.surf["rr"] - self.center, axis=-1)
             self.inner_r = dists.min()
             self.outer_r = dists.max()
 
@@ -778,8 +761,8 @@ class _CheckInside:
         else:
             self.pdata = _surface_to_polydata(self.surf).clean()
 
-    @verbose
-    def __call__(self, rr, n_jobs=None, verbose=None):
+    @_verbose_control
+    def __call__(self, rr, *, n_jobs=None, verbose=None):
         n_orig = len(rr)
         logger.info(
             f"Checking surface interior status for {n_orig} point{_pl(n_orig, ' ')}..."
@@ -794,10 +777,25 @@ class _CheckInside:
         logger.info(f"Interior check completed in {(time.time() - t0) * 1000:0.1f} ms")
         return inside
 
+    def query(self, rr):
+        """Get the distance to the nearest point."""
+        if not hasattr(self, "_tree"):  # compute on the fly only when needed
+            from scipy.spatial import KDTree
+
+            self._tree = KDTree(self.surf["rr"])
+        return self._tree.query(rr)
+
     def _call_pyvista(self, rr):
         pdata = _surface_to_polydata(dict(rr=rr))
-        out = pdata.select_enclosed_points(self.pdata, check_surface=False)
-        return out["SelectedPoints"].astype(bool)
+        # TODO VERSION PyVista 0.47+
+        if hasattr(pdata, "select_interior_points"):
+            meth = pdata.select_interior_points
+            key = "selected_points"
+        else:
+            meth = pdata.select_enclosed_points
+            key = "SelectedPoints"
+        out = meth(self.pdata, check_surface=False)
+        return out[key].astype(bool)
 
     def _call_old(self, rr, n_jobs):
         n_orig = len(rr)
@@ -807,7 +805,7 @@ class _CheckInside:
         # Limit to indices that can plausibly be outside the surf
         # but are not definitely outside it
         if self.inner_r is not None:
-            dists = np.linalg.norm(rr - self.cm, axis=-1)
+            dists = np.linalg.norm(rr - self.center, axis=-1)
             in_mask = dists < self.inner_r
             n = (in_mask).sum()
             n_pad = str(n).rjust(prec)
@@ -831,7 +829,7 @@ class _CheckInside:
 
         # Use qhull as our first pass (*much* faster than our check)
         del_outside = self.del_tri.find_simplex(rr) < 0
-        n = sum(del_outside)
+        n = del_outside.sum()
         inside[idx[del_outside]] = False
         idx = idx[~del_outside]
         rr = rr[~del_outside]
@@ -853,6 +851,46 @@ class _CheckInside:
         )
         inside[idx[solid_outside]] = False
         return inside
+
+
+class _CheckInsideSphere:
+    def __init__(self, sphere, *, check="inner"):
+        from .bem import ConductorModel
+
+        assert isinstance(sphere, ConductorModel) and sphere["is_sphere"]
+        self.center = sphere["r0"]
+        assert isinstance(check, str) and check in ("inner", "outer"), check
+        self.check = check
+        # for a sphere, our closest point and farthest are the same
+        if len(sphere["layers"]):
+            self.inner_r = sphere["layers"][0]["rad"]
+            self.outer_r = sphere["layers"][-1]["rad"]
+        else:
+            self.inner_r = self.outer_r = None
+
+    # No need for verbose dec here because no MNE code is called that would log
+    def __call__(self, rr, *, n_jobs=None, verbose=None):
+        assert isinstance(rr, np.ndarray), type(rr)
+        assert rr.ndim == 2 and rr.shape[1] == 3
+        if self.inner_r is None:
+            return np.ones(rr.shape[0], bool)
+        else:
+            return np.linalg.norm(rr - self.center, axis=-1) <= self._check_r
+
+    @property
+    def _check_r(self):
+        return self.inner_r if self.check == "inner" else self.outer_r
+
+    def query(self, rr):
+        """Return the distance to the sphere surface for each point."""
+        assert isinstance(rr, np.ndarray), type(rr)
+        assert rr.ndim == 2 and rr.shape[1] == 3, rr.shape
+        idx = np.zeros(rr.shape[0], int)
+        if self.inner_r is None:
+            dists = np.full(rr.shape[0], np.inf)
+        else:
+            dists = np.abs(np.linalg.norm(rr - self.center, axis=-1) - self._check_r)
+        return dists, idx
 
 
 ###############################################################################
@@ -880,6 +918,7 @@ def read_curvature(filepath, binary=True):
     curv : array of shape (n_vertices,)
         The curvature values loaded from the user given file.
     """
+    filepath = _check_fname(filepath, "read", must_exist=True, name="Curvature file")
     with open(filepath, "rb") as fobj:
         magic = _fread3(fobj)
         if magic == 16777215:
@@ -895,11 +934,11 @@ def read_curvature(filepath, binary=True):
         return curv
 
 
-@verbose
+@verbose_static()
 def read_surface(
     fname, read_metadata=False, return_dict=False, file_format="auto", verbose=None
 ):
-    """Load a Freesurfer surface mesh in triangular format.
+    """Load a FreeSurfer surface mesh in triangular format.
 
     Parameters
     ----------
@@ -932,7 +971,11 @@ def read_surface(
         file name. Defaults to 'auto'.
 
         .. versionadded:: 0.21.0
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -1195,24 +1238,29 @@ def _tessellate_sphere(mylevel):
         ).swapaxes(0, 1)
         tris = np.reshape(tris, (np.prod(tris.shape[:2]), 3))
 
-    # Copy the resulting approximation into standard table
-    rr_orig = rr
-    rr = np.empty_like(rr)
-    nnode = 0
-    for k, tri in enumerate(tris):
-        for j in range(3):
-            coord = rr_orig[tri[j]]
-            # this is faster than cdist (no need for sqrt)
-            similarity = np.dot(rr[:nnode], coord)
-            idx = np.where(similarity > 0.99999)[0]
-            if len(idx) > 0:
-                tris[k, j] = idx[0]
-            else:
-                rr[nnode] = coord
-                tris[k, j] = nnode
-                nnode += 1
-    rr = rr[:nnode].copy()
+    # Shared vertices are bitwise-identical copies, so exact deduplication works
+    flat = tris.ravel()
+    _, first, inverse = np.unique(
+        rr[flat], axis=0, return_index=True, return_inverse=True
+    )
+    order = np.argsort(first)  # number vertices by first appearance in tris
+    tris = np.argsort(order)[inverse].reshape(tris.shape)
+    rr = rr[flat[first[order]]]
     return rr, tris
+
+
+def _decimate_surface_ico_oct(subject, subjects_dir, hemi, surf, spacing):
+    from .source_space._source_space import _check_spacing
+
+    stype, _, ico_surf, _ = _check_spacing(spacing, verbose=False)
+    subjects_dir = Path(subjects_dir)
+    surf_fname = subjects_dir / subject / "surf" / f"{hemi}.{surf}"
+    dec = _create_surf_spacing(surf_fname, hemi, subject, stype, ico_surf, subjects_dir)
+    vertno, use_tris = dec["vertno"], dec["use_tris"]
+    lut = np.zeros(dec["np"], int)
+    lut[vertno] = np.arange(len(vertno))
+    tris = lut[use_tris]
+    return vertno, tris
 
 
 def _create_surf_spacing(surf, hemi, subject, stype, ico_surf, subjects_dir):
@@ -1272,7 +1320,7 @@ def _create_surf_spacing(surf, hemi, subject, stype, ico_surf, subjects_dir):
             surf["inuse"][mmap[k]] = True
 
         logger.info("Setting up the triangulation for the decimated surface...")
-        surf["use_tris"] = np.array([mmap[ist] for ist in ico_surf["tris"]], np.int32)
+        surf["use_tris"] = mmap[ico_surf["tris"]].astype(np.int32)
     if surf["use_tris"] is not None:
         surf["nuse_tri"] = len(surf["use_tris"])
     else:
@@ -1292,35 +1340,15 @@ def _decimate_surface_spacing(surf, spacing):
     assert isinstance(spacing, int)
     assert spacing > 0
     logger.info("    Decimating...")
-    d = np.full(surf["np"], 10000, int)
+    from ._surface_numba import _decimate_spacing
 
-    # A mysterious algorithm follows
-    for k in range(surf["np"]):
-        neigh = surf["neighbor_vert"][k]
-        d[k] = min(np.min(d[neigh]) + 1, d[k])
-        if d[k] >= spacing:
-            d[k] = 0
-        d[neigh] = np.minimum(d[neigh], d[k] + 1)
-
-    if spacing == 2.0:
-        for k in range(surf["np"] - 1, -1, -1):
-            for n in surf["neighbor_vert"][k]:
-                d[k] = min(d[k], d[n] + 1)
-                d[n] = min(d[n], d[k] + 1)
-        for k in range(surf["np"]):
-            if d[k] > 0:
-                neigh = surf["neighbor_vert"][k]
-                n = np.sum(d[neigh] == 0)
-                if n <= 2:
-                    d[k] = 0
-                d[neigh] = np.minimum(d[neigh], d[k] + 1)
-
-    surf["inuse"] = np.zeros(surf["np"], int)
-    surf["inuse"][d == 0] = 1
+    edges = mesh_edges(surf["tris"])
+    inuse = _decimate_spacing(edges.indptr, edges.indices, spacing)
+    surf["inuse"] = inuse.astype(int)
     return surf
 
 
-@verbose
+@verbose_static("overwrite")
 def write_surface(
     fname,
     coords,
@@ -1332,7 +1360,7 @@ def write_surface(
     *,
     verbose=None,
 ):
-    """Write a triangular Freesurfer surface mesh.
+    """Write a triangular FreeSurfer surface mesh.
 
     Accepts the same data format as is returned by read_surface().
 
@@ -1370,8 +1398,14 @@ def write_surface(
         file name. Defaults to 'auto'.
 
         .. versionadded:: 0.21.0
-    %(overwrite)s
-    %(verbose)s
+    overwrite : bool
+        If True (default False), overwrite the destination file if it
+        exists.
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     See Also
     --------
@@ -1424,16 +1458,12 @@ def _decimate_surface_vtk(points, triangles, n_triangles):
         )
     src = vtkPolyData()
     vtkpoints = vtkPoints()
-    with warnings.catch_warnings(record=True):
-        warnings.simplefilter("ignore")
-        vtkpoints.SetData(numpy_to_vtk(points.astype(np.float64)))
+    vtkpoints.SetData(numpy_to_vtk(points.astype(np.float64)))
     src.SetPoints(vtkpoints)
     vtkcells = vtkCellArray()
     triangles_ = np.pad(triangles, ((0, 0), (1, 0)), "constant", constant_values=3)
-    with warnings.catch_warnings(record=True):
-        warnings.simplefilter("ignore")
-        idarr = numpy_to_vtkIdTypeArray(triangles_.ravel().astype(np.int64))
-    vtkcells.SetCells(triangles.shape[0], idarr)
+    idarr = numpy_to_vtkIdTypeArray(triangles_.ravel().astype(np.int64))
+    vtkcells.ImportLegacyFormat(idarr)
     src.SetPolys(vtkcells)
     # vtkDecimatePro was not very good, even with SplittingOff and
     # PreserveTopologyOn
@@ -1460,7 +1490,7 @@ def _decimate_surface_sphere(rr, tris, n_triangles):
     )
     func_map = dict(ico=_get_ico_surface, oct=_tessellate_sphere_surf)
     kind, level = map_[n_triangles]
-    logger.info(f"Decimating using Freesurfer spherical {kind}{level} downsampling")
+    logger.info(f"Decimating using FreeSurfer spherical {kind}{level} downsampling")
     ico_surf = func_map[kind](level)
     assert len(ico_surf["tris"]) == n_triangles
     tempdir = _TempDir()
@@ -1491,7 +1521,7 @@ def _decimate_surface_sphere(rr, tris, n_triangles):
     return rr[idx], ico_surf["tris"]
 
 
-@verbose
+@verbose_static()
 def decimate_surface(points, triangles, n_triangles, method="quadric", *, verbose=None):
     """Decimate surface data.
 
@@ -1505,11 +1535,15 @@ def decimate_surface(points, triangles, n_triangles, method="quadric", *, verbos
         The desired number of triangles.
     method : str
         Can be "quadric" or "sphere". "sphere" will inflate the surface to a
-        sphere using Freesurfer and downsample to an icosahedral or
+        sphere using FreeSurfer and downsample to an icosahedral or
         octahedral mesh.
 
         .. versionadded:: 0.20
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -1529,7 +1563,7 @@ def decimate_surface(points, triangles, n_triangles, method="quadric", *, verbos
 
     **"sphere" mode**
 
-    This requires Freesurfer to be installed and available in the
+    This requires FreeSurfer to be installed and available in the
     environment. The destination number of triangles must be one of
     ``[20, 80, 320, 1280, 5120, 20480]`` for ico (0-5) downsampling or one of
     ``[8, 32, 128, 512, 2048, 8192, 32768]`` for oct (1-7) downsampling.
@@ -1553,18 +1587,6 @@ def decimate_surface(points, triangles, n_triangles, method="quadric", *, verbos
 # Geometry
 
 
-@jit()
-def _get_tri_dist(p, q, p0, q0, a, b, c, dist):  # pragma: no cover
-    """Get the distance to a triangle edge."""
-    p1 = p - p0
-    q1 = q - q0
-    out = p1 * p1 * a
-    out += q1 * q1 * b
-    out += p1 * q1 * c
-    out += dist * dist
-    return np.sqrt(out)
-
-
 def _get_tri_supp_geom(surf):
     """Create supplementary geometry information using tris and rrs."""
     r1 = surf["rr"][surf["tris"][:, 0], :]
@@ -1583,139 +1605,6 @@ def _get_tri_supp_geom(surf):
     return dict(r1=r1, r12=r12, r13=r13, r1213=r1213, a=a, b=b, c=c, mat=mat, nn=nn)
 
 
-@jit(parallel=True)
-def _find_nearest_tri_pts(
-    rrs,
-    pt_triss,
-    pt_lens,
-    a,
-    b,
-    c,
-    nn,
-    r1,
-    r12,
-    r13,
-    r1213,
-    mat,
-    run_all=True,
-    reproject=False,
-):  # pragma: no cover
-    """Find nearest point mapping to a set of triangles.
-
-    If run_all is False, if the point lies within a triangle, it stops.
-    If run_all is True, edges of other triangles are checked in case
-    those (somehow) are closer.
-    """
-    # The following dense code is equivalent to the following:
-    #   rr = r1[pt_tris] - to_pts[ii]
-    #   v1s = np.sum(rr * r12[pt_tris], axis=1)
-    #   v2s = np.sum(rr * r13[pt_tris], axis=1)
-    #   aas = a[pt_tris]
-    #   bbs = b[pt_tris]
-    #   ccs = c[pt_tris]
-    #   dets = aas * bbs - ccs * ccs
-    #   pp = (bbs * v1s - ccs * v2s) / dets
-    #   qq = (aas * v2s - ccs * v1s) / dets
-    #   pqs = np.array(pp, qq)
-
-    weights = np.empty((len(rrs), 3))
-    tri_idx = np.empty(len(rrs), np.int64)
-    for ri in prange(len(rrs)):
-        rr = np.reshape(rrs[ri], (1, 3))
-        start, stop = pt_lens[ri : ri + 2]
-        if start == stop == 0:  # use all
-            drs = rr - r1
-            tri_nn = nn
-            mats = mat
-            r1213s = r1213
-            reindex = False
-        else:
-            pt_tris = pt_triss[start:stop]
-            drs = rr - r1[pt_tris]
-            tri_nn = nn[pt_tris]
-            mats = mat[pt_tris]
-            r1213s = r1213[pt_tris]
-            reindex = True
-        use = np.ones(len(drs), np.int64)
-        pqs = np.empty((len(drs), 2))
-        dists = np.empty(len(drs))
-        dist = np.inf
-        # make life easier for numba var typing
-        p, q, pt = np.float64(0.0), np.float64(1.0), np.int64(0)
-        found = False
-        for ii in range(len(drs)):
-            pqs[ii] = np.dot(mats[ii], np.dot(r1213s[ii], drs[ii]))
-            dists[ii] = np.dot(drs[ii], tri_nn[ii])
-            pp, qq = pqs[ii]
-            if pp >= 0 and qq >= 0 and pp <= 1 and qq <= 1 and pp + qq < 1:
-                found = True
-                use[ii] = False
-                if np.abs(dists[ii]) < np.abs(dist):
-                    p, q, pt, dist = pp, qq, ii, dists[ii]
-        # re-reference back to original numbers
-        if found and reindex:
-            pt = pt_tris[pt]
-
-        if not found or run_all:
-            # don't include ones that we might have found before
-            # these are the ones that we want to check the sides of
-            s = np.where(use)[0]
-            # Tough: must investigate the sides
-            if reindex:
-                use_pt_tris = pt_tris[s].astype(np.int64)
-            else:
-                use_pt_tris = s.astype(np.int64)
-            pp, qq, ptt, distt = _nearest_tri_edge(
-                use_pt_tris, pqs[s], dists[s], a, b, c
-            )
-            if np.abs(distt) < np.abs(dist):
-                p, q, pt, dist = pp, qq, ptt, distt
-        w = (1 - p - q, p, q)
-        if reproject:
-            # Calculate a linear interpolation between the vertex values to
-            # get coords of pt projected onto closest triangle
-            coords = _triangle_coords(rr[0], pt, r1, nn, r12, r13, a, b, c)
-            w = (1.0 - coords[0] - coords[1], coords[0], coords[1])
-        weights[ri] = w
-        tri_idx[ri] = pt
-    return weights, tri_idx
-
-
-@jit()
-def _nearest_tri_edge(pt_tris, pqs, dist, a, b, c):  # pragma: no cover
-    """Get nearest location from a point to the edge of a set of triangles."""
-    # We might do something intelligent here. However, for now
-    # it is ok to do it in the hard way
-    aa = a[pt_tris]
-    bb = b[pt_tris]
-    cc = c[pt_tris]
-    pp = pqs[:, 0]
-    qq = pqs[:, 1]
-    # Find the nearest point from a triangle:
-    #   Side 1 -> 2
-    p0 = np.minimum(np.maximum(pp + 0.5 * (qq * cc) / aa, 0.0), 1.0)
-    q0 = np.zeros_like(p0)
-    #   Side 2 -> 3
-    t1 = 0.5 * ((2.0 * aa - cc) * (1.0 - pp) + (2.0 * bb - cc) * qq) / (aa + bb - cc)
-    t1 = np.minimum(np.maximum(t1, 0.0), 1.0)
-    p1 = 1.0 - t1
-    q1 = t1
-    #   Side 1 -> 3
-    q2 = np.minimum(np.maximum(qq + 0.5 * (pp * cc) / bb, 0.0), 1.0)
-    p2 = np.zeros_like(q2)
-
-    # figure out which one had the lowest distance
-    dist0 = _get_tri_dist(pp, qq, p0, q0, aa, bb, cc, dist)
-    dist1 = _get_tri_dist(pp, qq, p1, q1, aa, bb, cc, dist)
-    dist2 = _get_tri_dist(pp, qq, p2, q2, aa, bb, cc, dist)
-    pp = np.concatenate((p0, p1, p2))
-    qq = np.concatenate((q0, q1, q2))
-    dists = np.concatenate((dist0, dist1, dist2))
-    ii = np.argmin(np.abs(dists))
-    p, q, pt, dist = pp[ii], qq[ii], pt_tris[ii % len(pt_tris)], dists[ii]
-    return p, q, pt, dist
-
-
 def mesh_edges(tris):
     """Return sparse matrix with edges as an adjacency matrix.
 
@@ -1726,7 +1615,7 @@ def mesh_edges(tris):
 
     Returns
     -------
-    edges : scipy.sparse.spmatrix
+    edges : scipy.sparse.sparray
         The adjacency matrix.
     """
     tris = _hashable_ndarray(tris)
@@ -1735,6 +1624,8 @@ def mesh_edges(tris):
 
 @lru_cache(maxsize=10)
 def _mesh_edges(tris=None):
+    from scipy.sparse import coo_array
+
     if np.max(tris) > len(np.unique(tris)):
         raise ValueError("Cannot compute adjacency on a selection of triangles.")
 
@@ -1768,6 +1659,8 @@ def mesh_dist(tris, vert):
     dist_matrix : scipy.sparse.csr_array
         Sparse matrix with distances between adjacent vertices.
     """
+    from scipy.sparse import csr_array
+
     edges = mesh_edges(tris).tocoo()
 
     # Euclidean distances between neighboring vertices
@@ -1776,7 +1669,7 @@ def mesh_dist(tris, vert):
     return dist_matrix
 
 
-@verbose
+@verbose_static()
 def read_tri(fname_in, swap=False, verbose=None):
     """Read triangle definitions from an ascii file.
 
@@ -1787,7 +1680,11 @@ def read_tri(fname_in, swap=False, verbose=None):
     swap : bool
         Assume the ASCII file vertex ordering is clockwise instead of
         counterclockwise.
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -1842,9 +1739,8 @@ def read_tri(fname_in, swap=False, verbose=None):
     return (rr, tris)
 
 
-@jit()
-def _get_solids(tri_rrs, fros):
-    """Compute _sum_solids_div total angle in chunks."""
+def _get_solids_numpy(tri_rrs, fros):
+    """Compute _sum_solids_div total angle in chunks (NumPy fallback)."""
     # NOTE: This incorporates the division by 4PI that used to be separate
     tot_angle = np.zeros(len(fros))
     for ti in range(len(tri_rrs)):
@@ -1852,9 +1748,7 @@ def _get_solids(tri_rrs, fros):
         v1 = fros - tri_rr[0]
         v2 = fros - tri_rr[1]
         v3 = fros - tri_rr[2]
-        v4 = np.empty((v1.shape[0], 3))
-        _jit_cross(v4, v1, v2)
-        triple = np.sum(v4 * v3, axis=1)
+        triple = np.sum(np.cross(v1, v2) * v3, axis=1)
         l1 = np.sqrt(np.sum(v1 * v1, axis=1))
         l2 = np.sqrt(np.sum(v2 * v2, axis=1))
         l3 = np.sqrt(np.sum(v3 * v3, axis=1))
@@ -1880,7 +1774,7 @@ def _complete_sphere_surf(sphere, idx, level, complete=True):
     return surf
 
 
-@verbose
+@verbose_static("info_not_none", "dig_kinds", "exclude_frontal", "on_defects")
 def dig_mri_distances(
     info,
     trans,
@@ -1899,7 +1793,10 @@ def dig_mri_distances(
 
     Parameters
     ----------
-    %(info_not_none)s Must contain the head shape points in ``info['dig']``.
+    info : mne.Info
+        The :class:`mne.Info` object with information about the
+        sensors and methods of measurement.
+        Must contain the head shape points in ``info['dig']``.
     trans : str | instance of Transform
         The head<->MRI transform. If str is passed it is the
         path to file on disk.
@@ -1907,14 +1804,32 @@ def dig_mri_distances(
         The name of the subject.
     subjects_dir : str | None
         Directory containing subjects data. If None use
-        the Freesurfer SUBJECTS_DIR environment variable.
-    %(dig_kinds)s
-    %(exclude_frontal)s
+        the FreeSurfer SUBJECTS_DIR environment variable.
+    dig_kinds : list of str | str
+        Kind of digitization points to use in the fitting. These can be any
+        combination of ('cardinal', 'hpi', 'eeg', 'extra'). Can also
+        be 'auto' (default), which will use only the 'extra' points if
+        enough (more than 4) are available, and if not, uses 'extra' and
+        'eeg' points.
+    exclude_frontal : bool
+        If True, exclude points that have both negative Z values
+        (below the nasion) and positive Y values (in front of the LPA/RPA).
         Default is False.
-    %(on_defects)s
+    on_defects : 'raise' | 'warn' | 'ignore'
+        What to do if the surface is found to have topological defects.
+        Can be ``'raise'`` (default) to raise an error, ``'warn'`` to emit a
+        warning, or ``'ignore'`` to ignore when one or more defects are found.
+        Note that a lot of computations in MNE-Python assume the surfaces to be
+        topologically correct, topological defects may still make other
+        computations (e.g., `mne.make_bem_model` and `mne.make_bem_solution`)
+        fail irrespective of this parameter.
 
         .. versionadded:: 1.0
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -1952,6 +1867,14 @@ def _mesh_borders(tris, mask):
     return np.unique(edges.row[border_edges])
 
 
+def _apply_trans_mesh(trans, rr, tris):
+    """Transform mesh vertices, keeping the triangles wound the same way."""
+    rr = apply_trans(trans, rr)
+    if np.linalg.det(trans[:3, :3]) < 0:  # a reflection flips the winding
+        tris = tris[:, ::-1]
+    return rr, tris
+
+
 def _marching_cubes(image, level, smooth=0, fill_hole_size=None, use_flying_edges=True):
     """Compute marching cubes on a 3D image."""
     # vtkDiscreteMarchingCubes would be another option, but it merges
@@ -1960,6 +1883,7 @@ def _marching_cubes(image, level, smooth=0, fill_hole_size=None, use_flying_edge
     # Also vtkDiscreteFlyingEdges3D should be faster.
     # If we ever want not-discrete (continuous/float) marching cubes,
     # we should probably use vtkFlyingEdges3D rather than vtkMarchingCubes.
+    from scipy.ndimage import binary_dilation
     from vtkmodules.util.numpy_support import numpy_to_vtk, vtk_to_numpy
     from vtkmodules.vtkCommonDataModel import vtkDataSetAttributes, vtkImageData
     from vtkmodules.vtkFiltersCore import vtkThreshold
@@ -2042,15 +1966,35 @@ def _marching_cubes(image, level, smooth=0, fill_hole_size=None, use_flying_edge
             selector.SetUpperThreshold(val)
         geometry.Update()
         polydata = geometry.GetOutput()
+        if polydata.GetPoints() is None:
+            out.append((np.zeros((0, 3)), np.zeros((0, 3), int)))
+            continue
         rr = vtk_to_numpy(polydata.GetPoints().GetData())
         tris = vtk_to_numpy(polydata.GetPolys().GetConnectivityArray()).reshape(-1, 3)
-        rr = np.ascontiguousarray(rr)
-        tris = np.ascontiguousarray(tris)
-        out.append((rr, tris))
+        # copy, as views on VTK memory would keep the VTK arrays alive
+        out.append((rr.copy(), tris.copy()))
     return out
 
 
-def _vtk_smooth(pd, smooth):
+def _keep_largest_component(rr, tris):
+    """Keep only the largest connected component of a triangulated mesh."""
+    from scipy.sparse.csgraph import connected_components
+
+    if len(tris) == 0:
+        return rr, tris
+    n_comp, labels = connected_components(mesh_edges(tris), directed=False)
+    if n_comp == 1:
+        return rr, tris
+    largest = np.argmax(np.bincount(labels))
+    keep = labels == largest
+    new_index = np.full(len(rr), -1, int)
+    new_index[keep] = np.arange(keep.sum())
+    tris = new_index[tris[keep[tris].all(axis=1)]]
+    return rr[keep], tris
+
+
+@_verbose_control
+def _vtk_smooth(pd, smooth, *, verbose=None):
     _validate_type(smooth, "numeric", smooth)
     smooth = float(smooth)
     if not 0 <= smooth < 1:
@@ -2086,19 +2030,38 @@ def _vtk_smooth(pd, smooth):
 _VOXELS_MAX = 1000  # define constant to avoid runtime issues
 
 
-@fill_doc
+@fill_doc_static("montage", "subject", "subjects_dir", "aseg")
 def get_montage_volume_labels(montage, subject, subjects_dir=None, aseg="auto", dist=2):
-    """Get regions of interest near channels from a Freesurfer parcellation.
+    """Get regions of interest near channels from a FreeSurfer parcellation.
 
     .. note:: This is applicable for channels inside the brain
               (intracranial electrodes).
 
     Parameters
     ----------
-    %(montage)s
-    %(subject)s
-    %(subjects_dir)s
-    %(aseg)s
+    montage : None | str | DigMontage
+        A montage containing channel positions. If a string or
+        :class:`~mne.channels.DigMontage` is
+        specified, the existing channel information will be updated with the
+        channel positions from the montage. Valid strings are the names of the
+        built-in montages that ship with MNE-Python; you can list those via
+        :func:`mne.channels.get_builtin_montages`.
+        If ``None`` (default), the channel positions will be removed from the
+        :class:`~mne.Info`.
+    subject : str
+        The FreeSurfer subject name.
+    subjects_dir : path-like | None
+        The path to the directory containing the FreeSurfer subjects
+        reconstructions. If ``None``, defaults to the ``SUBJECTS_DIR`` environment
+        variable.
+    aseg : str
+        The anatomical segmentation file. Default ``auto`` uses ``aparc+aseg``
+        if available and ``wmparc`` if not. This may be any anatomical
+        segmentation file in the mri subdirectory of the FreeSurfer subject
+        directory.
+
+        .. versionchanged:: 1.8
+           Added support for the new default ``'auto'``.
     dist : float
         The distance in mm to use for identifying regions of interest.
 
@@ -2107,7 +2070,7 @@ def get_montage_volume_labels(montage, subject, subjects_dir=None, aseg="auto", 
     labels : dict
         The regions of interest labels within ``dist`` of each channel.
     colors : dict
-        The Freesurfer lookup table colors for the labels.
+        The FreeSurfer lookup table colors for the labels.
     """
     from ._freesurfer import _get_aseg, read_freesurfer_lut
     from .channels import DigMontage
@@ -2272,3 +2235,21 @@ def _voxel_neighbors(
                 break
         neighbors = next_neighbors  # start again checking all new neighbors
     return voxels
+
+
+def __getattr__(name):
+    # Re-exported for backward compatibility: these live in their own module so that
+    # importing mne.surface does not import numba
+    if name not in (
+        "_accumulate_normals",
+        "_fast_cross_nd_sum",
+        "_find_nearest_tri_pts",
+        "_get_solids",
+        "_get_tri_dist",
+        "_nearest_tri_edge",
+        "_triangle_coords",
+    ):
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    import importlib
+
+    return getattr(importlib.import_module("._surface_numba", __package__), name)

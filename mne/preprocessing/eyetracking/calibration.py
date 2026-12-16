@@ -9,11 +9,10 @@ from copy import deepcopy
 import numpy as np
 
 from ...io.eyelink._utils import _parse_calibration
-from ...utils import _check_fname, _validate_type, fill_doc, logger
-from ...viz.utils import plt_show
+from ...utils import _check_fname, _validate_type, fill_doc_static, logger
 
 
-@fill_doc
+@fill_doc_static()
 class Calibration(dict):
     """Eye-tracking calibration info.
 
@@ -28,7 +27,7 @@ class Calibration(dict):
     ----------
     onset : float
         The onset of the calibration in seconds. If the calibration was
-        performed before the recording started, the the onset can be
+        performed before the recording started, the onset can be
         negative.
     model : str
         A string, which is the model of the eye-tracking calibration that was applied.
@@ -76,6 +75,12 @@ class Calibration(dict):
         screen_distance=None,
         screen_resolution=None,
     ):
+        if positions is not None:
+            positions = np.asarray(positions, dtype=float)
+        if offsets is not None:
+            offsets = np.asarray(offsets, dtype=float)
+        if gaze is not None:
+            gaze = np.asarray(gaze, dtype=float)
         super().__init__(
             onset=onset,
             model=model,
@@ -135,9 +140,16 @@ class Calibration(dict):
         """
         import matplotlib.pyplot as plt
 
+        from ...viz.utils import plt_show
+
         msg = "positions and gaze keys must both be 2D numpy arrays."
-        assert isinstance(self["positions"], np.ndarray), msg
-        assert isinstance(self["gaze"], np.ndarray), msg
+        if (
+            not isinstance(self["positions"], np.ndarray)
+            or not isinstance(self["gaze"], np.ndarray)
+            or self["positions"].ndim != 2
+            or self["gaze"].ndim != 2
+        ):
+            raise ValueError(msg)
 
         if axes is not None:
             from matplotlib.axes import Axes
@@ -169,6 +181,10 @@ class Calibration(dict):
 
         # Invert y-axis because the origin is in the top left corner
         ax.invert_yaxis()
+        if self["screen_resolution"] is not None:
+            w, h = self["screen_resolution"]
+            ax.set_xlim(0, w)
+            ax.set_ylim(h, 0)
         ax.scatter(px, py, color="gray")
         ax.scatter(gaze_x, gaze_y, color="red", alpha=0.5)
 
@@ -188,7 +204,7 @@ class Calibration(dict):
         return fig
 
 
-@fill_doc
+@fill_doc_static()
 def read_eyelink_calibration(
     fname, screen_size=None, screen_distance=None, screen_resolution=None
 ):
@@ -218,5 +234,8 @@ def read_eyelink_calibration(
     """
     fname = _check_fname(fname, overwrite="read", must_exist=True, name="fname")
     logger.info(f"Reading calibration data from {fname}")
-    lines = fname.read_text(encoding="ASCII").splitlines()
+    # ASCII is a subset of UTF-8 for the eyetracking/calibration data itself, but
+    # "MSG" lines may contain non-ASCII characters (e.g. UTF-8 text in user
+    # messages), so decode as UTF-8 to avoid a UnicodeDecodeError. See #14000.
+    lines = fname.read_text(encoding="utf-8").splitlines()
     return _parse_calibration(lines, screen_size, screen_distance, screen_resolution)

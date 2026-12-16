@@ -1,0 +1,24 @@
+{
+  "merge_commit_sha": "5848af4b1c31d61cb442cfc7348952b6154a188f",
+  "authors": [
+    {
+      "n": "Ishaan Maheshwari",
+      "e": "145560898+ishaaaan17@users.noreply.github.com",
+      "l": "ishaaaan17"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14534.newfeature.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/viz/evoked.py": {
+      "a": 20,
+      "d": 2
+    },
+    "mne/viz/tests/test_evoked.py": {
+      "a": 30,
+      "d": 0
+    }
+  }
+}

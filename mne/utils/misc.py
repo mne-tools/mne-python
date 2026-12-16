@@ -5,7 +5,6 @@
 # Copyright the MNE-Python contributors.
 
 import fnmatch
-import gc
 import hashlib
 import inspect
 import os
@@ -20,11 +19,12 @@ from queue import Empty, Queue
 from string import Formatter
 from textwrap import dedent
 from threading import Thread
+from typing import IO, TypeGuard
 
 import numpy as np
 from decorator import FunctionMaker
 
-from ._logging import logger, verbose, warn
+from ._logging import logger, verbose_static, warn
 from .check import _check_option, _validate_type
 
 
@@ -32,13 +32,8 @@ def _identity_function(x):
     return x
 
 
-# TODO: no longer needed when py3.9 is minimum supported version
 def _empty_hash(kind="md5"):
-    func = getattr(hashlib, kind)
-    if "usedforsecurity" in inspect.signature(func).parameters:
-        return func(usedforsecurity=False)
-    else:
-        return func()
+    return getattr(hashlib, kind)(usedforsecurity=False)
 
 
 def _pl(x, non_pl="", pl="s"):
@@ -103,7 +98,7 @@ def _enqueue_output(out, queue):
         queue.put(line)
 
 
-@verbose
+@verbose_static()
 def run_subprocess(command, return_code=False, verbose=None, *args, **kwargs):
     """Run command using subprocess.Popen.
 
@@ -121,9 +116,15 @@ def run_subprocess(command, return_code=False, verbose=None, *args, **kwargs):
         non-zero.
 
         .. versionadded:: 0.20
-    %(verbose)s
-    *args, **kwargs : arguments
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
+    *args : list
         Additional arguments to pass to subprocess.Popen.
+    **kwargs : dict
+        Additional keyword arguments to pass to subprocess.Popen.
 
     Returns
     -------
@@ -159,7 +160,7 @@ def run_subprocess(command, return_code=False, verbose=None, *args, **kwargs):
                 except Empty:
                     break
                 else:
-                    out = out.decode("utf-8")
+                    out = out.decode("utf-8", errors="replace")
                     log_out = out.removesuffix("\n")
                     logger.info(log_out)
                     all_out += out
@@ -170,7 +171,7 @@ def run_subprocess(command, return_code=False, verbose=None, *args, **kwargs):
                 except Empty:
                     break
                 else:
-                    err = err.decode("utf-8")
+                    err = err.decode("utf-8", errors="replace")
                     err_out = err.removesuffix("\n")
 
                     # Leave this as logger.warning rather than warn(...) to
@@ -215,8 +216,10 @@ def running_subprocess(command, after="wait", verbose=None, *args, **kwargs):
         - "kill" to use :meth:`~python:subprocess.Popen.kill`
 
     %(verbose)s
-    *args, **kwargs : arguments
+    *args : list
         Additional arguments to pass to subprocess.Popen.
+    **kwargs : dict
+        Additional keyword arguments to pass to subprocess.Popen.
 
     Returns
     -------
@@ -348,7 +351,7 @@ def sizeof_fmt(num):
         return "1 byte"
 
 
-def _file_like(obj):
+def _file_like(obj: object) -> TypeGuard[IO]:
     # An alternative would be::
     #
     #   isinstance(obj, (TextIOBase, BufferedIOBase, RawIOBase, IOBase))
@@ -358,62 +361,12 @@ def _file_like(obj):
     return all(callable(getattr(obj, name, None)) for name in ("read", "seek"))
 
 
-def _fullname(obj):
-    klass = obj.__class__
-    module = klass.__module__
-    if module == "builtins":
-        return klass.__qualname__
-    return module + "." + klass.__qualname__
-
-
+# Low-effort backward compat wrapper in case other MNE libraries use this function
 def _assert_no_instances(cls, when=""):
+    from refleak.testing import assert_no_instances
+
     __tracebackhide__ = True
-    n = 0
-    ref = list()
-    gc.collect()
-    objs = gc.get_objects()
-    for obj in objs:
-        try:
-            check = isinstance(obj, cls)
-        except Exception:  # such as a weakref
-            check = False
-        if check:
-            if cls.__name__ == "Brain":
-                ref.append(f"Brain._cleaned = {getattr(obj, '_cleaned', None)}")
-            rr = gc.get_referrers(obj)
-            count = 0
-            for r in rr:
-                if (
-                    r is not objs
-                    and r is not globals()
-                    and r is not locals()
-                    and not inspect.isframe(r)
-                ):
-                    if isinstance(r, list | dict | tuple):
-                        rep = f"len={len(r)}"
-                        r_ = gc.get_referrers(r)
-                        types = (_fullname(x) for x in r_)
-                        types = "/".join(sorted(set(x for x in types if x is not None)))
-                        rep += f", {len(r_)} referrers: {types}"
-                        del r_
-                    else:
-                        rep = repr(r)[:100].replace("\n", " ")
-                        # If it's a __closure__, get more information
-                        if rep.startswith("<cell at "):
-                            try:
-                                rep += f" ({repr(r.cell_contents)[:100]})"
-                            except Exception:
-                                pass
-                    name = _fullname(r)
-                    ref.append(f"{name}: {rep}")
-                    count += 1
-                del r
-            del rr
-            n += count > 0
-        del obj
-    del objs
-    gc.collect()
-    assert n == 0, f"\n{n} {cls.__name__} @ {when}:\n" + "\n".join(ref)
+    assert_no_instances(cls, when=when)
 
 
 def _resource_path(submodule, filename):
@@ -484,7 +437,13 @@ def _auto_weakref(function):
     __weakref_values__ = dict()
     evaldict = dict(__weakref_values__=__weakref_values__)
     for name, value in zip(names, function.__closure__):
-        __weakref_values__[name] = weakref.ref(value.cell_contents)
+        try:
+            __weakref_values__[name] = weakref.ref(value.cell_contents)
+        except TypeError:  # pragma: no cover
+            raise TypeError(
+                f"Cannot create weak reference to {name} "
+                f"(type {type(value.cell_contents)})"
+            )
     body = dedent(inspect.getsource(function))
     body = body.splitlines()
     for li, line in enumerate(body):

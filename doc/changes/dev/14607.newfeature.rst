@@ -1,0 +1,1 @@
+Add an ``offscreen`` 3D backend, selected with ``mne.viz.set_3d_backend("offscreen")``, that renders :class:`mne.viz.Brain` and other 3D figures such as :func:`mne.viz.plot_alignment` to screenshots, movies, and :class:`mne.Report` content without opening a window or requiring Qt, making it well suited to scripts and headless servers, by `Christian Brodbeck`_.

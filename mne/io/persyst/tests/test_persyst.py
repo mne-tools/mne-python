@@ -12,6 +12,7 @@ from numpy.testing import assert_array_equal
 from mne.datasets.testing import data_path, requires_testing_data
 from mne.io import read_raw_persyst
 from mne.io.tests.test_raw import _test_raw_reader
+from mne.utils import _chmod_rw_R
 
 testing_path = data_path(download=False)
 fname_lay = (
@@ -48,9 +49,11 @@ def test_persyst_lay_load():
 
 
 @requires_testing_data
-def test_persyst_raw():
+def test_persyst_raw(capsys):
     """Test reading Persyst files using path to header file."""
-    raw = read_raw_persyst(fname_lay, preload=False)
+    raw = read_raw_persyst(fname_lay, preload=False, verbose="warning")
+    assert capsys.readouterr().out == ""  # unparsable birthdate not printed
+    assert "birthday" not in raw.info["subject_info"]
 
     # defaults channels to EEG
     raw = raw.pick("eeg")
@@ -90,9 +93,12 @@ def test_persyst_dates(tmp_path):
             for idx, line in enumerate(fin):
                 if line.startswith("TestDate"):
                     line = "TestDate=01/23/2000\n"
+                elif line.startswith("BirthDate"):
+                    continue  # missing birthdate is okay
                 fout.write(line)
     # file should update correctly with datetime
     raw = read_raw_persyst(new_fname_lay)
+    assert "birthday" not in raw.info["subject_info"]
     assert raw.info["meas_date"].month == 1
     assert raw.info["meas_date"].day == 23
     assert raw.info["meas_date"].year == 2000
@@ -144,6 +150,7 @@ def test_persyst_moved_file(tmp_path):
     new_fname_lay = tmp_path / fname_lay.name
     new_fname_dat = tmp_path / fname_dat.name
     shutil.copy(fname_lay, new_fname_lay)
+    _chmod_rw_R(tmp_path)
 
     # original file read should work
     read_raw_persyst(fname_lay)

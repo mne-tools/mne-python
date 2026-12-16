@@ -7,8 +7,7 @@ from inspect import signature
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal, assert_array_less
-from scipy.sparse import csr_array
-from scipy.sparse import eye as speye
+from scipy.sparse import csr_array, eye_array
 from scipy.spatial.distance import cdist
 
 import mne
@@ -36,7 +35,7 @@ from mne.datasets import testing
 from mne.fixes import _get_img_fdata
 from mne.minimum_norm import apply_inverse, make_inverse_operator, read_inverse_operator
 from mne.source_space._source_space import _add_interpolator, _grid_interp
-from mne.transforms import quat_to_rot
+from mne.transforms import Transform, quat_to_rot
 from mne.utils import _record_warnings, catch_logging
 
 # Setup paths
@@ -80,13 +79,15 @@ def test_sourcemorph_consistency():
 @testing.requires_testing_data
 def test_sparse_morph():
     """Test sparse morphing."""
-    rng = np.random.RandomState(0)
+    rng = np.random.default_rng(0)
     vertices_fs = [
         np.sort(rng.permutation(np.arange(10242))[:4]),
         np.sort(rng.permutation(np.arange(10242))[:6]),
     ]
-    data = rng.randn(10, 1)
-    stc_fs = SourceEstimate(data, vertices_fs, 1, 1, "fsaverage")
+    data = rng.standard_normal((10, 1))
+    stc_fs = SourceEstimate(
+        data, vertices_fs, 1, 1, "fsaverage", method="dSPM", is_magnitude=True
+    )
     spheres_fs = [
         mne.read_surface(subjects_dir / "fsaverage" / "surf" / f"{hemi}.sphere.reg")[0]
         for hemi in ("lh", "rh")
@@ -104,6 +105,8 @@ def test_sparse_morph():
         subjects_dir=subjects_dir,
     )
     stc_sample = morph_fs_sample.apply(stc_fs)
+    assert stc_sample.method == "dSPM"
+    assert stc_sample.is_magnitude is True
     offset = 0
     orders = list()
     for v1, s1, v2, s2 in zip(
@@ -192,7 +195,7 @@ def test_xhemi_morph():
     n_src_verts = len(vertices_use[1])
     assert vertices_use[0].shape == (n_grade_verts,)
     assert vertices_use[1].shape == (n_src_verts,)
-    # ensure it's sufficiently diffirent to manifest round-trip errors
+    # ensure it's sufficiently different to manifest round-trip errors
     assert np.isin(vertices_use[1], stc.vertices[1]).mean() < 0.3
     morph = compute_source_morph(
         stc,
@@ -263,7 +266,7 @@ def test_surface_source_morph_round_trip(smooth, lower, upper, n_warn, dtype):
 
 
 @testing.requires_testing_data
-def test_surface_source_morph_shortcut():
+def test_surface_source_morph_shortcut(subjects_dir_tmp):
     """Test that our shortcut for smooth=0 works."""
     stc = mne.read_source_estimate(fname_smorph)
     morph_identity = compute_source_morph(
@@ -272,11 +275,11 @@ def test_surface_source_morph_shortcut():
         "sample",
         spacing=stc.vertices,
         smooth=0,
-        subjects_dir=subjects_dir,
+        subjects_dir=subjects_dir_tmp,
     )
     stc_back = morph_identity.apply(stc)
     assert_allclose(stc_back.data, stc.data, rtol=1e-4)
-    abs_sum = morph_identity.morph_mat - speye(len(stc.data), format="csc")
+    abs_sum = morph_identity.morph_mat - eye_array(len(stc.data), format="csc")
     abs_sum = np.abs(abs_sum.data).sum()
     assert abs_sum < 1e-4
 
@@ -308,6 +311,17 @@ def test_surface_vector_source_morph(tmp_path):
     source_morph_surf = compute_source_morph(
         inverse_operator_surf["src"], subjects_dir=subjects_dir, smooth=1, warn=False
     )  # smooth 1 for speed
+    src_to_fs = mne.read_source_spaces(
+        subjects_dir / "fsaverage" / "bem" / "fsaverage-ico-5-src.fif"
+    )
+    morph_with_src_to = compute_source_morph(
+        inverse_operator_surf["src"],
+        subjects_dir=subjects_dir,
+        src_to=src_to_fs,
+        smooth=1,
+        warn=False,
+    )
+    assert morph_with_src_to.spacing is None
     assert source_morph_surf.subject_from == "sample"
     assert source_morph_surf.subject_to == "fsaverage"
     assert source_morph_surf.kind == "surface"
@@ -920,8 +934,9 @@ def test_volume_labels_morph(tmp_path, sl, n_real, n_mri, n_orig):
     assert len(src) == n_use
     assert src.kind == "volume"
     n_src = sum(s["nuse"] for s in src)
-    sphere = make_sphere_model("auto", "auto", evoked.info)
+    sphere = make_sphere_model((0.0, 0.0, 0.04), 0.1)
     fwd = make_forward_solution(evoked.info, fname_trans, src, sphere)
+    assert fwd["nsource"] == n_src
     assert fwd["sol"]["data"].shape == (n_ch, n_src * 3)
     inv = make_inverse_operator(
         evoked.info, fwd, make_ad_hoc_cov(evoked.info), loose=1.0
@@ -930,7 +945,7 @@ def test_volume_labels_morph(tmp_path, sl, n_real, n_mri, n_orig):
     assert stc.data.shape == (n_src, 1)
     img = stc.as_volume(src, mri_resolution=True)
     assert img.shape == (86, 86, 86, 1)
-    n_on = np.array(img.dataobj).astype(bool).sum()
+    n_on = np.asarray(img.dataobj).astype(bool).sum()
     aseg_img = _get_img_fdata(nib.load(fname_aseg))
     n_got_real = np.isin(
         aseg_img.ravel(), [lut[name] for name in use_label_names]
@@ -948,7 +963,7 @@ def test_volume_labels_morph(tmp_path, sl, n_real, n_mri, n_orig):
         if ii:
             src[0]["interpolator"] = None
         img = stc.as_volume(src, mri_resolution=False)
-        n_on = np.array(img.dataobj).astype(bool).sum()
+        n_on = np.asarray(img.dataobj).astype(bool).sum()
         # was 20 on `main` before gh-5590
         # then 44 before gh-7653, which took it back to 20
         assert n_on == n_orig
@@ -1069,11 +1084,75 @@ def test_mixed_source_morph(_mixed_morph_srcs, vector):
     assert_allclose(stc_fs.data, stc_fs_2.data)
 
 
+@testing.requires_testing_data
+def test_subcortical_source_morph(tmp_path):
+    """Test morphing subcortical surface source spaces."""
+    pytest.importorskip("nibabel")
+    pytest.importorskip("dipy")
+    pytest.importorskip("pyvista")
+    kwargs = dict(label="Left-Amygdala", aseg="aseg", subjects_dir=subjects_dir)
+    src = mne.setup_subcortical_source_space("sample", **kwargs)
+    src_fs = mne.setup_subcortical_source_space("fsaverage", **kwargs)
+    with pytest.raises(ValueError, match="src_to must be provided"):
+        compute_source_morph(src, subjects_dir=subjects_dir)
+
+    # different meshes: volumetric registration, then the nearest vertex (affine
+    # only, applying SDR to points is tested with apply_volume_registration_points)
+    reg_kwargs = dict(subjects_dir=subjects_dir, niter_affine=[1, 0, 0], niter_sdr=())
+    morph = compute_source_morph(src, src_to=src_fs, **reg_kwargs)
+    # the morphed source positions (as data) match those of src_to
+    rr = src[0]["rr"][src[0]["vertno"]]
+    stc = VolSourceEstimate(rr, [src[0]["vertno"]], 0, 1)
+    stc_fs = morph.apply(stc)
+    assert_array_equal(stc_fs.vertices[0], src_fs[0]["vertno"])
+    rr_fs = src_fs[0]["rr"][src_fs[0]["vertno"]]
+    for ax in range(3):  # without the registration, Y and Z are below 0.65
+        assert np.corrcoef(stc_fs.data[:, ax], rr_fs[:, ax])[0, 1] > 0.8
+    # in head coordinates (e.g., fwd["src"]), trans brings the sources back to MRI
+    trans = Transform("head", "mri")
+    trans["trans"][:3, 3] = [0.01, 0.02, 0.03]
+    src_head = src.copy()
+    mne.transform_surface_to(src_head[0], "head", trans)
+    with pytest.raises(ValueError, match="trans parameter"):
+        compute_source_morph(src_head, src_to=src_fs, **reg_kwargs)
+    morph_head = compute_source_morph(
+        src_head, src_to=src_fs, trans=trans, **reg_kwargs
+    )
+    assert_allclose(morph_head.apply(stc).data, stc_fs.data)
+    with pytest.raises(ValueError, match="'output'"):
+        morph.apply(stc, output="nifti1")
+    morph.save(tmp_path / "subcortical-morph.h5")
+    morph_read = read_source_morph(tmp_path / "subcortical-morph.h5")
+    assert_allclose(morph_read.apply(stc).data, stc_fs.data)
+
+    # the same mesh (e.g., all fitted from one template): vertex by vertex, also
+    # when some sources are missing, without any registration
+    s, kwargs = src[0], dict(subjects_dir=subjects_dir, keep_largest_component=False)
+    src_from, src_to = (
+        mne.setup_subcortical_source_space(
+            subject, surface=dict(rr=(s["rr"] + shift) * 1000, tris=s["tris"]), **kwargs
+        )
+        for subject, shift in (("sample", 0), ("fsaverage", 0.01))
+    )
+    with pytest.raises(ValueError, match="same subcortical structures"):
+        compute_source_morph(src, src_to=src_to, subjects_dir=subjects_dir)
+    src_from[0]["inuse"][1::2] = 0
+    src_from[0]["vertno"] = np.where(src_from[0]["inuse"])[0]
+    src_from[0]["nuse"] = len(src_from[0]["vertno"])
+    data = np.arange(src_from[0]["nuse"], dtype=float)[:, np.newaxis]
+    stc = VolSourceEstimate(data, [src_from[0]["vertno"]], 0, 1)
+    morph = compute_source_morph(src_from, src_to=src_to, subjects_dir=subjects_dir)
+    stc_to = morph.apply(stc)
+    assert_array_equal(
+        stc_to.data[np.isin(src_to[0]["vertno"], src_from[0]["vertno"])], data
+    )
+
+
 def _rand_affine(rng):
-    quat = rng.randn(3)
+    quat = rng.standard_normal(3)
     quat /= 5 * np.linalg.norm(quat)
     affine = np.eye(4)
-    affine[:3, 3] = rng.randn(3) / 5.0
+    affine[:3, 3] = rng.normal(scale=1 / 5.0, size=3)
     affine[:3, :3] = quat_to_rot(quat)
     return affine
 
@@ -1101,8 +1180,8 @@ def test_resample_equiv(from_shape, from_affine, to_shape, to_affine, order, see
     """Test resampling equivalences."""
     pytest.importorskip("nibabel")
     pytest.importorskip("dipy")
-    rng = np.random.RandomState(seed)
-    from_data = rng.randn(*from_shape)
+    rng = np.random.default_rng(seed)
+    from_data = rng.standard_normal(from_shape)
     is_rand = False
     if isinstance(to_affine, str):
         assert to_affine == "rand"

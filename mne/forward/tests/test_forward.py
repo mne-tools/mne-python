@@ -24,6 +24,7 @@ from mne import (
     pick_types_forward,
     read_evokeds,
     read_forward_solution,
+    spatial_src_adjacency,
     write_forward_solution,
 )
 from mne._fiff.pick import pick_channels_forward
@@ -113,7 +114,6 @@ def test_io_forward(tmp_path):
     n_channels, n_src = 366, 108
     fwd = read_forward_solution(fname_meeg_grad)
     assert isinstance(fwd, Forward)
-    fwd = read_forward_solution(fname_meeg_grad)
     fwd = convert_forward_solution(fwd, surf_ori=True)
     leadfield = fwd["sol"]["data"]
     assert_equal(leadfield.shape, (n_channels, n_src))
@@ -188,7 +188,7 @@ def test_io_forward(tmp_path):
 
     # test warnings on bad filenames
     fwd = read_forward_solution(fname_meeg_grad)
-    fwd_badname = tmp_path / "test-bad-name.fif.gz"
+    fwd_badname = tmp_path / "test-bad-name.fif"
     with pytest.warns(RuntimeWarning, match="end with"):
         write_forward_solution(fwd_badname, fwd)
     with pytest.warns(RuntimeWarning, match="end with"):
@@ -388,6 +388,12 @@ def test_restrict_forward_to_label(tmp_path):
     write_forward_solution(fname_copy, fwd_out, overwrite=True)
     fwd_out_read = read_forward_solution(fname_copy)
     assert_forward_allclose(fwd_out, fwd_out_read)
+    for s_out, s_in in zip(fwd_out["src"], fwd["src"]):
+        assert_array_equal(s_out["use_tris"], s_in["use_tris"])
+        assert_array_equal(s_out["nuse_tri"], s_in["nuse_tri"])
+    with pytest.warns(RuntimeWarning, match="will have holes"):
+        adj = spatial_src_adjacency(fwd_out["src"])
+    assert adj.shape == (fwd_out["nsource"], fwd_out["nsource"])
 
 
 @pytest.mark.parametrize("use_cps", [True, False])

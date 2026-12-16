@@ -15,14 +15,15 @@ from ...utils import (
     _auto_weakref,
     _check_option,
     _validate_type,
-    fill_doc,
+    fill_doc_static,
     get_config,
     logger,
-    verbose,
+    verbose_static,
+    warn,
 )
 from .._3d import _get_3d_option
 from ..utils import safe_event
-from ._utils import VALID_3D_BACKENDS
+from ._utils import _AUTO_3D_BACKENDS, VALID_3D_BACKENDS
 
 MNE_3D_BACKEND = None
 MNE_3D_BACKEND_TESTING = False
@@ -30,7 +31,9 @@ MNE_3D_BACKEND_TESTING = False
 
 _backend_name_map = dict(
     pyvistaqt="._qt",
-    notebook="._notebook",
+    notebook="._trame",
+    offscreen="._offscreen",
+    notebook_js="._lite",
 )
 backend = None
 
@@ -56,11 +59,18 @@ def _get_renderer(*args, **kwargs):
 def _check_3d_backend_name(backend_name):
     _validate_type(backend_name, str, "backend_name")
     backend_name = "pyvistaqt" if backend_name == "pyvista" else backend_name
+    if backend_name == "jupyterlite_notebook":
+        warn(
+            'The "jupyterlite_notebook" 3D backend was renamed "notebook_js" in '
+            "1.14 and the old name will be removed in 1.16.",
+            FutureWarning,
+        )
+        backend_name = "notebook_js"
     _check_option("backend_name", backend_name, VALID_3D_BACKENDS)
     return backend_name
 
 
-@verbose
+@verbose_static()
 def set_3d_backend(backend_name, verbose=None):
     """Set the 3D backend for MNE.
 
@@ -71,11 +81,18 @@ def set_3d_backend(backend_name, verbose=None):
     ----------
     backend_name : str
         The 3d backend to select. See Notes for the capabilities of each
-        backend (``'pyvistaqt'`` and ``'notebook'``).
+        backend (``'pyvistaqt'``, ``'notebook'``, ``'offscreen'`` and
+        ``'notebook_js'``).
 
         .. versionchanged:: 0.24
            The ``'pyvista'`` backend was renamed ``'pyvistaqt'``.
-    %(verbose)s
+        .. versionchanged:: 1.14
+           The ``'jupyterlite_notebook'`` backend was renamed ``'notebook_js'``.
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -87,50 +104,78 @@ def set_3d_backend(backend_name, verbose=None):
     To use PyVista, set ``backend_name`` to ``pyvistaqt`` but the value
     ``pyvista`` is still supported for backward compatibility.
 
+    The ``notebook_js`` backend is not in the table below because it is
+    not a desktop choice: it draws with vtk.js rather than VTK, which has no
+    WebAssembly build, and it is what the documentation's browser notebooks run
+    on. It covers the static 3D figures, so :func:`plot_alignment` (without
+    channel-name labels) and :func:`plot_sparse_source_estimates` work, and
+    :class:`mne.viz.Brain` has the same ipywidgets time viewer GUI as the
+    ``notebook`` backend, minus the keyboard shortcuts, picking and hover that
+    need mouse and key events from VTK, but no colorbar or split-hemisphere
+    layout. :func:`plot_evoked_field` and
+    :func:`snapshot_brain_montage` do not work. On a desktop the other two are
+    better in every way, so it is never selected automatically.
+
+    The ``offscreen`` backend draws with a plain :class:`pyvista.Plotter` in
+    off-screen mode, with no window and no Qt or notebook widgets. Everything
+    that draws works, including :class:`mne.viz.Brain`, and the result is read
+    back with :meth:`mne.viz.Brain.screenshot` or
+    :meth:`mne.viz.Brain.save_movie`, or, for a :class:`mne.viz.Figure3D` such
+    as the one :func:`plot_alignment` returns, with
+    ``fig.plotter.screenshot()``; the time viewer and the other interactive
+    controls are not available. Use it for reports and documentation builds, on
+    headless servers, or in notebooks that embed static images. There is no
+    window to close, so a figure stays in memory until it is closed with
+    :meth:`mne.viz.Brain.close`, :func:`close_3d_figure` or
+    :func:`close_all_3d_figures`.
+
+    .. versionadded:: 1.14
+       The ``offscreen`` backend.
+
     This table shows the capabilities of each backend ("✓" for full support,
     and "-" for partial support):
 
     .. table::
        :widths: auto
 
-       +--------------------------------------+-----------+----------+
-       | **3D function:**                     | pyvistaqt | notebook |
-       +======================================+===========+==========+
-       | :func:`plot_vector_source_estimates` | ✓         | ✓        |
-       +--------------------------------------+-----------+----------+
-       | :func:`plot_source_estimates`        | ✓         | ✓        |
-       +--------------------------------------+-----------+----------+
-       | :func:`plot_alignment`               | ✓         | ✓        |
-       +--------------------------------------+-----------+----------+
-       | :func:`plot_sparse_source_estimates` | ✓         | ✓        |
-       +--------------------------------------+-----------+----------+
-       | :func:`plot_evoked_field`            | ✓         | ✓        |
-       +--------------------------------------+-----------+----------+
-       | :func:`snapshot_brain_montage`       | ✓         | ✓        |
-       +--------------------------------------+-----------+----------+
-       | :func:`link_brains`                  | ✓         |          |
-       +--------------------------------------+-----------+----------+
-       +--------------------------------------+-----------+----------+
-       | **Feature:**                                                |
-       +--------------------------------------+-----------+----------+
-       | Large data                           | ✓         | ✓        |
-       +--------------------------------------+-----------+----------+
-       | Opacity/transparency                 | ✓         | ✓        |
-       +--------------------------------------+-----------+----------+
-       | Support geometric glyph              | ✓         | ✓        |
-       +--------------------------------------+-----------+----------+
-       | Smooth shading                       | ✓         | ✓        |
-       +--------------------------------------+-----------+----------+
-       | Subplotting                          | ✓         | ✓        |
-       +--------------------------------------+-----------+----------+
-       | Inline plot in Jupyter Notebook      |           | ✓        |
-       +--------------------------------------+-----------+----------+
-       | Inline plot in JupyterLab            |           | ✓        |
-       +--------------------------------------+-----------+----------+
-       | Inline plot in Google Colab          |           |          |
-       +--------------------------------------+-----------+----------+
-       | Toolbar                              | ✓         | ✓        |
-       +--------------------------------------+-----------+----------+
+       +--------------------------------------+-----------+----------+-----------+
+       | **3D function:**                     | pyvistaqt | notebook | offscreen |
+       +======================================+===========+==========+===========+
+       | :func:`plot_vector_source_estimates` | ✓         | ✓        | ✓         |
+       +--------------------------------------+-----------+----------+-----------+
+       | :func:`plot_source_estimates`        | ✓         | ✓        | ✓         |
+       +--------------------------------------+-----------+----------+-----------+
+       | :func:`plot_alignment`               | ✓         | ✓        | ✓         |
+       +--------------------------------------+-----------+----------+-----------+
+       | :func:`plot_sparse_source_estimates` | ✓         | ✓        | ✓         |
+       +--------------------------------------+-----------+----------+-----------+
+       | :func:`plot_evoked_field`            | ✓         | ✓        | ✓         |
+       +--------------------------------------+-----------+----------+-----------+
+       | :func:`snapshot_brain_montage`       | ✓         | ✓        | ✓         |
+       +--------------------------------------+-----------+----------+-----------+
+       | :func:`link_brains`                  | ✓         |          |           |
+       +--------------------------------------+-----------+----------+-----------+
+       +--------------------------------------+-----------+----------+-----------+
+       | **Feature:**                                                            |
+       +--------------------------------------+-----------+----------+-----------+
+       | Large data                           | ✓         | ✓        | ✓         |
+       +--------------------------------------+-----------+----------+-----------+
+       | Opacity/transparency                 | ✓         | ✓        | ✓         |
+       +--------------------------------------+-----------+----------+-----------+
+       | Support geometric glyph              | ✓         | ✓        | ✓         |
+       +--------------------------------------+-----------+----------+-----------+
+       | Smooth shading                       | ✓         | ✓        | ✓         |
+       +--------------------------------------+-----------+----------+-----------+
+       | Subplotting                          | ✓         | ✓        | ✓         |
+       +--------------------------------------+-----------+----------+-----------+
+       | Inline plot in Jupyter Notebook      |           | ✓        |           |
+       +--------------------------------------+-----------+----------+-----------+
+       | Inline plot in JupyterLab            |           | ✓        |           |
+       +--------------------------------------+-----------+----------+-----------+
+       | Inline plot in Google Colab          |           |          |           |
+       +--------------------------------------+-----------+----------+-----------+
+       | Toolbar                              | ✓         | ✓        |           |
+       +--------------------------------------+-----------+----------+-----------+
     """
     global MNE_3D_BACKEND
     old_backend_name = MNE_3D_BACKEND
@@ -169,7 +214,7 @@ def _get_3d_backend():
         MNE_3D_BACKEND = get_config(key="MNE_3D_BACKEND", default=None)
         if MNE_3D_BACKEND is None:  # try them in order
             errors = dict()
-            for name in VALID_3D_BACKENDS:
+            for name in _AUTO_3D_BACKENDS:
                 try:
                     _reload_backend(name)
                 except ImportError as exc:
@@ -190,6 +235,8 @@ def _get_3d_backend():
                             + "if using a notebook backend",
                             "'pip install ipywidgets'",
                             "'conda install -c conda-forge ipywidgets'",
+                            "\n or, to draw without a window (needs only pyvista), use",
+                            "'mne.viz.set_3d_backend(\"offscreen\")'",
                         )
                     )
                 )
@@ -202,7 +249,7 @@ def _get_3d_backend():
 
 
 @contextmanager
-def use_3d_backend(backend_name):
+def use_3d_backend(backend_name):  # numpydoc ignore=YD01
     """Create a 3d visualization context using the designated backend.
 
     See :func:`mne.viz.set_3d_backend` for more details on the available
@@ -210,7 +257,7 @@ def use_3d_backend(backend_name):
 
     Parameters
     ----------
-    backend_name : {'pyvistaqt', 'notebook'}
+    backend_name : {'pyvistaqt', 'notebook', 'offscreen', 'notebook_js'}
         The 3d backend to use in the context.
     """
     old_backend = set_3d_backend(backend_name)
@@ -252,7 +299,7 @@ def _actors_invisible():
         MNE_3D_BACKEND_TESTING = orig_testing
 
 
-@fill_doc
+@fill_doc_static("azimuth", "elevation", "focalpoint", "distance", "roll")
 def set_3d_view(
     figure,
     azimuth=None,
@@ -267,11 +314,23 @@ def set_3d_view(
     ----------
     figure : object
         The scene which is modified.
-    %(azimuth)s
-    %(elevation)s
-    %(focalpoint)s
-    %(distance)s
-    %(roll)s
+    azimuth : float
+        The azimuthal angle of the camera rendering the view in degrees.
+    elevation : float
+        The zenith angle of the camera rendering the view in degrees.
+    focalpoint : tuple, shape (3,) | str | None
+        The focal point of the camera rendering the view: (x, y, z) in
+        plot units (either m or mm). When ``"auto"``, it is set to the center of
+        mass of the visible bounds.
+    distance : float | "auto" | None
+        The distance from the camera rendering the view to the focalpoint in plot
+        units (either m or mm). If "auto", the bounds of visible objects will be
+        used to set a reasonable distance.
+
+        .. versionchanged:: 1.6
+           ``None`` will no longer change the distance, use ``"auto"`` instead.
+    roll : float | None
+        The roll of the camera rendering the view in degrees.
     """
     backend._set_3d_view(
         figure=figure,
@@ -283,7 +342,7 @@ def set_3d_view(
     )
 
 
-@fill_doc
+@fill_doc_static()
 def set_3d_title(figure, title, size=40, *, color="white", position="upper_left"):
     """Configure the title of the given scene.
 
@@ -380,6 +439,29 @@ def create_3d_figure(
         return renderer
 
 
+def clear_3d_figure(figure):
+    """Remove all actors from the given scene.
+
+    The scene itself is kept open, so it can be reused for another plot. This is
+    much cheaper than closing the scene and creating a new one, and it keeps
+    memory usage constant when many scenes are plotted in a loop.
+
+    Parameters
+    ----------
+    figure : object
+        The scene which needs to be cleared.
+
+    See Also
+    --------
+    mne.viz.close_3d_figure
+
+    Notes
+    -----
+    .. versionadded:: 1.13
+    """
+    backend._clear_3d_figure(figure)
+
+
 def close_3d_figure(figure):
     """Close the given scene.
 
@@ -387,6 +469,10 @@ def close_3d_figure(figure):
     ----------
     figure : object
         The scene which needs to be closed.
+
+    See Also
+    --------
+    mne.viz.clear_3d_figure
     """
     backend._close_3d_figure(figure)
 
@@ -450,7 +536,7 @@ class _TimeInteraction:
                 TimeChange(time=np.interp(time_index, np.arange(len(times)), times)),
             )
 
-        layout = self._dock_add_group_box("")
+        layout = self._dock_add_group_box("Playback", collapse=False)
         self._widgets["time_slider"] = self._dock_add_slider(
             name="Time (s)",
             value=np.interp(current_time_func(), times, np.arange(len(times))),
@@ -515,7 +601,8 @@ class _TimeInteraction:
                 TimeChange(time=self._current_time_func() + direction * amount),
             )
 
-        if self.plotter.iren is not None:
+        # a plotter drawing for a browser has no interactor to bind keys on
+        if getattr(self.plotter, "iren", None) is not None:
             self.plotter.add_key_event("n", partial(shift_time, direction=1))
             self.plotter.add_key_event("b", partial(shift_time, direction=-1))
 

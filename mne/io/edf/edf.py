@@ -6,19 +6,40 @@
 
 import os
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
+from enum import Enum
 from pathlib import Path
+from typing import Any, Literal
 
 import numpy as np
-from scipy.interpolate import interp1d
 
 from ..._fiff.constants import FIFF
 from ..._fiff.meas_info import _empty_info, _unique_channel_names
 from ..._fiff.utils import _blk_read_lims, _mult_cal_one
 from ...annotations import Annotations
 from ...filter import resample
-from ...utils import _validate_type, fill_doc, logger, verbose, warn
+from ...fixes import read_from_file_or_buffer
+from ...utils import (
+    _check_fname,
+    _file_like,
+    _validate_type,
+    _verbose_control,
+    fill_doc_static,
+    logger,
+    warn,
+)
+from ...utils._typing import FileLike
 from ..base import BaseRaw, _get_scaling
+from ._open import _gdf_edf_get_fid
+
+
+class FileType(Enum):
+    """Enumeration to differentiate files when the extension is not known."""
+
+    GDF = 1
+    EDF = 2
+    BDF = 3
+
 
 # common channel type names mapped to internal ch types
 CH_TYPE_MAPPING = {
@@ -38,14 +59,25 @@ CH_TYPE_MAPPING = {
 }
 
 
-@fill_doc
+@fill_doc_static(
+    "preload",
+    "units_edf_bdf_io",
+    "encoding_edf",
+    "exclude_after_unique",
+    "verbose",
+    "edf_resamp_note",
+)
 class RawEDF(BaseRaw):
-    """Raw object from EDF, EDF+ or BDF file.
+    """Raw object from EDF, EDF+ file.
 
     Parameters
     ----------
-    input_fname : path-like
-        Path to the EDF, EDF+ or BDF file.
+    input_fname : path-like | file-like
+        Path to the EDF, EDF+ file. If a file-like object is provided,
+        preloading must be used.
+
+        .. versionchanged:: 1.10
+            Added support for file-like objects
     eog : list or tuple
         Names of channels or list of indices that should be designated EOG
         channels. Values should correspond to the electrodes in the file.
@@ -78,21 +110,52 @@ class RawEDF(BaseRaw):
         expression. 'exclude' must be empty if include is assigned.
 
         .. versionadded:: 1.1
-    %(preload)s
-    %(units_edf_bdf_io)s
-    %(encoding_edf)s
-    %(exclude_after_unique)s
-    %(verbose)s
+    preload : bool | str
+        Preload data into memory for data manipulation and faster indexing.
+        If True, the data will be preloaded into memory (fast, requires
+        large amount of memory). If preload is a string, it is the name of a
+        freshly created memory-mapped file used to store the data on the hard
+        drive (slower, requires less memory). An existing file is overwritten.
+        The caller owns the file and is responsible for removing it after the
+        Raw object is no longer in use. For supported Raw readers, the exact string
+        ``"auto"`` instead reuses decoded data below the directory configured by
+        :func:`mne.set_cache_dir`. Entries persist without a size limit and are mapped
+        copy-on-write. Use ``Path("auto")`` for a literal filename.
+
+        .. versionchanged:: 1.13
+           Support for the ``"auto"`` decoded-data cache was added.
+    units : dict | str
+        The units of the channels as stored in the file. This argument
+        is useful only if the units are missing from the original file.
+        If a dict, it must map a channel name to its unit, and if str
+        it is assumed that all channels have the same units.
+    encoding : str
+        Encoding of annotations channel(s). Default is "utf8" (the only correct
+        encoding according to the EDF+ standard).
+    exclude_after_unique : bool
+        If True, exclude channels are searched for after they have been made
+        unique. This is useful to choose channels that have been made unique
+        by adding a suffix.  If False, the original names are checked.
+
+        .. versionchanged:: 1.7
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     See Also
     --------
     mne.io.Raw : Documentation of attributes and methods.
     mne.io.read_raw_edf : Recommended way to read EDF/EDF+ files.
-    mne.io.read_raw_bdf : Recommended way to read BDF files.
 
     Notes
     -----
-    %(edf_resamp_note)s
+    :class:`mne.io.Raw` only stores signals with matching sampling frequencies.
+    Therefore, if mixed sampling frequency signals are requested, all signals
+    are upsampled to the highest loaded sampling frequency. In this case, using
+    preload=True is recommended, as otherwise, edge artifacts appear when
+    slices of the signal are requested.
 
     Biosemi devices trigger codes are encoded in 16-bit format, whereas system
     codes (CMS in/out-of range, battery low, etc.) are coded in bits 16-23 of
@@ -120,17 +183,17 @@ class RawEDF(BaseRaw):
 
         >>> events[:, 2] >>= 8  # doctest:+SKIP
 
-    TAL channels called 'EDF Annotations' or 'BDF Annotations' are parsed and
+    TAL channels called 'EDF Annotations' are parsed and
     extracted annotations are stored in raw.annotations. Use
     :func:`mne.events_from_annotations` to obtain events from these
     annotations.
 
     If channels named 'status' or 'trigger' are present, they are considered as
-    STIM channels by default. Use func:`mne.find_events` to parse events
+    STIM channels by default. Use :func:`mne.find_events` to parse events
     encoded in such analog stim channels.
     """
 
-    @verbose
+    @_verbose_control
     def __init__(
         self,
         input_fname,
@@ -147,8 +210,10 @@ class RawEDF(BaseRaw):
         *,
         verbose=None,
     ):
-        logger.info(f"Extracting EDF parameters from {input_fname}...")
-        input_fname = os.path.abspath(input_fname)
+        if not _file_like(input_fname):
+            logger.info(f"Extracting EDF parameters from {input_fname}...")
+            input_fname = os.path.abspath(input_fname)
+
         info, edf_info, orig_units = _get_info(
             input_fname,
             stim_channel,
@@ -156,11 +221,12 @@ class RawEDF(BaseRaw):
             misc,
             exclude,
             infer_types,
-            preload,
+            FileType.EDF,
             include,
             exclude_after_unique,
         )
         logger.info("Creating raw.info structure...")
+        edf_info["blob"] = input_fname if _file_like(input_fname) else None
 
         _validate_type(units, (str, None, dict), "units")
         if units is None:
@@ -188,7 +254,7 @@ class RawEDF(BaseRaw):
         super().__init__(
             info,
             preload,
-            filenames=[input_fname],
+            filenames=[_path_from_fname(input_fname)],
             raw_extras=[edf_info],
             last_samps=last_samps,
             orig_format="int",
@@ -225,20 +291,281 @@ class RawEDF(BaseRaw):
             start,
             stop,
             self._raw_extras[fi],
-            self.filenames[fi],
+            (
+                self.filenames[fi]
+                if self._raw_extras[fi]["blob"] is None
+                else self._raw_extras[fi]["blob"]
+            ),
             cals,
             mult,
         )
 
 
-@fill_doc
+def _path_from_fname(fname) -> Path | None:
+    if isinstance(fname, str | Path):
+        return Path(fname)
+
+    # Try to get a filename from the file-like object
+    try:
+        return Path(fname.name)
+    except Exception:
+        return None
+
+
+@fill_doc_static(
+    "preload",
+    "units_edf_bdf_io",
+    "encoding_edf",
+    "exclude_after_unique",
+    "verbose",
+    "edf_resamp_note",
+)
+class RawBDF(BaseRaw):
+    """Raw object from BDF file.
+
+    Parameters
+    ----------
+    input_fname : path-like | file-like
+        Path to the BDF file. If a file-like object is provided,
+        preloading must be used.
+
+        .. versionchanged:: 1.10
+            Added support for file-like objects
+    eog : list or tuple
+        Names of channels or list of indices that should be designated EOG
+        channels. Values should correspond to the electrodes in the file.
+        Default is None.
+    misc : list or tuple
+        Names of channels or list of indices that should be designated MISC
+        channels. Values should correspond to the electrodes in the file.
+        Default is None.
+    stim_channel : ``'auto'`` | str | list of str | int | list of int
+        Defaults to ``'auto'``, which means that channels named ``'status'`` or
+        ``'trigger'`` (case insensitive) are set to STIM. If str (or list of
+        str), all channels matching the name(s) are set to STIM. If int (or
+        list of ints), the channels corresponding to the indices are set to
+        STIM.
+    exclude : list of str
+        Channel names to exclude. This can help when reading data with
+        different sampling rates to avoid unnecessary resampling.
+    infer_types : bool
+        If True, try to infer channel types from channel labels. If a channel
+        label starts with a known type (such as 'EEG') followed by a space and
+        a name (such as 'Fp1'), the channel type will be set accordingly, and
+        the channel will be renamed to the original label without the prefix.
+        For unknown prefixes, the type will be 'EEG' and the name will not be
+        modified. If False, do not infer types and assume all channels are of
+        type 'EEG'.
+
+        .. versionadded:: 0.24.1
+    include : list of str | str
+        Channel names to be included. A str is interpreted as a regular
+        expression. 'exclude' must be empty if include is assigned.
+
+        .. versionadded:: 1.1
+    preload : bool | str
+        Preload data into memory for data manipulation and faster indexing.
+        If True, the data will be preloaded into memory (fast, requires
+        large amount of memory). If preload is a string, it is the name of a
+        freshly created memory-mapped file used to store the data on the hard
+        drive (slower, requires less memory). An existing file is overwritten.
+        The caller owns the file and is responsible for removing it after the
+        Raw object is no longer in use. For supported Raw readers, the exact string
+        ``"auto"`` instead reuses decoded data below the directory configured by
+        :func:`mne.set_cache_dir`. Entries persist without a size limit and are mapped
+        copy-on-write. Use ``Path("auto")`` for a literal filename.
+
+        .. versionchanged:: 1.13
+           Support for the ``"auto"`` decoded-data cache was added.
+    units : dict | str
+        The units of the channels as stored in the file. This argument
+        is useful only if the units are missing from the original file.
+        If a dict, it must map a channel name to its unit, and if str
+        it is assumed that all channels have the same units.
+    encoding : str
+        Encoding of annotations channel(s). Default is "utf8" (the only correct
+        encoding according to the EDF+ standard).
+    exclude_after_unique : bool
+        If True, exclude channels are searched for after they have been made
+        unique. This is useful to choose channels that have been made unique
+        by adding a suffix.  If False, the original names are checked.
+
+        .. versionchanged:: 1.7
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
+
+    See Also
+    --------
+    mne.io.Raw : Documentation of attributes and methods.
+    mne.io.read_raw_bdf : Recommended way to read BDF files.
+
+    Notes
+    -----
+    :class:`mne.io.Raw` only stores signals with matching sampling frequencies.
+    Therefore, if mixed sampling frequency signals are requested, all signals
+    are upsampled to the highest loaded sampling frequency. In this case, using
+    preload=True is recommended, as otherwise, edge artifacts appear when
+    slices of the signal are requested.
+
+    Biosemi devices trigger codes are encoded in 16-bit format, whereas system
+    codes (CMS in/out-of range, battery low, etc.) are coded in bits 16-23 of
+    the status channel (see http://www.biosemi.com/faq/trigger_signals.htm).
+    To retrieve correct event values (bits 1-16), one could do:
+
+        >>> events = mne.find_events(...)  # doctest:+SKIP
+        >>> events[:, 2] &= (2**16 - 1)  # doctest:+SKIP
+
+    The above operation can be carried out directly in :func:`mne.find_events`
+    using the ``mask`` and ``mask_type`` parameters (see
+    :func:`mne.find_events` for more details).
+
+    It is also possible to retrieve system codes, but no particular effort has
+    been made to decode these in MNE. In case it is necessary, for instance to
+    check the CMS bit, the following operation can be carried out:
+
+        >>> cms_bit = 20  # doctest:+SKIP
+        >>> cms_high = (events[:, 2] & (1 << cms_bit)) != 0  # doctest:+SKIP
+
+    It is worth noting that in some special cases, it may be necessary to shift
+    event values in order to retrieve correct event triggers. This depends on
+    the triggering device used to perform the synchronization. For instance, in
+    some files events need to be shifted by 8 bits:
+
+        >>> events[:, 2] >>= 8  # doctest:+SKIP
+
+    TAL channels called 'BDF Annotations' are parsed and
+    extracted annotations are stored in raw.annotations. Use
+    :func:`mne.events_from_annotations` to obtain events from these
+    annotations.
+
+    If channels named 'status' or 'trigger' are present, they are considered as
+    STIM channels by default. Use :func:`mne.find_events` to parse events
+    encoded in such analog stim channels.
+    """
+
+    @_verbose_control
+    def __init__(
+        self,
+        input_fname,
+        eog=None,
+        misc=None,
+        stim_channel="auto",
+        exclude=(),
+        infer_types=False,
+        preload=False,
+        include=None,
+        units=None,
+        encoding="utf8",
+        exclude_after_unique=False,
+        *,
+        verbose=None,
+    ):
+        if not _file_like(input_fname):
+            logger.info(f"Extracting BDF parameters from {input_fname}...")
+            input_fname = os.path.abspath(input_fname)
+
+        info, edf_info, orig_units = _get_info(
+            input_fname,
+            stim_channel,
+            eog,
+            misc,
+            exclude,
+            infer_types,
+            FileType.BDF,
+            include,
+            exclude_after_unique,
+        )
+        logger.info("Creating raw.info structure...")
+        edf_info["blob"] = input_fname if _file_like(input_fname) else None
+
+        _validate_type(units, (str, None, dict), "units")
+        if units is None:
+            units = dict()
+        elif isinstance(units, str):
+            units = {ch_name: units for ch_name in info["ch_names"]}
+
+        for k, (this_ch, this_unit) in enumerate(orig_units.items()):
+            if this_ch not in units:
+                continue
+            if this_unit not in ("", units[this_ch]):
+                raise ValueError(
+                    f"Unit for channel {this_ch} is present in the file as "
+                    f"{repr(this_unit)}, cannot overwrite it with the units "
+                    f"argument {repr(units[this_ch])}."
+                )
+            if this_unit == "":
+                orig_units[this_ch] = units[this_ch]
+                ch_type = edf_info["ch_types"][k]
+                scaling = _get_scaling(ch_type.lower(), orig_units[this_ch])
+                edf_info["units"][k] /= scaling
+
+        # Raw attributes
+        last_samps = [edf_info["nsamples"] - 1]
+        super().__init__(
+            info,
+            preload,
+            filenames=[_path_from_fname(input_fname)],
+            raw_extras=[edf_info],
+            last_samps=last_samps,
+            orig_format="int",
+            orig_units=orig_units,
+            verbose=verbose,
+        )
+
+        # Read annotations from file and set it
+        if len(edf_info["tal_idx"]) > 0:
+            # Read TAL data exploiting the header info (no regexp)
+            idx = np.empty(0, int)
+            tal_data = self._read_segment_file(
+                np.empty((0, self.n_times)),
+                idx,
+                0,
+                0,
+                int(self.n_times),
+                np.ones((len(idx), 1)),
+                None,
+            )
+            annotations = _read_annotations_edf(
+                tal_data[0],
+                ch_names=info["ch_names"],
+                encoding=encoding,
+            )
+            self.set_annotations(annotations, on_missing="warn")
+
+    def _read_segment_file(self, data, idx, fi, start, stop, cals, mult):
+        """Read a chunk of raw data."""
+        return _read_segment_file(
+            data,
+            idx,
+            fi,
+            start,
+            stop,
+            self._raw_extras[fi],
+            (
+                self.filenames[fi]
+                if self._raw_extras[fi]["blob"] is None
+                else self._raw_extras[fi]["blob"]
+            ),
+            cals,
+            mult,
+        )
+
+
+@fill_doc_static("preload", "verbose")
 class RawGDF(BaseRaw):
     """Raw object from GDF file.
 
     Parameters
     ----------
-    input_fname : path-like
-        Path to the GDF file.
+    input_fname : path-like | file-like
+        Path to the GDF file. If a file-like object is provided,
+        preloading must be used.
+
+        .. versionchanged:: 1.10
+            Added support for file-like objects
     eog : list or tuple
         Names of channels or list of indices that should be designated EOG
         channels. Values should correspond to the electrodes in the file.
@@ -262,8 +589,25 @@ class RawGDF(BaseRaw):
         expression. 'exclude' must be empty if include is assigned.
 
         .. versionadded:: 1.1
-    %(preload)s
-    %(verbose)s
+    preload : bool | str
+        Preload data into memory for data manipulation and faster indexing.
+        If True, the data will be preloaded into memory (fast, requires
+        large amount of memory). If preload is a string, it is the name of a
+        freshly created memory-mapped file used to store the data on the hard
+        drive (slower, requires less memory). An existing file is overwritten.
+        The caller owns the file and is responsible for removing it after the
+        Raw object is no longer in use. For supported Raw readers, the exact string
+        ``"auto"`` instead reuses decoded data below the directory configured by
+        :func:`mne.set_cache_dir`. Entries persist without a size limit and are mapped
+        copy-on-write. Use ``Path("auto")`` for a literal filename.
+
+        .. versionchanged:: 1.13
+           Support for the ``"auto"`` decoded-data cache was added.
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     See Also
     --------
@@ -273,11 +617,11 @@ class RawGDF(BaseRaw):
     Notes
     -----
     If channels named 'status' or 'trigger' are present, they are considered as
-    STIM channels by default. Use func:`mne.find_events` to parse events
+    STIM channels by default. Use :func:`mne.find_events` to parse events
     encoded in such analog stim channels.
     """
 
-    @verbose
+    @_verbose_control
     def __init__(
         self,
         input_fname,
@@ -289,19 +633,29 @@ class RawGDF(BaseRaw):
         include=None,
         verbose=None,
     ):
-        logger.info(f"Extracting EDF parameters from {input_fname}...")
-        input_fname = os.path.abspath(input_fname)
+        if not _file_like(input_fname):
+            logger.info(f"Extracting GDF parameters from {input_fname}...")
+            input_fname = os.path.abspath(input_fname)
+
         info, edf_info, orig_units = _get_info(
-            input_fname, stim_channel, eog, misc, exclude, True, preload, include
+            input_fname,
+            stim_channel,
+            eog,
+            misc,
+            exclude,
+            True,
+            FileType.GDF,
+            include,
         )
         logger.info("Creating raw.info structure...")
+        edf_info["blob"] = input_fname if _file_like(input_fname) else None
 
         # Raw attributes
         last_samps = [edf_info["nsamples"] - 1]
         super().__init__(
             info,
             preload,
-            filenames=[input_fname],
+            filenames=[_path_from_fname(input_fname)],
             raw_extras=[edf_info],
             last_samps=last_samps,
             orig_format="int",
@@ -327,7 +681,11 @@ class RawGDF(BaseRaw):
             start,
             stop,
             self._raw_extras[fi],
-            self.filenames[fi],
+            (
+                self.filenames[fi]
+                if self._raw_extras[fi]["blob"] is None
+                else self._raw_extras[fi]["blob"]
+            ),
             cals,
             mult,
         )
@@ -335,19 +693,49 @@ class RawGDF(BaseRaw):
 
 def _read_ch(fid, subtype, samp, dtype_byte, dtype=None):
     """Read a number of samples for a single channel."""
+    assert dtype is not None
     # BDF
     if subtype == "bdf":
-        ch_data = np.fromfile(fid, dtype=dtype, count=samp * dtype_byte)
-        ch_data = ch_data.reshape(-1, 3).astype(INT32)
-        ch_data = (ch_data[:, 0]) + (ch_data[:, 1] << 8) + (ch_data[:, 2] << 16)
-        # 24th bit determines the sign
-        ch_data[ch_data >= (1 << 23)] -= 1 << 24
+        assert dtype_byte == 3
+        expected = samp * dtype_byte
+        try:
+            raw = read_from_file_or_buffer(fid, dtype=dtype, count=expected)
+        except ValueError as err:
+            raise RuntimeError(
+                f"Could not read {expected} requested BDF bytes"
+            ) from err
+        if raw.size != expected:
+            raise RuntimeError(
+                f"Only {raw.size} of {expected} requested BDF bytes could be read"
+            )
+        # Read each 3-byte sample as the low bytes of an overlapping 4-byte
+        # word, mask off the byte borrowed from the next sample, then move the
+        # sign bit to bit 31 and shift back down to sign-extend it. The last
+        # sample has no next sample to borrow from, so it is done by hand.
+        # This is equivalent to, and ~3x faster than, the readable version:
+        #
+        #     ch_data = raw.reshape(-1, 3).astype(INT32)
+        #     ch_data = ch_data[:, 0] | (ch_data[:, 1] << 8) | (ch_data[:, 2] << 16)
+        #     ch_data <<= 8  # sign-extend bit 23
+        #     ch_data >>= 8
+        ch_data = np.empty(samp, dtype=INT32)
+        packed = np.ndarray(
+            (max(samp - 1, 0),), dtype="<u4", buffer=raw, strides=(dtype_byte,)
+        )
+        np.bitwise_and(packed, (1 << 24) - 1, out=ch_data[:-1])
+        if samp:
+            ch_data[-1] = int(raw[-3]) | int(raw[-2]) << 8 | int(raw[-1]) << 16
+        ch_data <<= 8
+        ch_data >>= 8
 
     # GDF data and EDF data
     else:
-        ch_data = np.fromfile(fid, dtype=dtype, count=samp)
+        ch_data = read_from_file_or_buffer(fid, dtype=dtype, count=samp)
 
     return ch_data
+
+
+_EDF_CHUNK_BYTES = 10 * 1024 * 1024  # read roughly this much per chunk
 
 
 def _read_segment_file(data, idx, fi, start, stop, raw_extras, filenames, cals, mult):
@@ -374,19 +762,31 @@ def _read_segment_file(data, idx, fi, start, stop, raw_extras, filenames, cals, 
 
     # We could read this one EDF block at a time, which would be this:
     ch_offsets = np.cumsum(np.concatenate([[0], n_samps]), dtype=np.int64)
-    block_start_idx, r_lims, _ = _blk_read_lims(start, stop, buf_len)
+    block_start_idx, r_lims, d_lims = _blk_read_lims(start, stop, buf_len)
     # But to speed it up, we really need to read multiple blocks at once,
     # Otherwise we can end up with e.g. 18,181 chunks for a 20 MB file!
-    # Let's do ~10 MB chunks:
-    n_per = max(10 * 1024 * 1024 // (ch_offsets[-1] * dtype_byte), 1)
-    with open(filenames, "rb", buffering=0) as fid:
+    n_per = max(_EDF_CHUNK_BYTES // (ch_offsets[-1] * dtype_byte), 1)
+
+    # When every picked channel stores buf_len samples per data record there is
+    # nothing to resample, so the picks form a plain (n_picks, n_times) block we
+    # can calibrate in one go straight into `data`. Mixed sampling rates, a
+    # projector, or a stim channel that needs interpolating use the per-channel
+    # loop below instead.
+    n_picks = len(idx_arr)
+    picks = read_sel[:n_picks]  # picked signal channels, in output row order
+    uniform = mult is None and bool((n_samps[picks] == buf_len).all())
+    stim_rows = [j for j, i in enumerate(idx_arr) if i in stim_channel_idxs]
+
+    with _gdf_edf_get_fid(filenames, buffering=0) as fid:
         # Extract data
         start_offset = data_offset + block_start_idx * ch_offsets[-1] * dtype_byte
 
         # first read everything into the `ones` array. For channels with
         # lower sampling frequency, there will be zeros left at the end of the
         # row. Ignore TAL/annotations channel and only store `orig_sel`
-        ones = np.zeros((len(orig_sel), data.shape[-1]), dtype=data.dtype)
+        # `ones` has no rows on the fast path, which writes into `data` itself
+        n_stage = 0 if uniform else len(orig_sel)
+        ones = np.zeros((n_stage, data.shape[-1]), dtype=data.dtype)
         # save how many samples have already been read per channel
         n_smp_read = [0 for _ in range(len(orig_sel))]
 
@@ -401,6 +801,23 @@ def _read_segment_file(data, idx, fi, start, stop, raw_extras, filenames, cals, 
             ).reshape(n_read, -1)
             r_sidx = r_lims[ai][0]
             r_eidx = buf_len * (n_read - 1) + r_lims[ai + n_read - 1][1]
+
+            if uniform:
+                block = np.empty((n_picks, n_read, buf_len), many_chunk.dtype)
+                for j, ci in enumerate(picks):
+                    block[j] = many_chunk[:, ch_offsets[ci] : ch_offsets[ci + 1]]
+                for ci in read_sel[n_picks:]:  # annotation channels
+                    tal_data.append(
+                        many_chunk[:, ch_offsets[ci] : ch_offsets[ci + 1]].copy()
+                    )
+                out = data[:, d_lims[ai][0] : d_lims[ai + n_read - 1][1]]
+                flat = block.reshape(n_picks, n_read * buf_len)[:, r_sidx:r_eidx]
+                np.multiply(flat, cal[idx_arr, np.newaxis], out=out)
+                out += offsets[idx_arr, np.newaxis]
+                out *= gains[idx_arr, np.newaxis]
+                for j in stim_rows:
+                    out[j] = np.bitwise_and(out[j].astype(int), 2**17 - 1)
+                continue
 
             # loop over selected channels, ci=channel selection
             for ii, ci in enumerate(read_sel):
@@ -421,6 +838,8 @@ def _read_segment_file(data, idx, fi, start, stop, raw_extras, filenames, cals, 
 
                 if n_samps[ci] != buf_len:
                     if orig_idx in stim_channel_idxs:
+                        from scipy.interpolate import interp1d
+
                         # Stim channel will be interpolated
                         old = np.linspace(0, 1, n_samps[ci] + 1, True)
                         new = np.linspace(0, 1, buf_len, False)
@@ -474,20 +893,32 @@ def _read_segment_file(data, idx, fi, start, stop, raw_extras, filenames, cals, 
 
             _mult_cal_one(data[:, :], ones, idx, cals, mult)
 
+    if uniform:
+        # stands in for the `data_view *= cals` that _mult_cal_one applies; the
+        # block above is skipped because the fast path leaves n_smp_read zero
+        data *= cals
+
     if len(tal_data) > 1:
         tal_data = np.concatenate([tal.ravel() for tal in tal_data])
         tal_data = tal_data[np.newaxis, :]
     return tal_data
 
 
-@fill_doc
-def _read_header(fname, exclude, infer_types, include=None, exclude_after_unique=False):
+@fill_doc_static("exclude_after_unique")
+def _read_header(
+    fname,
+    exclude,
+    infer_types,
+    file_type,
+    include=None,
+    exclude_after_unique=False,
+):
     """Unify EDF, BDF and GDF _read_header call.
 
     Parameters
     ----------
     fname : str
-        Path to the EDF+, BDF, or GDF file.
+        Path to the EDF+, BDF, or GDF file or file-like object.
     exclude : list of str | str
         Channel names to exclude. This can help when reading data with
         different sampling rates to avoid unnecessary resampling. A str is
@@ -503,24 +934,30 @@ def _read_header(fname, exclude, infer_types, include=None, exclude_after_unique
     include : list of str | str
         Channel names to be included. A str is interpreted as a regular
         expression. 'exclude' must be empty if include is assigned.
-    %(exclude_after_unique)s
+    exclude_after_unique : bool
+        If True, exclude channels are searched for after they have been made
+        unique. This is useful to choose channels that have been made unique
+        by adding a suffix.  If False, the original names are checked.
+
+        .. versionchanged:: 1.7
 
     Returns
     -------
     (edf_info, orig_units) : tuple
     """
-    ext = os.path.splitext(fname)[1][1:].lower()
-    logger.info(f"{ext.upper()} file detected")
-    if ext in ("bdf", "edf"):
+    if file_type in (FileType.BDF, FileType.EDF):
         return _read_edf_header(
-            fname, exclude, infer_types, include, exclude_after_unique
+            fname,
+            exclude,
+            infer_types,
+            file_type,
+            include,
+            exclude_after_unique,
         )
-    elif ext == "gdf":
+    elif file_type == FileType.GDF:
         return _read_gdf_header(fname, exclude, include), None
     else:
-        raise NotImplementedError(
-            f"Only GDF, EDF, and BDF files are supported, got {ext}."
-        )
+        raise NotImplementedError("Only GDF, EDF, and BDF files are supported.")
 
 
 def _get_info(
@@ -530,7 +967,7 @@ def _get_info(
     misc,
     exclude,
     infer_types,
-    preload,
+    file_type,
     include=None,
     exclude_after_unique=False,
 ):
@@ -539,7 +976,7 @@ def _get_info(
     misc = misc if misc is not None else []
 
     edf_info, orig_units = _read_header(
-        fname, exclude, infer_types, include, exclude_after_unique
+        fname, exclude, infer_types, file_type, include, exclude_after_unique
     )
 
     # XXX: `tal_ch_names` to pass to `_check_stim_channel` should be computed
@@ -558,15 +995,17 @@ def _get_info(
     else:
         n_samps = edf_info["n_samps"][sel]
     nchan = edf_info["nchan"]
+    # handle channels where the physical range is 0 or
+    # the digital_max is not strictly greater than digital_min
     physical_ranges = edf_info["physical_max"] - edf_info["physical_min"]
-    cals = edf_info["digital_max"] - edf_info["digital_min"]
-    bad_idx = np.where((~np.isfinite(cals)) | (cals == 0))[0]
+    digital_ranges = edf_info["digital_max"] - edf_info["digital_min"]
+    bad_idx = np.where((~np.isfinite(digital_ranges)) | (digital_ranges == 0))[0]
     if len(bad_idx) > 0:
         warn(
-            "Scaling factor is not defined in following channels:\n"
+            "Scaling factor will not be defined in the following channels:\n"
             + ", ".join(ch_names[i] for i in bad_idx)
         )
-        cals[bad_idx] = 1
+        digital_ranges[bad_idx] = 1
     bad_idx = np.where(physical_ranges == 0)[0]
     if len(bad_idx) > 0:
         warn(
@@ -710,7 +1149,7 @@ def _get_info(
         _set_prefilter(info, edf_info, filt_ch_idxs, "highpass")
         _set_prefilter(info, edf_info, filt_ch_idxs, "lowpass")
 
-    if np.isnan(info["lowpass"]):
+    if np.isnan(info["lowpass"]) or info["lowpass"] <= 0:
         info["lowpass"] = info["sfreq"] / 2.0
 
     if info["highpass"] > info["lowpass"]:
@@ -729,15 +1168,14 @@ def _get_info(
     info._unlocked = False
     info._update_redundant()
 
-    # Later used for reading
-    edf_info["cal"] = physical_ranges / cals
+    # Later used for reading. Unit is uV per bit
+    edf_info["cal"] = physical_ranges / digital_ranges
 
-    # physical dimension in µV
+    # physical dimension in µV. Difference between attested lowest uV value and lowest
+    # possible stored uV value (in light of what digital_min is)
     edf_info["offsets"] = (
         edf_info["physical_min"] - edf_info["digital_min"] * edf_info["cal"]
     )
-    del edf_info["physical_min"]
-    del edf_info["digital_min"]
 
     if edf_info["subtype"] == "bdf":
         edf_info["cal"][stim_channel_idxs] = 1
@@ -801,12 +1239,17 @@ def _edf_str_num(x):
 
 
 def _read_edf_header(
-    fname, exclude, infer_types, include=None, exclude_after_unique=False
+    fname,
+    exclude,
+    infer_types,
+    file_type,
+    include=None,
+    exclude_after_unique=False,
 ):
     """Read header information from EDF+ or BDF file."""
-    edf_info = {"events": []}
+    edf_info: dict[str, Any] = {"events": []}
 
-    with open(fname, "rb") as fid:
+    with _gdf_edf_get_fid(fname) as fid:
         fid.read(8)  # version (unused here)
 
         # patient ID
@@ -871,20 +1314,26 @@ def _read_edf_header(
             except Exception:
                 hour, minute, second = 0, 0, 0
             meas_date = meas_date.replace(
-                hour=hour, minute=minute, second=second, tzinfo=timezone.utc
+                hour=hour, minute=minute, second=second, tzinfo=UTC
             )
         else:
             fid.read(8)  # skip the file's measurement time
             warn("Invalid measurement date encountered in the header.")
 
-        header_nbytes = int(_edf_str(fid.read(8)))
+        try:
+            header_nbytes = int(_edf_str(fid.read(8)))
+        except ValueError:
+            raise ValueError(
+                f"Bad {'EDF' if file_type == FileType.EDF else 'BDF'} file provided."
+            )
+
         # The following 44 bytes sometimes identify the file type, but this is
-        # not guaranteed. Therefore, we skip this field and use the file
-        # extension to determine the subtype (EDF or BDF, which differ in the
+        # not guaranteed. Therefore, we skip this field and use the file_type
+        # to determine the subtype (EDF or BDF, which differ in the
         # number of bytes they use for the data records; EDF uses 2 bytes
         # whereas BDF uses 3 bytes).
         fid.read(44)
-        subtype = os.path.splitext(fname)[1][1:].lower()
+        subtype = file_type
 
         n_records = int(_edf_str(fid.read(8)))
         record_length = float(_edf_str(fid.read(8)))
@@ -972,6 +1421,9 @@ def _read_edf_header(
         digital_max = np.array([float(_edf_str_num(fid.read(8))) for ch in channels])[
             sel
         ]
+        # let's make sure we don't accidentally change these
+        for arr in (physical_min, physical_max, digital_min, digital_max):
+            arr.flags["WRITEABLE"] = False
         prefiltering = np.array([_edf_str(fid.read(80)).strip() for ch in channels])
         highpass, lowpass = _parse_prefilter_string(prefiltering)
 
@@ -996,7 +1448,7 @@ def _read_edf_header(
             physical_max=physical_max,
             physical_min=physical_min,
             record_length=record_length,
-            subtype=subtype,
+            subtype="bdf" if subtype == FileType.BDF else "edf",
             tal_idx=tal_idx,
         )
 
@@ -1006,7 +1458,9 @@ def _read_edf_header(
         fid.seek(0, 2)
         n_bytes = fid.tell()
         n_data_bytes = n_bytes - header_nbytes
-        total_samps = n_data_bytes // 3 if subtype == "bdf" else n_data_bytes // 2
+        total_samps = (
+            n_data_bytes // 3 if subtype == FileType.BDF else n_data_bytes // 2
+        )
         read_records = total_samps // np.sum(n_samps)
         if n_records != read_records:
             warn(
@@ -1017,7 +1471,7 @@ def _read_edf_header(
             edf_info["n_records"] = read_records
         del n_records
 
-        if subtype == "bdf":
+        if subtype == FileType.BDF:
             edf_info["dtype_byte"] = 3  # 24-bit (3 byte) integers
             edf_info["dtype_np"] = UINT8
         else:
@@ -1072,12 +1526,17 @@ def _check_dtype_byte(types):
 
 def _read_gdf_header(fname, exclude, include=None):
     """Read GDF 1.x and GDF 2.x header info."""
-    edf_info = dict()
+    edf_info: dict[str, Any] = dict()
     events = None
-    with open(fname, "rb") as fid:
-        version = fid.read(8).decode()
-        edf_info["type"] = edf_info["subtype"] = version[:3]
-        edf_info["number"] = float(version[4:])
+
+    with _gdf_edf_get_fid(fname) as fid:
+        try:
+            version = fid.read(8).decode()
+            edf_info["type"] = edf_info["subtype"] = version[:3]
+            edf_info["number"] = float(version[4:])
+        except ValueError:
+            raise ValueError("Bad GDF file provided.")
+
         meas_date = None
 
         # GDF 1.x
@@ -1108,27 +1567,27 @@ def _read_gdf_header(fname, exclude, include=None):
                     int(tm[10:12]),
                     int(tm[12:14]),
                     int(tm[14:16]) * pow(10, 4),
-                    tzinfo=timezone.utc,
+                    tzinfo=UTC,
                 )
             except Exception:
                 pass
 
-            header_nbytes = np.fromfile(fid, INT64, 1)[0]
-            meas_id["equipment"] = np.fromfile(fid, UINT8, 8)[0]
-            meas_id["hospital"] = np.fromfile(fid, UINT8, 8)[0]
-            meas_id["technician"] = np.fromfile(fid, UINT8, 8)[0]
+            header_nbytes = read_from_file_or_buffer(fid, INT64, 1)[0]
+            meas_id["equipment"] = read_from_file_or_buffer(fid, UINT8, 8)[0]
+            meas_id["hospital"] = read_from_file_or_buffer(fid, UINT8, 8)[0]
+            meas_id["technician"] = read_from_file_or_buffer(fid, UINT8, 8)[0]
             fid.seek(20, 1)  # 20bytes reserved
 
-            n_records = np.fromfile(fid, INT64, 1)[0]
+            n_records = read_from_file_or_buffer(fid, INT64, 1)[0]
             # record length in seconds
-            record_length = np.fromfile(fid, UINT32, 2)
+            record_length = read_from_file_or_buffer(fid, UINT32, 2)
             if record_length[0] == 0:
                 record_length[0] = 1.0
                 warn(
                     "Header information is incorrect for record length. "
                     "Default record length set to 1."
                 )
-            nchan = int(np.fromfile(fid, UINT32, 1)[0])
+            nchan = int(read_from_file_or_buffer(fid, UINT32, 1)[0])
             channels = list(range(nchan))
             ch_names = [_edf_str(fid.read(16)).strip() for ch in channels]
             exclude = _find_exclude_idx(ch_names, exclude, include)
@@ -1146,18 +1605,18 @@ def _read_gdf_header(fname, exclude, include=None):
             edf_info["units"] = np.array(edf_info["units"], float)
 
             ch_names = [ch_names[idx] for idx in sel]
-            physical_min = np.fromfile(fid, FLOAT64, len(channels))
-            physical_max = np.fromfile(fid, FLOAT64, len(channels))
-            digital_min = np.fromfile(fid, INT64, len(channels))
-            digital_max = np.fromfile(fid, INT64, len(channels))
+            physical_min = read_from_file_or_buffer(fid, FLOAT64, len(channels))
+            physical_max = read_from_file_or_buffer(fid, FLOAT64, len(channels))
+            digital_min = read_from_file_or_buffer(fid, INT64, len(channels))
+            digital_max = read_from_file_or_buffer(fid, INT64, len(channels))
             prefiltering = [_edf_str(fid.read(80)) for ch in channels]
             highpass, lowpass = _parse_prefilter_string(prefiltering)
 
             # n samples per record
-            n_samps = np.fromfile(fid, INT32, len(channels))
+            n_samps = read_from_file_or_buffer(fid, INT32, len(channels))
 
             # channel data type
-            dtype = np.fromfile(fid, INT32, len(channels))
+            dtype = read_from_file_or_buffer(fid, INT32, len(channels))
 
             # total number of bytes for data
             bytes_tot = np.sum(
@@ -1197,19 +1656,21 @@ def _read_gdf_header(fname, exclude, include=None):
             etp = header_nbytes + n_records * edf_info["bytes_tot"]
             # skip data to go to event table
             fid.seek(etp)
-            etmode = np.fromfile(fid, UINT8, 1)[0]
+            etmode = read_from_file_or_buffer(fid, UINT8, 1)[0]
             if etmode in (1, 3):
-                sr = np.fromfile(fid, UINT8, 3).astype(np.uint32)
+                sr = read_from_file_or_buffer(fid, UINT8, 3).astype(np.uint32)
                 event_sr = sr[0]
                 for i in range(1, len(sr)):
                     event_sr = event_sr + sr[i] * 2 ** (i * 8)
-                n_events = np.fromfile(fid, UINT32, 1)[0]
-                pos = np.fromfile(fid, UINT32, n_events) - 1  # 1-based inds
-                typ = np.fromfile(fid, UINT16, n_events)
+                n_events = read_from_file_or_buffer(fid, UINT32, 1)[0]
+                pos = (
+                    read_from_file_or_buffer(fid, UINT32, n_events) - 1
+                )  # 1-based inds
+                typ = read_from_file_or_buffer(fid, UINT16, n_events)
 
                 if etmode == 3:
-                    chn = np.fromfile(fid, UINT16, n_events)
-                    dur = np.fromfile(fid, UINT32, n_events)
+                    chn = read_from_file_or_buffer(fid, UINT16, n_events)
+                    dur = read_from_file_or_buffer(fid, UINT32, n_events)
                 else:
                     chn = np.zeros(n_events, dtype=np.int32)
                     dur = np.ones(n_events, dtype=UINT32)
@@ -1234,20 +1695,20 @@ def _read_gdf_header(fname, exclude, include=None):
             fid.seek(10, 1)  # 10bytes reserved
 
             # Smoking / Alcohol abuse / drug abuse / medication
-            sadm = np.fromfile(fid, UINT8, 1)[0]
+            sadm = read_from_file_or_buffer(fid, UINT8, 1)[0]
             patient["smoking"] = scale[sadm % 4]
             patient["alcohol_abuse"] = scale[(sadm >> 2) % 4]
             patient["drug_abuse"] = scale[(sadm >> 4) % 4]
             patient["medication"] = scale[(sadm >> 6) % 4]
-            patient["weight"] = np.fromfile(fid, UINT8, 1)[0]
+            patient["weight"] = read_from_file_or_buffer(fid, UINT8, 1)[0]
             if patient["weight"] == 0 or patient["weight"] == 255:
                 patient["weight"] = None
-            patient["height"] = np.fromfile(fid, UINT8, 1)[0]
+            patient["height"] = read_from_file_or_buffer(fid, UINT8, 1)[0]
             if patient["height"] == 0 or patient["height"] == 255:
                 patient["height"] = None
 
             # Gender / Handedness / Visual Impairment
-            ghi = np.fromfile(fid, UINT8, 1)[0]
+            ghi = read_from_file_or_buffer(fid, UINT8, 1)[0]
             patient["sex"] = gender[ghi % 4]
             patient["handedness"] = handedness[(ghi >> 2) % 4]
             patient["visual"] = scale[(ghi >> 4) % 4]
@@ -1255,7 +1716,7 @@ def _read_gdf_header(fname, exclude, include=None):
             # Recording identification
             meas_id = {}
             meas_id["recording_id"] = _edf_str(fid.read(64)).strip()
-            vhsv = np.fromfile(fid, UINT8, 4)
+            vhsv = read_from_file_or_buffer(fid, UINT8, 4)
             loc = {}
             if vhsv[3] == 0:
                 loc["vertpre"] = 10 * int(vhsv[0] >> 4) + int(vhsv[0] % 16)
@@ -1266,29 +1727,33 @@ def _read_gdf_header(fname, exclude, include=None):
                 loc["horzpre"] = 29
                 loc["size"] = 29
             loc["version"] = 0
-            loc["latitude"] = float(np.fromfile(fid, UINT32, 1)[0]) / 3600000
-            loc["longitude"] = float(np.fromfile(fid, UINT32, 1)[0]) / 3600000
-            loc["altitude"] = float(np.fromfile(fid, INT32, 1)[0]) / 100
+            loc["latitude"] = (
+                float(read_from_file_or_buffer(fid, UINT32, 1)[0]) / 3600000
+            )
+            loc["longitude"] = (
+                float(read_from_file_or_buffer(fid, UINT32, 1)[0]) / 3600000
+            )
+            loc["altitude"] = float(read_from_file_or_buffer(fid, INT32, 1)[0]) / 100
             meas_id["loc"] = loc
 
-            meas_date = np.fromfile(fid, UINT64, 1)[0]
+            meas_date = read_from_file_or_buffer(fid, UINT64, 1)[0]
             if meas_date != 0:
-                meas_date = datetime(1, 1, 1, tzinfo=timezone.utc) + timedelta(
+                meas_date = datetime(1, 1, 1, tzinfo=UTC) + timedelta(
                     meas_date * pow(2, -32) - 367
                 )
             else:
                 meas_date = None
 
-            birthday = np.fromfile(fid, UINT64, 1).tolist()[0]
+            birthday = read_from_file_or_buffer(fid, UINT64, 1).tolist()[0]
             if birthday == 0:
-                birthday = datetime(1, 1, 1, tzinfo=timezone.utc)
+                birthday = datetime(1, 1, 1, tzinfo=UTC)
             else:
-                birthday = datetime(1, 1, 1, tzinfo=timezone.utc) + timedelta(
+                birthday = datetime(1, 1, 1, tzinfo=UTC) + timedelta(
                     birthday * pow(2, -32) - 367
                 )
             patient["birthday"] = birthday
-            if patient["birthday"] != datetime(1, 1, 1, 0, 0, tzinfo=timezone.utc):
-                today = datetime.now(tz=timezone.utc)
+            if patient["birthday"] != datetime(1, 1, 1, 0, 0, tzinfo=UTC):
+                today = datetime.now(tz=UTC)
                 patient["age"] = today.year - patient["birthday"].year
                 # fudge the day by -1 if today happens to be a leap day
                 day = 28 if today.month == 2 and today.day == 29 else today.day
@@ -1298,22 +1763,22 @@ def _read_gdf_header(fname, exclude, include=None):
             else:
                 patient["age"] = None
 
-            header_nbytes = np.fromfile(fid, UINT16, 1)[0] * 256
+            header_nbytes = read_from_file_or_buffer(fid, UINT16, 1)[0] * 256
 
             fid.seek(6, 1)  # 6 bytes reserved
-            meas_id["equipment"] = np.fromfile(fid, UINT8, 8)
-            meas_id["ip"] = np.fromfile(fid, UINT8, 6)
-            patient["headsize"] = np.fromfile(fid, UINT16, 3)
+            meas_id["equipment"] = read_from_file_or_buffer(fid, UINT8, 8)
+            meas_id["ip"] = read_from_file_or_buffer(fid, UINT8, 6)
+            patient["headsize"] = read_from_file_or_buffer(fid, UINT16, 3)
             patient["headsize"] = np.asarray(patient["headsize"], np.float32)
             patient["headsize"] = np.ma.masked_array(
                 patient["headsize"], np.equal(patient["headsize"], 0), None
             ).filled()
-            ref = np.fromfile(fid, FLOAT32, 3)
-            gnd = np.fromfile(fid, FLOAT32, 3)
-            n_records = np.fromfile(fid, INT64, 1)[0]
+            ref = read_from_file_or_buffer(fid, FLOAT32, 3)
+            gnd = read_from_file_or_buffer(fid, FLOAT32, 3)
+            n_records = read_from_file_or_buffer(fid, INT64, 1)[0]
 
             # record length in seconds
-            record_length = np.fromfile(fid, UINT32, 2)
+            record_length = read_from_file_or_buffer(fid, UINT32, 2)
             if record_length[0] == 0:
                 record_length[0] = 1.0
                 warn(
@@ -1321,7 +1786,7 @@ def _read_gdf_header(fname, exclude, include=None):
                     "Default record length set to 1."
                 )
 
-            nchan = int(np.fromfile(fid, UINT16, 1)[0])
+            nchan = int(read_from_file_or_buffer(fid, UINT16, 1)[0])
             fid.seek(2, 1)  # 2bytes reserved
 
             # Channels (variable header)
@@ -1339,7 +1804,7 @@ def _read_gdf_header(fname, exclude, include=None):
             - Decimal factors codes:
             https://sourceforge.net/p/biosig/svn/HEAD/tree/trunk/biosig/doc/DecimalFactors.txt
             """  # noqa
-            units = np.fromfile(fid, UINT16, len(channels)).tolist()
+            units = read_from_file_or_buffer(fid, UINT16, len(channels)).tolist()
             unitcodes = np.array(units[:])
             edf_info["units"] = list()
             for i, unit in enumerate(units):
@@ -1363,32 +1828,36 @@ def _read_gdf_header(fname, exclude, include=None):
             edf_info["units"] = np.array(edf_info["units"], float)
 
             ch_names = [ch_names[idx] for idx in sel]
-            physical_min = np.fromfile(fid, FLOAT64, len(channels))
-            physical_max = np.fromfile(fid, FLOAT64, len(channels))
-            digital_min = np.fromfile(fid, FLOAT64, len(channels))
-            digital_max = np.fromfile(fid, FLOAT64, len(channels))
+            physical_min = read_from_file_or_buffer(fid, FLOAT64, len(channels))
+            physical_max = read_from_file_or_buffer(fid, FLOAT64, len(channels))
+            digital_min = read_from_file_or_buffer(fid, FLOAT64, len(channels))
+            digital_max = read_from_file_or_buffer(fid, FLOAT64, len(channels))
 
             fid.seek(68 * len(channels), 1)  # obsolete
-            lowpass = np.fromfile(fid, FLOAT32, len(channels))
-            highpass = np.fromfile(fid, FLOAT32, len(channels))
-            notch = np.fromfile(fid, FLOAT32, len(channels))
+            lowpass = read_from_file_or_buffer(fid, FLOAT32, len(channels))
+            highpass = read_from_file_or_buffer(fid, FLOAT32, len(channels))
+            notch = read_from_file_or_buffer(fid, FLOAT32, len(channels))
 
             # number of samples per record
-            n_samps = np.fromfile(fid, INT32, len(channels))
+            n_samps = read_from_file_or_buffer(fid, INT32, len(channels))
 
             # data type
-            dtype = np.fromfile(fid, INT32, len(channels))
+            dtype = read_from_file_or_buffer(fid, INT32, len(channels))
 
             channel = {}
-            channel["xyz"] = [np.fromfile(fid, FLOAT32, 3)[0] for ch in channels]
+            channel["xyz"] = [
+                read_from_file_or_buffer(fid, FLOAT32, 3)[0] for ch in channels
+            ]
 
             if edf_info["number"] < 2.19:
-                impedance = np.fromfile(fid, UINT8, len(channels)).astype(float)
+                impedance = read_from_file_or_buffer(fid, UINT8, len(channels)).astype(
+                    float
+                )
                 impedance[impedance == 255] = np.nan
                 channel["impedance"] = pow(2, impedance / 8)
                 fid.seek(19 * len(channels), 1)  # reserved
             else:
-                tmp = np.fromfile(fid, FLOAT32, 5 * len(channels))
+                tmp = read_from_file_or_buffer(fid, FLOAT32, 5 * len(channels))
                 tmp = tmp[::5]
                 fZ = tmp[:]
                 impedance = tmp[:]
@@ -1441,27 +1910,29 @@ def _read_gdf_header(fname, exclude, include=None):
                 edf_info["data_offset"] + edf_info["n_records"] * edf_info["bytes_tot"]
             )
             fid.seek(etp)  # skip data to go to event table
-            etmode = fid.read(1).decode()
-            if etmode != "":
-                etmode = np.fromstring(etmode, UINT8).tolist()[0]
+            etmode = fid.read(1)
+            if isinstance(etmode, (bytes, bytearray)) and len(etmode) == 1:
+                etmode = np.frombuffer(etmode, dtype=UINT8).tolist()[0]
 
                 if edf_info["number"] < 1.94:
-                    sr = np.fromfile(fid, UINT8, 3)
+                    sr = read_from_file_or_buffer(fid, UINT8, 3)
                     event_sr = sr[0]
                     for i in range(1, len(sr)):
                         event_sr = event_sr + sr[i] * 2 ** (i * 8)
-                    n_events = np.fromfile(fid, UINT32, 1)[0]
+                    n_events = read_from_file_or_buffer(fid, UINT32, 1)[0]
                 else:
-                    ne = np.fromfile(fid, UINT8, 3)
+                    ne = read_from_file_or_buffer(fid, UINT8, 3)
                     n_events = sum(int(ne[i]) << (i * 8) for i in range(len(ne)))
-                    event_sr = np.fromfile(fid, FLOAT32, 1)[0]
+                    event_sr = read_from_file_or_buffer(fid, FLOAT32, 1)[0]
 
-                pos = np.fromfile(fid, UINT32, n_events) - 1  # 1-based inds
-                typ = np.fromfile(fid, UINT16, n_events)
+                pos = (
+                    read_from_file_or_buffer(fid, UINT32, n_events) - 1
+                )  # 1-based inds
+                typ = read_from_file_or_buffer(fid, UINT16, n_events)
 
                 if etmode == 3:
-                    chn = np.fromfile(fid, UINT16, n_events)
-                    dur = np.fromfile(fid, UINT32, n_events)
+                    chn = read_from_file_or_buffer(fid, UINT16, n_events)
+                    dur = read_from_file_or_buffer(fid, UINT32, n_events)
                 else:
                     chn = np.zeros(n_events, dtype=np.uint32)
                     dur = np.ones(n_events, dtype=np.uint32)
@@ -1576,28 +2047,53 @@ def _find_tal_idx(ch_names):
     return tal_channel_idx
 
 
-@fill_doc
+def _check_args(input_fname, preload, target_ext):
+    if not _file_like(input_fname):
+        input_fname = _check_fname(fname=input_fname, overwrite="read", must_exist=True)
+        ext = input_fname.suffix[1:].lower()
+
+        if ext != target_ext:
+            raise NotImplementedError(
+                f"Only {target_ext.upper()} files are supported, got {ext}."
+            )
+    else:
+        if not preload:
+            raise ValueError("preload must be used with file-like objects")
+
+
+@fill_doc_static(
+    "preload",
+    "units_edf_bdf_io",
+    "encoding_edf",
+    "exclude_after_unique",
+    "verbose",
+    "edf_resamp_note",
+)
 def read_raw_edf(
-    input_fname,
-    eog=None,
-    misc=None,
-    stim_channel="auto",
-    exclude=(),
-    infer_types=False,
-    include=None,
-    preload=False,
-    units=None,
-    encoding="utf8",
-    exclude_after_unique=False,
+    input_fname: Path | str | FileLike,
+    eog: list | tuple | None = None,
+    misc: list | tuple | None = None,
+    stim_channel: Literal["auto"] | str | list | int = "auto",
+    exclude: list[str] | str | tuple[str, ...] = (),
+    infer_types: bool = False,
+    include: list[str] | str | None = None,
+    preload: bool | str = False,
+    units: dict | str | None = None,
+    encoding: str = "utf8",
+    exclude_after_unique: bool = False,
     *,
-    verbose=None,
+    verbose: bool | str | int | None = None,
 ) -> RawEDF:
     """Reader function for EDF and EDF+ files.
 
     Parameters
     ----------
     input_fname : path-like
-        Path to the EDF or EDF+ file.
+        Path to the EDF or EDF+ file or EDF/EDF+ file itself. If a file-like
+        object is provided, preload must be used.
+
+        .. versionchanged:: 1.10
+            Added support for file-like objects
     eog : list or tuple
         Names of channels or list of indices that should be designated EOG
         channels. Values should correspond to the electrodes in the file.
@@ -1630,11 +2126,39 @@ def read_raw_edf(
         expression. 'exclude' must be empty if include is assigned.
 
         .. versionadded:: 1.1
-    %(preload)s
-    %(units_edf_bdf_io)s
-    %(encoding_edf)s
-    %(exclude_after_unique)s
-    %(verbose)s
+    preload : bool | str
+        Preload data into memory for data manipulation and faster indexing.
+        If True, the data will be preloaded into memory (fast, requires
+        large amount of memory). If preload is a string, it is the name of a
+        freshly created memory-mapped file used to store the data on the hard
+        drive (slower, requires less memory). An existing file is overwritten.
+        The caller owns the file and is responsible for removing it after the
+        Raw object is no longer in use. For supported Raw readers, the exact string
+        ``"auto"`` instead reuses decoded data below the directory configured by
+        :func:`mne.set_cache_dir`. Entries persist without a size limit and are mapped
+        copy-on-write. Use ``Path("auto")`` for a literal filename.
+
+        .. versionchanged:: 1.13
+           Support for the ``"auto"`` decoded-data cache was added.
+    units : dict | str
+        The units of the channels as stored in the file. This argument
+        is useful only if the units are missing from the original file.
+        If a dict, it must map a channel name to its unit, and if str
+        it is assumed that all channels have the same units.
+    encoding : str
+        Encoding of annotations channel(s). Default is "utf8" (the only correct
+        encoding according to the EDF+ standard).
+    exclude_after_unique : bool
+        If True, exclude channels are searched for after they have been made
+        unique. This is useful to choose channels that have been made unique
+        by adding a suffix.  If False, the original names are checked.
+
+        .. versionchanged:: 1.7
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -1651,7 +2175,11 @@ def read_raw_edf(
 
     Notes
     -----
-    %(edf_resamp_note)s
+    :class:`mne.io.Raw` only stores signals with matching sampling frequencies.
+    Therefore, if mixed sampling frequency signals are requested, all signals
+    are upsampled to the highest loaded sampling frequency. In this case, using
+    preload=True is recommended, as otherwise, edge artifacts appear when
+    slices of the signal are requested.
 
     It is worth noting that in some special cases, it may be necessary to shift
     event values in order to retrieve correct event triggers. This depends on
@@ -1665,7 +2193,7 @@ def read_raw_edf(
     obtain events from these annotations.
 
     If channels named 'status' or 'trigger' are present, they are considered as
-    STIM channels by default. Use func:`mne.find_events` to parse events
+    STIM channels by default. Use :func:`mne.find_events` to parse events
     encoded in such analog stim channels.
 
     The EDF specification allows optional storage of channel types in the
@@ -1693,10 +2221,8 @@ def read_raw_edf(
     The EDF specification allows storage of subseconds in measurement date.
     However, this reader currently sets subseconds to 0 by default.
     """
-    input_fname = os.path.abspath(input_fname)
-    ext = os.path.splitext(input_fname)[1][1:].lower()
-    if ext != "edf":
-        raise NotImplementedError(f"Only EDF files are supported, got {ext}.")
+    _check_args(input_fname, preload, "edf")
+
     return RawEDF(
         input_fname=input_fname,
         eog=eog,
@@ -1713,28 +2239,34 @@ def read_raw_edf(
     )
 
 
-@fill_doc
+@fill_doc_static(
+    "preload", "units_edf_bdf_io", "encoding_edf", "exclude_after_unique", "verbose"
+)
 def read_raw_bdf(
-    input_fname,
-    eog=None,
-    misc=None,
-    stim_channel="auto",
-    exclude=(),
-    infer_types=False,
-    include=None,
-    preload=False,
-    units=None,
-    encoding="utf8",
-    exclude_after_unique=False,
+    input_fname: Path | str | FileLike,
+    eog: list | tuple | None = None,
+    misc: list | tuple | None = None,
+    stim_channel: Literal["auto"] | str | list | int = "auto",
+    exclude: list[str] | str | tuple[str, ...] = (),
+    infer_types: bool = False,
+    include: list[str] | str | None = None,
+    preload: bool | str = False,
+    units: dict | str | None = None,
+    encoding: str = "utf8",
+    exclude_after_unique: bool = False,
     *,
-    verbose=None,
-) -> RawEDF:
+    verbose: bool | str | int | None = None,
+) -> RawBDF:
     """Reader function for BDF files.
 
     Parameters
     ----------
-    input_fname : path-like
-        Path to the BDF file.
+    input_fname : path-like | file-like
+        Path to the BDF file of BDF file itself. If a file-like object is
+        provided, preload must be used.
+
+        .. versionchanged:: 1.10
+            Added support for file-like objects
     eog : list or tuple
         Names of channels or list of indices that should be designated EOG
         channels. Values should correspond to the electrodes in the file.
@@ -1767,15 +2299,43 @@ def read_raw_bdf(
         expression. 'exclude' must be empty if include is assigned.
 
         .. versionadded:: 1.1
-    %(preload)s
-    %(units_edf_bdf_io)s
-    %(encoding_edf)s
-    %(exclude_after_unique)s
-    %(verbose)s
+    preload : bool | str
+        Preload data into memory for data manipulation and faster indexing.
+        If True, the data will be preloaded into memory (fast, requires
+        large amount of memory). If preload is a string, it is the name of a
+        freshly created memory-mapped file used to store the data on the hard
+        drive (slower, requires less memory). An existing file is overwritten.
+        The caller owns the file and is responsible for removing it after the
+        Raw object is no longer in use. For supported Raw readers, the exact string
+        ``"auto"`` instead reuses decoded data below the directory configured by
+        :func:`mne.set_cache_dir`. Entries persist without a size limit and are mapped
+        copy-on-write. Use ``Path("auto")`` for a literal filename.
+
+        .. versionchanged:: 1.13
+           Support for the ``"auto"`` decoded-data cache was added.
+    units : dict | str
+        The units of the channels as stored in the file. This argument
+        is useful only if the units are missing from the original file.
+        If a dict, it must map a channel name to its unit, and if str
+        it is assumed that all channels have the same units.
+    encoding : str
+        Encoding of annotations channel(s). Default is "utf8" (the only correct
+        encoding according to the EDF+ standard).
+    exclude_after_unique : bool
+        If True, exclude channels are searched for after they have been made
+        unique. This is useful to choose channels that have been made unique
+        by adding a suffix.  If False, the original names are checked.
+
+        .. versionchanged:: 1.7
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
-    raw : instance of RawEDF
+    raw : instance of RawBDF
         The raw instance.
         See :class:`mne.io.Raw` for documentation of attributes and methods.
 
@@ -1802,8 +2362,11 @@ def read_raw_bdf(
         >>> events[:, 2] &= (2**16 - 1)  # doctest:+SKIP
 
     The above operation can be carried out directly in :func:`mne.find_events`
-    using the ``mask`` and ``mask_type`` parameters (see
-    :func:`mne.find_events` for more details).
+    using the ``mask`` parameter as follows:
+
+        >>> events = mne.find_events(..., mask=2**16 - 1)  # doctest:+SKIP
+
+    See :func:`mne.find_events` for more details.
 
     It is also possible to retrieve system codes, but no particular effort has
     been made to decode these in MNE. In case it is necessary, for instance to
@@ -1824,14 +2387,12 @@ def read_raw_bdf(
     obtain events from these annotations.
 
     If channels named 'status' or 'trigger' are present, they are considered as
-    STIM channels by default. Use func:`mne.find_events` to parse events
+    STIM channels by default. Use :func:`mne.find_events` to parse events
     encoded in such analog stim channels.
     """
-    input_fname = os.path.abspath(input_fname)
-    ext = os.path.splitext(input_fname)[1][1:].lower()
-    if ext != "bdf":
-        raise NotImplementedError(f"Only BDF files are supported, got {ext}.")
-    return RawEDF(
+    _check_args(input_fname, preload, "bdf")
+
+    return RawBDF(
         input_fname=input_fname,
         eog=eog,
         misc=misc,
@@ -1847,23 +2408,27 @@ def read_raw_bdf(
     )
 
 
-@fill_doc
+@fill_doc_static("preload", "verbose")
 def read_raw_gdf(
-    input_fname,
-    eog=None,
-    misc=None,
-    stim_channel="auto",
-    exclude=(),
-    include=None,
-    preload=False,
-    verbose=None,
+    input_fname: Path | str | FileLike,
+    eog: list | tuple | None = None,
+    misc: list | tuple | None = None,
+    stim_channel: Literal["auto"] | str | list | int = "auto",
+    exclude: list[str] | str | tuple[str, ...] = (),
+    include: list[str] | str | None = None,
+    preload: bool | str = False,
+    verbose: bool | str | int | None = None,
 ) -> RawGDF:
     """Reader function for GDF files.
 
     Parameters
     ----------
-    input_fname : path-like
-        Path to the GDF file.
+    input_fname : path-like | file-like
+        Path to the GDF file or GDF file itself. If a file-like object is
+        provided, preload must be used.
+
+        .. versionchanged:: 1.10
+            Added support for file-like objects
     eog : list or tuple
         Names of channels or list of indices that should be designated EOG
         channels. Values should correspond to the electrodes in the file.
@@ -1884,8 +2449,25 @@ def read_raw_gdf(
     include : list of str | str
         Channel names to be included. A str is interpreted as a regular
         expression. 'exclude' must be empty if include is assigned.
-    %(preload)s
-    %(verbose)s
+    preload : bool | str
+        Preload data into memory for data manipulation and faster indexing.
+        If True, the data will be preloaded into memory (fast, requires
+        large amount of memory). If preload is a string, it is the name of a
+        freshly created memory-mapped file used to store the data on the hard
+        drive (slower, requires less memory). An existing file is overwritten.
+        The caller owns the file and is responsible for removing it after the
+        Raw object is no longer in use. For supported Raw readers, the exact string
+        ``"auto"`` instead reuses decoded data below the directory configured by
+        :func:`mne.set_cache_dir`. Entries persist without a size limit and are mapped
+        copy-on-write. Use ``Path("auto")`` for a literal filename.
+
+        .. versionchanged:: 1.13
+           Support for the ``"auto"`` decoded-data cache was added.
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -1902,13 +2484,11 @@ def read_raw_gdf(
     Notes
     -----
     If channels named 'status' or 'trigger' are present, they are considered as
-    STIM channels by default. Use func:`mne.find_events` to parse events
+    STIM channels by default. Use :func:`mne.find_events` to parse events
     encoded in such analog stim channels.
     """
-    input_fname = os.path.abspath(input_fname)
-    ext = os.path.splitext(input_fname)[1][1:].lower()
-    if ext != "gdf":
-        raise NotImplementedError(f"Only GDF files are supported, got {ext}.")
+    _check_args(input_fname, preload, "gdf")
+
     return RawGDF(
         input_fname=input_fname,
         eog=eog,
@@ -1921,7 +2501,7 @@ def read_raw_gdf(
     )
 
 
-@fill_doc
+@fill_doc_static("encoding_edf")
 def _read_annotations_edf(annotations, ch_names=None, encoding="utf8"):
     """Annotation File Reader.
 
@@ -1931,7 +2511,9 @@ def _read_annotations_edf(annotations, ch_names=None, encoding="utf8"):
         Channel data in EDF+ TAL format or path to annotation file.
     ch_names : list of string
         List of channels' names.
-    %(encoding_edf)s
+    encoding : str
+        Encoding of annotations channel(s). Default is "utf8" (the only correct
+        encoding according to the EDF+ standard).
 
     Returns
     -------
@@ -1959,7 +2541,9 @@ def _read_annotations_edf(annotations, ch_names=None, encoding="utf8"):
             else:
                 this_chan = chan.astype(np.int64)
                 # Exploit np vectorized processing
-                tals.extend(np.uint8([this_chan % 256, this_chan // 256]).flatten("F"))
+                tals.extend(
+                    np.array([this_chan % 256, this_chan // 256], np.uint8).flatten("F")
+                )
         try:
             triggers = re.findall(pat, tals.decode(encoding))
         except UnicodeDecodeError as e:
@@ -1968,7 +2552,7 @@ def _read_annotations_edf(annotations, ch_names=None, encoding="utf8"):
                 " You might want to try setting \"encoding='latin1'\"."
             ) from e
 
-    events = {}
+    events: dict[str, Any] = {}
     offset = 0.0
     for k, ev in enumerate(triggers):
         onset = float(ev[0]) + offset

@@ -2,30 +2,28 @@
 # License: BSD-3-Clause
 # Copyright the MNE-Python contributors.
 
-import copy as cp
+import collections.abc as abc
+from functools import partial
 
 import numpy as np
-from scipy.linalg import eigh
-from sklearn.base import BaseEstimator
-from sklearn.utils.validation import check_is_fitted
 
-from .._fiff.meas_info import create_info
-from ..cov import _compute_rank_raw_array, _regularized_covariance, _smart_eigh
+from .._fiff.meas_info import Info
 from ..defaults import _BORDER_DEFAULT, _EXTRAPOLATE_DEFAULT, _INTERPOLATION_DEFAULT
-from ..evoked import EvokedArray
 from ..utils import (
     _check_option,
     _validate_type,
-    _verbose_safe_false,
-    fill_doc,
-    logger,
-    pinv,
+    fill_doc_static,
+    legacy,
+    verbose_static,
 )
-from .transformer import MNETransformerMixin
+from ._covs_ged import _csp_estimate, _spoc_estimate
+from ._mod_ged import _csp_mod, _spoc_mod
+from .base import _GEDTransformer, _read_ged
+from .spatial_filter import get_spatial_filter_from_estimator
 
 
-@fill_doc
-class CSP(MNETransformerMixin, BaseEstimator):
+@fill_doc_static("rank_none")
+class CSP(_GEDTransformer):
     """M/EEG signal decomposition using the Common Spatial Patterns (CSP).
 
     This class can be used as a supervised decomposition to estimate spatial
@@ -36,28 +34,28 @@ class CSP(MNETransformerMixin, BaseEstimator):
 
     Parameters
     ----------
-    n_components : int (default 4)
+    n_components : int
         The number of components to decompose M/EEG signals. This number should
         be set by cross-validation.
-    reg : float | str | None (default None)
+    reg : float | str | None
         If not None (same as ``'empirical'``, default), allow regularization
         for covariance estimation. If float (between 0 and 1), shrinkage is
         used. For str values, ``reg`` will be passed as ``method`` to
         :func:`mne.compute_covariance`.
-    log : None | bool (default None)
+    log : None | bool
         If ``transform_into`` equals ``'average_power'`` and ``log`` is None or
         True, then apply a log transform to standardize features, else features
         are z-scored. If ``transform_into`` is ``'csp_space'``, ``log`` must be
         None.
-    cov_est : 'concat' | 'epoch' (default 'concat')
+    cov_est : 'concat' | 'epoch'
         If ``'concat'``, covariance matrices are estimated on concatenated
         epochs for each class. If ``'epoch'``, covariance matrices are
         estimated on each epoch separately and then averaged over each class.
-    transform_into : 'average_power' | 'csp_space' (default 'average_power')
+    transform_into : 'average_power' | 'csp_space'
         If 'average_power' then ``self.transform`` will return the average
         power of each spatial filter. If ``'csp_space'``, ``self.transform``
         will return the data in CSP space.
-    norm_trace : bool (default False)
+    norm_trace : bool
         Normalize class covariance by its trace. Trace normalization is a step
         of the original CSP algorithm :footcite:`KolesEtAl1990` to eliminate
         magnitude variations in the EEG between individuals. It is not applied
@@ -68,10 +66,73 @@ class CSP(MNETransformerMixin, BaseEstimator):
         Parameters to pass to :func:`mne.compute_covariance`.
 
         .. versionadded:: 0.16
-    %(rank_none)s
+
+    restr_type : "restricting" | "whitening" | None
+        Restricting transformation for covariance matrices before performing
+        generalized eigendecomposition.
+        If "restricting" only restriction to the principal subspace of signal_cov
+        will be performed.
+        If "whitening", covariance matrices will be additionally rescaled according
+        to the whitening for the signal_cov.
+        If None, no restriction will be applied. Defaults to "restricting".
+
+        .. versionadded:: 1.11
+    info : mne.Info | None
+        The mne.Info object with information about the sensors and methods of
+        measurement used for covariance estimation and generalized
+        eigendecomposition.
+        If None, one channel type and no projections will be assumed and if
+        rank is dict, it will be sum of ranks per channel type.
+        Defaults to None.
+
+        .. versionadded:: 1.11
+    rank : None | 'info' | 'full' | dict
+        This controls the rank computation that can be read from the
+        measurement info or estimated from the data. When a noise covariance
+        is used for whitening, this should reflect the rank of that covariance,
+        otherwise amplification of noise components can occur in whitening (e.g.,
+        often during source localization).
+
+        :data:`python:None`
+            The rank will be estimated from the data after proper scaling of
+            different channel types.
+        ``'info'``
+            The rank is inferred from ``info``. If data have been processed
+            with Maxwell filtering, the Maxwell filtering header is used.
+            Otherwise, the channel counts themselves are used.
+            In both cases, the number of projectors is subtracted from
+            the (effective) number of channels in the data.
+            For example, if Maxwell filtering reduces the rank to 68, with
+            two projectors the returned value will be 66.
+        ``'full'``
+            The rank is assumed to be full, i.e. equal to the
+            number of good channels. If a `~mne.Covariance` is passed, this can
+            make sense if it has been (possibly improperly) regularized without
+            taking into account the true data rank.
+        :class:`dict`
+            Calculate the rank only for a subset of channel types, and explicitly
+            specify the rank for the remaining channel types. This can be
+            extremely useful if you already **know** the rank of (part of) your
+            data, for instance in case you have calculated it earlier.
+
+            This parameter must be a dictionary whose **keys** correspond to
+            channel types in the data (e.g. ``'meg'``, ``'mag'``, ``'grad'``,
+            ``'eeg'``), and whose **values** are integers representing the
+            respective ranks. For example, ``{'mag': 90, 'eeg': 45}`` will assume
+            a rank of ``90`` and ``45`` for magnetometer data and EEG data,
+            respectively.
+
+            The ranks for all channel types present in the data, but
+            **not** specified in the dictionary will be estimated empirically.
+            That is, if you passed a dataset containing magnetometer, gradiometer,
+            and EEG data together with the dictionary from the previous example,
+            only the gradiometer rank would be determined, while the specified
+            magnetometer and EEG ranks would be taken for granted.
+
+        The default is ``None``.
 
         .. versionadded:: 0.17
-    component_order : 'mutual_info' | 'alternate' (default 'mutual_info')
+    component_order : 'mutual_info' | 'alternate'
         If ``'mutual_info'`` order components by decreasing mutual information
         (in the two-class case this uses a simplification which orders
         components by decreasing absolute deviation of the eigenvalues from 0.5
@@ -95,7 +156,7 @@ class CSP(MNETransformerMixin, BaseEstimator):
 
     See Also
     --------
-    mne.preprocessing.Xdawn, SPoC
+    XdawnTransformer, SPoC, SSD
 
     References
     ----------
@@ -111,11 +172,15 @@ class CSP(MNETransformerMixin, BaseEstimator):
         transform_into="average_power",
         norm_trace=False,
         cov_method_params=None,
+        *,
+        restr_type="restricting",
+        info=None,
         rank=None,
         component_order="mutual_info",
     ):
         # Init default CSP
         self.n_components = n_components
+        self.info = info
         self.rank = rank
         self.reg = reg
         self.cov_est = cov_est
@@ -124,6 +189,62 @@ class CSP(MNETransformerMixin, BaseEstimator):
         self.norm_trace = norm_trace
         self.cov_method_params = cov_method_params
         self.component_order = component_order
+        self.restr_type = restr_type
+
+        cov_callable = partial(
+            _csp_estimate,
+            reg=reg,
+            cov_method_params=cov_method_params,
+            cov_est=cov_est,
+            info=info,
+            rank=rank,
+            norm_trace=norm_trace,
+        )
+        mod_ged_callable = partial(_csp_mod, evecs_order=component_order)
+        super().__init__(
+            n_components=n_components,
+            cov_callable=cov_callable,
+            mod_ged_callable=mod_ged_callable,
+            restr_type=restr_type,
+            R_func=sum,
+        )
+
+    _save_fname_type = "csp"
+
+    def __sklearn_tags__(self):
+        """Tag the transformer."""
+        tags = super().__sklearn_tags__()
+        tags.target_tags.required = True
+        tags.target_tags.multi_output = True
+        return tags
+
+    _required_state_keys = (
+        "component_order",
+        "cov_est",
+        "cov_method_params",
+        "info",
+        "log",
+        "n_components",
+        "norm_trace",
+        "rank",
+        "reg",
+        "restr_type",
+        "transform_into",
+    )
+
+    def _restore_callables(self):
+        """Restore CSP-specific callables after loading state."""
+        self.cov_callable = partial(
+            _csp_estimate,
+            reg=self.reg,
+            cov_method_params=self.cov_method_params,
+            cov_est=self.cov_est,
+            info=self.info,
+            rank=self.rank,
+            norm_trace=self.norm_trace,
+        )
+        self.mod_ged_callable = partial(_csp_mod, evecs_order=self.component_order)
+        self.R_func = sum
 
     def _validate_params(self, *, y):
         _validate_type(self.n_components, int, "n_components")
@@ -152,7 +273,18 @@ class CSP(MNETransformerMixin, BaseEstimator):
         self.classes_ = np.unique(y)
         n_classes = len(self.classes_)
         if n_classes < 2:
-            raise ValueError(f"n_classes must be >= 2, but got {n_classes} class")
+            raise ValueError(
+                "y should be a 1d array with more than two classes, "
+                f"but got {n_classes} class from {y}"
+            )
+        elif n_classes > 2 and self.component_order == "alternate":
+            raise ValueError(
+                "component_order='alternate' requires two classes, but data contains "
+                f"{n_classes} classes; use component_order='mutual_info' instead."
+            )
+        _validate_type(self.rank, (dict, None, str), "rank")
+        _validate_type(self.info, (Info, None), "info")
+        _validate_type(self.cov_method_params, (abc.Mapping, None), "cov_method_params")
 
     def fit(self, X, y):
         """Estimate the CSP decomposition on epochs.
@@ -171,26 +303,10 @@ class CSP(MNETransformerMixin, BaseEstimator):
         """
         X, y = self._check_data(X, y=y, fit=True, return_y=True)
         self._validate_params(y=y)
-        n_classes = len(self.classes_)
-        if n_classes > 2 and self.component_order == "alternate":
-            raise ValueError(
-                "component_order='alternate' requires two classes, but data contains "
-                f"{n_classes} classes; use component_order='mutual_info' instead."
-            )
 
-        # Convert rank to one that will run
-        _validate_type(self.rank, (dict, None, str), "rank")
-
-        covs, sample_weights = self._compute_covariance_matrices(X, y)
-        eigen_vectors, eigen_values = self._decompose_covs(covs, sample_weights)
-        ix = self._order_components(
-            covs, sample_weights, eigen_vectors, eigen_values, self.component_order
-        )
-
-        eigen_vectors = eigen_vectors[:, ix]
-
-        self.filters_ = eigen_vectors.T
-        self.patterns_ = pinv(eigen_vectors)
+        # Covariance estimation, GED/AJD
+        # and evecs/evals sorting happen here
+        super().fit(X, y)
 
         pick_filters = self.filters_[: self.n_components]
         X = np.asarray([np.dot(pick_filters, epoch) for epoch in X])
@@ -220,11 +336,8 @@ class CSP(MNETransformerMixin, BaseEstimator):
             If self.transform_into == 'csp_space' then returns the data in CSP
             space and shape is (n_epochs, n_components, n_times).
         """
-        check_is_fitted(self, "filters_")
         X = self._check_data(X)
-        pick_filters = self.filters_[: self.n_components]
-        X = np.asarray([np.dot(pick_filters, epoch) for epoch in X])
-
+        X = super().transform(X)
         # compute features (mean band power)
         if self.transform_into == "average_power":
             X = (X**2).mean(axis=2)
@@ -254,11 +367,13 @@ class CSP(MNETransformerMixin, BaseEstimator):
                 "Can only inverse transform CSP features when transform_into is "
                 "'average_power'."
             )
-        if not (X.ndim == 2 and X.shape[1] == self.n_components):
+        # transform gives fewer than n_components when there are fewer channels
+        patterns = self.patterns_[: self.n_components]
+        if not (X.ndim == 2 and X.shape[1] == len(patterns)):
             raise ValueError(
-                f"X must be 2D with X[1]={self.n_components}, got {X.shape=}"
+                f"X must be 2D with X.shape[1]={len(patterns)}, got {X.shape=}"
             )
-        return X[:, np.newaxis, :] * self.patterns_[: self.n_components].T
+        return X[:, np.newaxis, :] * patterns.T
 
     def fit_transform(self, X, y=None, **fit_params):
         """Fit CSP to data, then transform it.
@@ -287,7 +402,33 @@ class CSP(MNETransformerMixin, BaseEstimator):
         # use parent TransformerMixin method but with custom docstring
         return super().fit_transform(X, y=y, **fit_params)
 
-    @fill_doc
+    @legacy(alt="get_spatial_filter_from_estimator(clf, info=info).plot_patterns()")
+    @fill_doc_static(
+        "info_not_none",
+        "ch_type_topomap",
+        "sensors_topomap",
+        "show_names_topomap",
+        "mask_patterns_topomap",
+        "mask_params_topomap",
+        "mask_label_params_topomap",
+        "contours_topomap",
+        "outlines_topomap",
+        "sphere_topomap_auto",
+        "image_interp_topomap",
+        "extrapolate_topomap",
+        "border_topomap",
+        "res_topomap",
+        "size_topomap",
+        "cmap_topomap",
+        "vlim_plot_topomap",
+        "cnorm",
+        "colorbar_topomap",
+        "cbar_fmt_topomap",
+        "units_topomap",
+        "axes_evoked_plot_topomap",
+        "nrows_ncols_topomap",
+        "show",
+    )
     def plot_patterns(
         self,
         info,
@@ -299,6 +440,7 @@ class CSP(MNETransformerMixin, BaseEstimator):
         show_names=False,
         mask=None,
         mask_params=None,
+        mask_label_params=None,
         contours=6,
         outlines="head",
         sphere=None,
@@ -326,73 +468,212 @@ class CSP(MNETransformerMixin, BaseEstimator):
 
         Parameters
         ----------
-        %(info_not_none)s Used for fitting. If not available, consider using
+        info : mne.Info
+            The :class:`mne.Info` object with information about the
+            sensors and methods of measurement.
+            Used for fitting. If not available, consider using
             :func:`mne.create_info`.
         components : float | array of float | None
            The patterns to plot. If ``None``, all components will be shown.
-        %(ch_type_topomap)s
+        ch_type : 'mag' | 'grad' | 'planar1' | 'planar2' | 'eeg' | None
+            The channel type to plot. For ``'grad'``, the gradiometers are
+            collected in pairs and the RMS for each pair is plotted. If ``None``
+            the first available channel type from order
+            shown above is used. Defaults to ``None``.
         scalings : dict | float | None
             The scalings of the channel types to be applied for plotting.
             If None, defaults to ``dict(eeg=1e6, grad=1e13, mag=1e15)``.
-        %(sensors_topomap)s
-        %(show_names_topomap)s
-        %(mask_patterns_topomap)s
-        %(mask_params_topomap)s
-        %(contours_topomap)s
-        %(outlines_topomap)s
-        %(sphere_topomap_auto)s
-        %(image_interp_topomap)s
-        %(extrapolate_topomap)s
+        sensors : bool | str
+            Whether to add markers for sensor locations. If :class:`str`, should be a
+            valid matplotlib format string (e.g., ``'r+'`` for red plusses, see the
+            Notes section of :meth:`~matplotlib.axes.Axes.plot`). If ``True`` (the
+            default), black circles will be used.
+        show_names : bool | callable
+            If ``True``, show channel names next to each sensor marker. If callable,
+            channel names will be formatted using the callable; e.g., to
+            delete the prefix 'MEG ' from all channel names, pass the function
+            ``lambda x: x.replace('MEG ', '')``. If ``mask`` is not ``None``, only
+            non-masked sensor names will be shown.
+        mask : ndarray of bool, shape (n_channels, n_patterns) | None
+            Array indicating channel-pattern combinations to highlight with a distinct
+            plotting style.
+            Array elements set to ``True`` will be plotted
+            with the parameters given in ``mask_params``. Defaults to ``None``,
+            equivalent to an array of all ``False`` elements.
+        mask_params : dict | None
+            Additional plotting parameters for plotting significant sensors.
+            Default (None) equals::
+
+                dict(marker='o', markerfacecolor='w', markeredgecolor='k',
+                        linewidth=0, markersize=4)
+        mask_label_params : dict | None
+            Additional plotting parameters for significant sensor labels.
+            Default (None) equals::
+
+                dict(fontsize='medium', fontweight='bold')
+
+            .. versionadded:: 1.13
+        contours : int | array-like
+            The number of contour lines to draw. If ``0``, no contours will be drawn.
+            If a positive integer, that number of contour levels are chosen using the
+            matplotlib tick locator (may sometimes be inaccurate, use array for
+            accuracy). If array-like, the array values are used as the contour levels.
+            The values should be in µV for EEG, fT for magnetometers and fT/m for
+            gradiometers. Default is ``6``.
+        outlines : 'head' | dict | None
+            The outlines to be drawn. If 'head', the default head scheme will be
+            drawn. If dict, each key refers to a tuple of x and y positions, the values
+            in 'mask_pos' will serve as image mask.
+            Alternatively, a matplotlib patch object can be passed for advanced
+            masking options, either directly or as a function that returns patches
+            (required for multi-axis plots). If None, nothing will be drawn.
+            Defaults to 'head'.
+        sphere : float | array-like of float | instance of ConductorModel | {"auto", "cardinal", "eeg", "extra", "hpi", "eeglab"} | list of str | None
+            The sphere parameters to use for the head outline.
+            Can be array-like of shape (4,) to give the X/Y/Z origin and radius in
+            meters, or a single float to give just the radius (origin assumed 0, 0, 0).
+            Can also be an instance of a spherical :class:`~mne.bem.ConductorModel` to
+            use the origin and radius from that object.
+            Can also be a ``str``, in which case:
+
+            - ``'auto'``: the sphere is fit to external digitization points first, and
+              to external + EEG digitization points if the former fails.
+
+            - ``'eeglab'``: the head circle is defined by EEG electrodes ``'Fpz'``,
+              ``'Oz'``, ``'T7'``, and ``'T8'`` (if ``'Fpz'`` is not present, it will be
+              approximated from the coordinates of ``'Oz'``).
+
+              - ``'extra'``: the sphere is fit to external digitization points.
+
+              - ``'eeg'``: the sphere is fit to EEG digitization points.
+
+              - ``'cardinal'``: the sphere is fit to cardinal digitization points.
+
+              - ``'hpi'``: the sphere is fit to HPI coil digitization points.
+
+            Can also be a list of ``str``, in which case the sphere is fit to the
+            specified digitization points, which can be any combination of ``'extra'``,
+            ``'eeg'``, ``'cardinal'``, and ``'hpi'``, as specified above.
+            ``None`` (the default) will look for an existing head outline in the
+            ``.info`` dictionary and use that. If no outline is present, it is
+            equivalent to ``'auto'`` when enough extra digitization points are
+            available, and ``(0, 0, 0, 0.095)`` otherwise.
+
+            .. versionadded:: 0.20
+            .. versionchanged:: 1.1 Added ``'eeglab'`` option.
+            .. versionchanged:: 1.11 Added ``'extra'``, ``'eeg'``, ``'cardinal'``,
+               ``'hpi'`` and list of ``str`` options.
+        image_interp : str
+            The image interpolation to be used. Options are ``'cubic'`` (default)
+            to use :class:`scipy.interpolate.CloughTocher2DInterpolator`,
+            ``'nearest'`` to use :class:`scipy.spatial.Voronoi` or
+            ``'linear'`` to use :class:`scipy.interpolate.LinearNDInterpolator`.
+        extrapolate : str
+            Options:
+
+            - ``'box'``
+                Extrapolate to four points placed to form a square encompassing all
+                data points, where each side of the square is three times the range
+                of the data in the respective dimension.
+            - ``'local'`` (default for MEG sensors)
+                Extrapolate only to nearby points (approximately to points closer than
+                median inter-electrode distance). This will also set the
+                mask to be polygonal based on the convex hull of the sensors.
+            - ``'head'`` (default for non-MEG sensors)
+                Extrapolate out to the edges of the clipping circle. This will be on
+                the head circle when the sensors are contained within the head circle,
+                but it can extend beyond the head when sensors are plotted outside
+                the head circle.
 
             .. versionadded:: 1.3
-        %(border_topomap)s
+        border : float | 'mean'
+            Value to extrapolate to on the topomap borders. If ``'mean'`` (default),
+            then each extrapolated point has the average value of its neighbours.
 
             .. versionadded:: 1.3
-        %(res_topomap)s
-        %(size_topomap)s
-        %(cmap_topomap)s
-        %(vlim_plot_topomap)s
+        res : int
+            The resolution of the topomap image (number of pixels along each side).
+        size : float
+            Side length of each subplot in inches.
+        cmap : str | matplotlib.colors.Colormap | tuple | 'interactive' | None
+            Colormap to use. If :class:`tuple`, the first value indicates the colormap
+            to use and the second value is a boolean defining interactivity. In
+            interactive mode the colors are adjustable by clicking and dragging the
+            colorbar with left and right mouse button. Left mouse button moves the
+            scale up and down and right mouse button adjusts the range. Hitting
+            space bar resets the range. Up and down arrows can be used to change
+            the colormap. If ``None``, ``'Reds'`` is used for data that is either
+            all-positive or all-negative, and ``'RdBu_r'`` is used otherwise.
+            ``'interactive'`` is equivalent to ``(None, True)``. Defaults to ``None``.
+
+            .. warning::  Interactive mode works smoothly only for a small amount
+                of topomaps. Interactive mode is disabled by default for more than
+                2 topomaps.
+        vlim : tuple of length 2
+            Lower and upper bounds of the colormap, typically a numeric value in the
+            same units as the data.
+            If both entries are ``None``, the bounds are set at
+            ``(min(data), max(data))``.
+            Providing ``None`` for just one entry will set the corresponding boundary
+            at the min/max of the data. Defaults to ``(None, None)``.
 
             .. versionadded:: 1.3
-        %(cnorm)s
+        cnorm : matplotlib.colors.Normalize | None
+            How to normalize the colormap. If ``None``, standard linear normalization
+            is performed. If not ``None``, ``vmin`` and ``vmax`` will be ignored.
+            See :ref:`Matplotlib docs <matplotlib:colormapnorms>`
+            for more details on colormap normalization, and
+            :ref:`the ERDs example<cnorm-example>` for an example of its use.
 
             .. versionadded:: 1.3
-        %(colorbar_topomap)s
-        %(cbar_fmt_topomap)s
-        %(units_topomap)s
-        %(axes_evoked_plot_topomap)s
+        colorbar : bool
+            Plot a colorbar in the rightmost column of the figure.
+        cbar_fmt : str
+            Formatting string for colorbar tick labels. See :ref:`formatspec` for
+            details.
+        units : str | None
+            The units to use for the colorbar label. Ignored if ``colorbar=False``.
+            If ``None`` the label will be "AU" indicating arbitrary units.
+            Default is ``None``.
+        axes : instance of Axes | list of Axes | None
+            The axes to plot into. If ``None``, a new :class:`~matplotlib.figure.Figure`
+            will be created with the correct number of axes. If
+            :class:`~matplotlib.axes.Axes` are provided (either as a single instance or
+            a :class:`list` of axes), the number of axes provided must
+            match the number of ``times`` provided (unless ``times`` is
+            ``None``). Default is ``None``.
         name_format : str
-            String format for topomap values. Defaults to "CSP%%01d".
-        %(nrows_ncols_topomap)s
+            String format for topomap values. Defaults to "CSP%01d".
+        nrows, ncols : int | 'auto'
+            The number of rows and columns of topographies to plot. If either ``nrows``
+            or ``ncols`` is ``'auto'``, the necessary number will be inferred. Defaults
+            to ``nrows=1, ncols='auto'``.
 
             .. versionadded:: 1.3
-        %(show)s
+        show : bool
+            Show the figure if ``True``. When shown, blocking follows
+            :func:`matplotlib.pyplot.show`: the call blocks until the window is closed
+            unless Matplotlib's interactive mode is on (enabled with
+            :func:`matplotlib.pyplot.ion` or IPython's ``%%matplotlib`` magic command),
+            in which case it returns immediately. Interactive mode is off by default, so
+            a plain script or REPL blocks. Pass ``show=False`` to build several figures
+            and display them together with a single :func:`matplotlib.pyplot.show` call.
 
         Returns
         -------
         fig : instance of matplotlib.figure.Figure
            The figure.
-        """
-        if units is None:
-            units = "AU"
-        if components is None:
-            components = np.arange(self.n_components)
-
-        # set sampling frequency to have 1 component per time point
-        info = cp.deepcopy(info)
-        with info._unlock():
-            info["sfreq"] = 1.0
-        # create an evoked
-        patterns = EvokedArray(self.patterns_.T, info, tmin=0)
-        # the call plot_topomap
-        fig = patterns.plot_topomap(
-            times=components,
+        """  # noqa: E501
+        spf = get_spatial_filter_from_estimator(self, info=info)
+        return spf.plot_patterns(
+            components,
             ch_type=ch_type,
             scalings=scalings,
             sensors=sensors,
             show_names=show_names,
             mask=mask,
             mask_params=mask_params,
+            mask_label_params=mask_label_params,
             contours=contours,
             outlines=outlines,
             sphere=sphere,
@@ -408,14 +689,39 @@ class CSP(MNETransformerMixin, BaseEstimator):
             cbar_fmt=cbar_fmt,
             units=units,
             axes=axes,
-            time_format=name_format,
+            name_format=name_format,
             nrows=nrows,
             ncols=ncols,
             show=show,
         )
-        return fig
 
-    @fill_doc
+    @legacy(alt="get_spatial_filter_from_estimator(clf, info=info).plot_filters()")
+    @fill_doc_static(
+        "info_not_none",
+        "ch_type_topomap",
+        "sensors_topomap",
+        "show_names_topomap",
+        "mask_patterns_topomap",
+        "mask_params_topomap",
+        "mask_label_params_topomap",
+        "contours_topomap",
+        "outlines_topomap",
+        "sphere_topomap_auto",
+        "image_interp_topomap",
+        "extrapolate_topomap",
+        "border_topomap",
+        "res_topomap",
+        "size_topomap",
+        "cmap_topomap",
+        "vlim_plot_topomap_psd",
+        "cnorm",
+        "colorbar_topomap",
+        "cbar_fmt_topomap",
+        "units_topomap",
+        "axes_evoked_plot_topomap",
+        "nrows_ncols_topomap",
+        "show",
+    )
     def plot_filters(
         self,
         info,
@@ -427,6 +733,7 @@ class CSP(MNETransformerMixin, BaseEstimator):
         show_names=False,
         mask=None,
         mask_params=None,
+        mask_label_params=None,
         contours=6,
         outlines="head",
         sphere=None,
@@ -454,73 +761,220 @@ class CSP(MNETransformerMixin, BaseEstimator):
 
         Parameters
         ----------
-        %(info_not_none)s Used for fitting. If not available, consider using
+        info : mne.Info
+            The :class:`mne.Info` object with information about the
+            sensors and methods of measurement.
+            Used for fitting. If not available, consider using
             :func:`mne.create_info`.
         components : float | array of float | None
            The patterns to plot. If ``None``, all components will be shown.
-        %(ch_type_topomap)s
+        ch_type : 'mag' | 'grad' | 'planar1' | 'planar2' | 'eeg' | None
+            The channel type to plot. For ``'grad'``, the gradiometers are
+            collected in pairs and the RMS for each pair is plotted. If ``None``
+            the first available channel type from order
+            shown above is used. Defaults to ``None``.
         scalings : dict | float | None
             The scalings of the channel types to be applied for plotting.
             If None, defaults to ``dict(eeg=1e6, grad=1e13, mag=1e15)``.
-        %(sensors_topomap)s
-        %(show_names_topomap)s
-        %(mask_patterns_topomap)s
-        %(mask_params_topomap)s
-        %(contours_topomap)s
-        %(outlines_topomap)s
-        %(sphere_topomap_auto)s
-        %(image_interp_topomap)s
-        %(extrapolate_topomap)s
+        sensors : bool | str
+            Whether to add markers for sensor locations. If :class:`str`, should be a
+            valid matplotlib format string (e.g., ``'r+'`` for red plusses, see the
+            Notes section of :meth:`~matplotlib.axes.Axes.plot`). If ``True`` (the
+            default), black circles will be used.
+        show_names : bool | callable
+            If ``True``, show channel names next to each sensor marker. If callable,
+            channel names will be formatted using the callable; e.g., to
+            delete the prefix 'MEG ' from all channel names, pass the function
+            ``lambda x: x.replace('MEG ', '')``. If ``mask`` is not ``None``, only
+            non-masked sensor names will be shown.
+        mask : ndarray of bool, shape (n_channels, n_patterns) | None
+            Array indicating channel-pattern combinations to highlight with a distinct
+            plotting style.
+            Array elements set to ``True`` will be plotted
+            with the parameters given in ``mask_params``. Defaults to ``None``,
+            equivalent to an array of all ``False`` elements.
+        mask_params : dict | None
+            Additional plotting parameters for plotting significant sensors.
+            Default (None) equals::
+
+                dict(marker='o', markerfacecolor='w', markeredgecolor='k',
+                        linewidth=0, markersize=4)
+        mask_label_params : dict | None
+            Additional plotting parameters for significant sensor labels.
+            Default (None) equals::
+
+                dict(fontsize='medium', fontweight='bold')
+
+            .. versionadded:: 1.13
+        contours : int | array-like
+            The number of contour lines to draw. If ``0``, no contours will be drawn.
+            If a positive integer, that number of contour levels are chosen using the
+            matplotlib tick locator (may sometimes be inaccurate, use array for
+            accuracy). If array-like, the array values are used as the contour levels.
+            The values should be in µV for EEG, fT for magnetometers and fT/m for
+            gradiometers. Default is ``6``.
+        outlines : 'head' | dict | None
+            The outlines to be drawn. If 'head', the default head scheme will be
+            drawn. If dict, each key refers to a tuple of x and y positions, the values
+            in 'mask_pos' will serve as image mask.
+            Alternatively, a matplotlib patch object can be passed for advanced
+            masking options, either directly or as a function that returns patches
+            (required for multi-axis plots). If None, nothing will be drawn.
+            Defaults to 'head'.
+        sphere : float | array-like of float | instance of ConductorModel | {"auto", "cardinal", "eeg", "extra", "hpi", "eeglab"} | list of str | None
+            The sphere parameters to use for the head outline.
+            Can be array-like of shape (4,) to give the X/Y/Z origin and radius in
+            meters, or a single float to give just the radius (origin assumed 0, 0, 0).
+            Can also be an instance of a spherical :class:`~mne.bem.ConductorModel` to
+            use the origin and radius from that object.
+            Can also be a ``str``, in which case:
+
+            - ``'auto'``: the sphere is fit to external digitization points first, and
+              to external + EEG digitization points if the former fails.
+
+            - ``'eeglab'``: the head circle is defined by EEG electrodes ``'Fpz'``,
+              ``'Oz'``, ``'T7'``, and ``'T8'`` (if ``'Fpz'`` is not present, it will be
+              approximated from the coordinates of ``'Oz'``).
+
+              - ``'extra'``: the sphere is fit to external digitization points.
+
+              - ``'eeg'``: the sphere is fit to EEG digitization points.
+
+              - ``'cardinal'``: the sphere is fit to cardinal digitization points.
+
+              - ``'hpi'``: the sphere is fit to HPI coil digitization points.
+
+            Can also be a list of ``str``, in which case the sphere is fit to the
+            specified digitization points, which can be any combination of ``'extra'``,
+            ``'eeg'``, ``'cardinal'``, and ``'hpi'``, as specified above.
+            ``None`` (the default) will look for an existing head outline in the
+            ``.info`` dictionary and use that. If no outline is present, it is
+            equivalent to ``'auto'`` when enough extra digitization points are
+            available, and ``(0, 0, 0, 0.095)`` otherwise.
+
+            .. versionadded:: 0.20
+            .. versionchanged:: 1.1 Added ``'eeglab'`` option.
+            .. versionchanged:: 1.11 Added ``'extra'``, ``'eeg'``, ``'cardinal'``,
+               ``'hpi'`` and list of ``str`` options.
+        image_interp : str
+            The image interpolation to be used. Options are ``'cubic'`` (default)
+            to use :class:`scipy.interpolate.CloughTocher2DInterpolator`,
+            ``'nearest'`` to use :class:`scipy.spatial.Voronoi` or
+            ``'linear'`` to use :class:`scipy.interpolate.LinearNDInterpolator`.
+        extrapolate : str
+            Options:
+
+            - ``'box'``
+                Extrapolate to four points placed to form a square encompassing all
+                data points, where each side of the square is three times the range
+                of the data in the respective dimension.
+            - ``'local'`` (default for MEG sensors)
+                Extrapolate only to nearby points (approximately to points closer than
+                median inter-electrode distance). This will also set the
+                mask to be polygonal based on the convex hull of the sensors.
+            - ``'head'`` (default for non-MEG sensors)
+                Extrapolate out to the edges of the clipping circle. This will be on
+                the head circle when the sensors are contained within the head circle,
+                but it can extend beyond the head when sensors are plotted outside
+                the head circle.
 
             .. versionadded:: 1.3
-        %(border_topomap)s
+        border : float | 'mean'
+            Value to extrapolate to on the topomap borders. If ``'mean'`` (default),
+            then each extrapolated point has the average value of its neighbours.
 
             .. versionadded:: 1.3
-        %(res_topomap)s
-        %(size_topomap)s
-        %(cmap_topomap)s
-        %(vlim_plot_topomap_psd)s
+        res : int
+            The resolution of the topomap image (number of pixels along each side).
+        size : float
+            Side length of each subplot in inches.
+        cmap : str | matplotlib.colors.Colormap | tuple | 'interactive' | None
+            Colormap to use. If :class:`tuple`, the first value indicates the colormap
+            to use and the second value is a boolean defining interactivity. In
+            interactive mode the colors are adjustable by clicking and dragging the
+            colorbar with left and right mouse button. Left mouse button moves the
+            scale up and down and right mouse button adjusts the range. Hitting
+            space bar resets the range. Up and down arrows can be used to change
+            the colormap. If ``None``, ``'Reds'`` is used for data that is either
+            all-positive or all-negative, and ``'RdBu_r'`` is used otherwise.
+            ``'interactive'`` is equivalent to ``(None, True)``. Defaults to ``None``.
+
+            .. warning::  Interactive mode works smoothly only for a small amount
+                of topomaps. Interactive mode is disabled by default for more than
+                2 topomaps.
+        vlim : tuple of length 2 | "joint"
+            Lower and upper bounds of the colormap, typically a numeric value in the
+            same units as the data. Elements of the :class:`tuple` may also be
+            callable functions which take in a :class:`NumPy array <numpy.ndarray>` and
+            return a scalar.
+
+            If both entries are ``None``, the bounds are set at
+            ± the maximum absolute value
+            of the data (yielding a colormap with midpoint at 0), or
+            ``(0, max(abs(data)))`` if the (possibly baselined) data are all-positive.
+            Providing ``None`` for just one entry will set the corresponding boundary
+            at the min/max of the data. If ``vlim="joint"``, will compute the colormap
+            limits jointly across all topomaps of the same channel type (instead of
+            separately for each topomap), using the min/max of the data for that
+            channel type. Defaults to ``(None, None)``.
 
             .. versionadded:: 1.3
-        %(cnorm)s
+        cnorm : matplotlib.colors.Normalize | None
+            How to normalize the colormap. If ``None``, standard linear normalization
+            is performed. If not ``None``, ``vmin`` and ``vmax`` will be ignored.
+            See :ref:`Matplotlib docs <matplotlib:colormapnorms>`
+            for more details on colormap normalization, and
+            :ref:`the ERDs example<cnorm-example>` for an example of its use.
 
             .. versionadded:: 1.3
-        %(colorbar_topomap)s
-        %(cbar_fmt_topomap)s
-        %(units_topomap)s
-        %(axes_evoked_plot_topomap)s
+        colorbar : bool
+            Plot a colorbar in the rightmost column of the figure.
+        cbar_fmt : str
+            Formatting string for colorbar tick labels. See :ref:`formatspec` for
+            details.
+        units : str | None
+            The units to use for the colorbar label. Ignored if ``colorbar=False``.
+            If ``None`` the label will be "AU" indicating arbitrary units.
+            Default is ``None``.
+        axes : instance of Axes | list of Axes | None
+            The axes to plot into. If ``None``, a new :class:`~matplotlib.figure.Figure`
+            will be created with the correct number of axes. If
+            :class:`~matplotlib.axes.Axes` are provided (either as a single instance or
+            a :class:`list` of axes), the number of axes provided must
+            match the number of ``times`` provided (unless ``times`` is
+            ``None``). Default is ``None``.
         name_format : str
-            String format for topomap values. Defaults to "CSP%%01d".
-        %(nrows_ncols_topomap)s
+            String format for topomap values. Defaults to "CSP%01d".
+        nrows, ncols : int | 'auto'
+            The number of rows and columns of topographies to plot. If either ``nrows``
+            or ``ncols`` is ``'auto'``, the necessary number will be inferred. Defaults
+            to ``nrows=1, ncols='auto'``.
 
             .. versionadded:: 1.3
-        %(show)s
+        show : bool
+            Show the figure if ``True``. When shown, blocking follows
+            :func:`matplotlib.pyplot.show`: the call blocks until the window is closed
+            unless Matplotlib's interactive mode is on (enabled with
+            :func:`matplotlib.pyplot.ion` or IPython's ``%%matplotlib`` magic command),
+            in which case it returns immediately. Interactive mode is off by default, so
+            a plain script or REPL blocks. Pass ``show=False`` to build several figures
+            and display them together with a single :func:`matplotlib.pyplot.show` call.
 
         Returns
         -------
         fig : instance of matplotlib.figure.Figure
            The figure.
-        """
-        if units is None:
-            units = "AU"
-        if components is None:
-            components = np.arange(self.n_components)
-
-        # set sampling frequency to have 1 component per time point
-        info = cp.deepcopy(info)
-        with info._unlock():
-            info["sfreq"] = 1.0
-        # create an evoked
-        filters = EvokedArray(self.filters_.T, info, tmin=0)
-        # the call plot_topomap
-        fig = filters.plot_topomap(
-            times=components,
+        """  # noqa: E501
+        spf = get_spatial_filter_from_estimator(self, info=info)
+        return spf.plot_filters(
+            components,
             ch_type=ch_type,
             scalings=scalings,
             sensors=sensors,
             show_names=show_names,
             mask=mask,
             mask_params=mask_params,
+            mask_label_params=mask_label_params,
             contours=contours,
             outlines=outlines,
             sphere=sphere,
@@ -536,168 +990,11 @@ class CSP(MNETransformerMixin, BaseEstimator):
             cbar_fmt=cbar_fmt,
             units=units,
             axes=axes,
-            time_format=name_format,
+            name_format=name_format,
             nrows=nrows,
             ncols=ncols,
             show=show,
         )
-        return fig
-
-    def _compute_covariance_matrices(self, X, y):
-        _, n_channels, _ = X.shape
-
-        if self.cov_est == "concat":
-            cov_estimator = self._concat_cov
-        elif self.cov_est == "epoch":
-            cov_estimator = self._epoch_cov
-
-        # Someday we could allow the user to pass this, then we wouldn't need to convert
-        # but in the meantime they can use a pipeline with a scaler
-        self._info = create_info(n_channels, 1000.0, "mag")
-        if isinstance(self.rank, dict):
-            self._rank = {"mag": sum(self.rank.values())}
-        else:
-            self._rank = _compute_rank_raw_array(
-                X.transpose(1, 0, 2).reshape(X.shape[1], -1),
-                self._info,
-                rank=self.rank,
-                scalings=None,
-                log_ch_type="data",
-            )
-
-        covs = []
-        sample_weights = []
-        for ci, this_class in enumerate(self.classes_):
-            cov, weight = cov_estimator(
-                X[y == this_class],
-                cov_kind=f"class={this_class}",
-                log_rank=ci == 0,
-            )
-
-            if self.norm_trace:
-                cov /= np.trace(cov)
-
-            covs.append(cov)
-            sample_weights.append(weight)
-
-        return np.stack(covs), np.array(sample_weights)
-
-    def _concat_cov(self, x_class, *, cov_kind, log_rank):
-        """Concatenate epochs before computing the covariance."""
-        _, n_channels, _ = x_class.shape
-
-        x_class = x_class.transpose(1, 0, 2).reshape(n_channels, -1)
-        cov = _regularized_covariance(
-            x_class,
-            reg=self.reg,
-            method_params=self.cov_method_params,
-            rank=self._rank,
-            info=self._info,
-            cov_kind=cov_kind,
-            log_rank=log_rank,
-            log_ch_type="data",
-        )
-        weight = x_class.shape[0]
-
-        return cov, weight
-
-    def _epoch_cov(self, x_class, *, cov_kind, log_rank):
-        """Mean of per-epoch covariances."""
-        name = self.reg if isinstance(self.reg, str) else "empirical"
-        name += " with shrinkage" if isinstance(self.reg, float) else ""
-        logger.info(
-            f"Estimating {cov_kind + (' ' if cov_kind else '')}"
-            f"covariance (average over epochs; {name.upper()})"
-        )
-        cov = sum(
-            _regularized_covariance(
-                this_X,
-                reg=self.reg,
-                method_params=self.cov_method_params,
-                rank=self._rank,
-                info=self._info,
-                cov_kind=cov_kind,
-                log_rank=log_rank and ii == 0,
-                log_ch_type="data",
-                verbose=_verbose_safe_false(),
-            )
-            for ii, this_X in enumerate(x_class)
-        )
-        cov /= len(x_class)
-        weight = len(x_class)
-
-        return cov, weight
-
-    def _decompose_covs(self, covs, sample_weights):
-        n_classes = len(covs)
-        n_channels = covs[0].shape[0]
-        assert self._rank is not None  # should happen in _compute_covariance_matrices
-        _, sub_vec, mask = _smart_eigh(
-            covs.mean(0),
-            self._info,
-            self._rank,
-            proj_subspace=True,
-            do_compute_rank=False,
-            log_ch_type="data",
-            verbose=_verbose_safe_false(),
-        )
-        sub_vec = sub_vec[mask]
-        covs = np.array([sub_vec @ cov @ sub_vec.T for cov in covs], float)
-        assert covs[0].shape == (mask.sum(),) * 2
-        if n_classes == 2:
-            eigen_values, eigen_vectors = eigh(covs[0], covs.sum(0))
-        else:
-            # The multiclass case is adapted from
-            # http://github.com/alexandrebarachant/pyRiemann
-            eigen_vectors, D = _ajd_pham(covs)
-            eigen_vectors = self._normalize_eigenvectors(
-                eigen_vectors.T, covs, sample_weights
-            )
-            eigen_values = None
-        # project back
-        eigen_vectors = sub_vec.T @ eigen_vectors
-        assert eigen_vectors.shape == (n_channels, mask.sum())
-        return eigen_vectors, eigen_values
-
-    def _compute_mutual_info(self, covs, sample_weights, eigen_vectors):
-        class_probas = sample_weights / sample_weights.sum()
-
-        mutual_info = []
-        for jj in range(eigen_vectors.shape[1]):
-            aa, bb = 0, 0
-            for cov, prob in zip(covs, class_probas):
-                tmp = np.dot(np.dot(eigen_vectors[:, jj].T, cov), eigen_vectors[:, jj])
-                aa += prob * np.log(np.sqrt(tmp))
-                bb += prob * (tmp**2 - 1)
-            mi = -(aa + (3.0 / 16) * (bb**2))
-            mutual_info.append(mi)
-
-        return mutual_info
-
-    def _normalize_eigenvectors(self, eigen_vectors, covs, sample_weights):
-        # Here we apply an euclidean mean. See pyRiemann for other metrics
-        mean_cov = np.average(covs, axis=0, weights=sample_weights)
-
-        for ii in range(eigen_vectors.shape[1]):
-            tmp = np.dot(np.dot(eigen_vectors[:, ii].T, mean_cov), eigen_vectors[:, ii])
-            eigen_vectors[:, ii] /= np.sqrt(tmp)
-        return eigen_vectors
-
-    def _order_components(
-        self, covs, sample_weights, eigen_vectors, eigen_values, component_order
-    ):
-        n_classes = len(self.classes_)
-        if component_order == "mutual_info" and n_classes > 2:
-            mutual_info = self._compute_mutual_info(covs, sample_weights, eigen_vectors)
-            ix = np.argsort(mutual_info)[::-1]
-        elif component_order == "mutual_info" and n_classes == 2:
-            ix = np.argsort(np.abs(eigen_values - 0.5))[::-1]
-        elif component_order == "alternate" and n_classes == 2:
-            i = np.argsort(eigen_values)
-            ix = np.empty_like(i)
-            ix[1::2] = i[: len(i) // 2]
-            ix[0::2] = i[len(i) // 2 :][::-1]
-        return ix
 
 
 def _ajd_pham(X, eps=1e-6, max_iter=15):
@@ -709,9 +1006,9 @@ def _ajd_pham(X, eps=1e-6, max_iter=15):
     ----------
     X : ndarray, shape (n_epochs, n_channels, n_channels)
         A set of covariance matrices to diagonalize.
-    eps : float, default 1e-6
+    eps : float
         The tolerance for stopping criterion.
-    max_iter : int, default 1000
+    max_iter : int
         The maximum number of iteration to reach convergence.
 
     Returns
@@ -784,7 +1081,7 @@ def _ajd_pham(X, eps=1e-6, max_iter=15):
     return V, D
 
 
-@fill_doc
+@fill_doc_static("rank_none")
 class SPoC(CSP):
     """Implementation of the SPoC spatial filtering.
 
@@ -803,13 +1100,13 @@ class SPoC(CSP):
     ----------
     n_components : int
         The number of components to decompose M/EEG signals.
-    reg : float | str | None (default None)
+    reg : float | str | None
         If not None (same as ``'empirical'``, default), allow
         regularization for covariance estimation.
         If float, shrinkage is used (0 <= shrinkage <= 1).
         For str options, ``reg`` will be passed to ``method`` to
         :func:`mne.compute_covariance`.
-    log : None | bool (default None)
+    log : None | bool
         If transform_into == 'average_power' and log is None or True, then
         applies a log transform to standardize the features, else the features
         are z-scored. If transform_into == 'csp_space', then log must be None.
@@ -821,7 +1118,69 @@ class SPoC(CSP):
         Parameters to pass to :func:`mne.compute_covariance`.
 
         .. versionadded:: 0.16
-    %(rank_none)s
+    restr_type : "restricting" | "whitening" | None
+        Restricting transformation for covariance matrices before performing
+        generalized eigendecomposition.
+        If "restricting" only restriction to the principal subspace of signal_cov
+        will be performed.
+        If "whitening", covariance matrices will be additionally rescaled according
+        to the whitening for the signal_cov.
+        If None, no restriction will be applied. Defaults to None.
+
+        .. versionadded:: 1.11
+    info : mne.Info | None
+        The mne.Info object with information about the sensors and methods of
+        measurement used for covariance estimation and generalized
+        eigendecomposition.
+        If None, one channel type and no projections will be assumed and if
+        rank is dict, it will be sum of ranks per channel type.
+        Defaults to None.
+
+        .. versionadded:: 1.11
+    rank : None | 'info' | 'full' | dict
+        This controls the rank computation that can be read from the
+        measurement info or estimated from the data. When a noise covariance
+        is used for whitening, this should reflect the rank of that covariance,
+        otherwise amplification of noise components can occur in whitening (e.g.,
+        often during source localization).
+
+        :data:`python:None`
+            The rank will be estimated from the data after proper scaling of
+            different channel types.
+        ``'info'``
+            The rank is inferred from ``info``. If data have been processed
+            with Maxwell filtering, the Maxwell filtering header is used.
+            Otherwise, the channel counts themselves are used.
+            In both cases, the number of projectors is subtracted from
+            the (effective) number of channels in the data.
+            For example, if Maxwell filtering reduces the rank to 68, with
+            two projectors the returned value will be 66.
+        ``'full'``
+            The rank is assumed to be full, i.e. equal to the
+            number of good channels. If a `~mne.Covariance` is passed, this can
+            make sense if it has been (possibly improperly) regularized without
+            taking into account the true data rank.
+        :class:`dict`
+            Calculate the rank only for a subset of channel types, and explicitly
+            specify the rank for the remaining channel types. This can be
+            extremely useful if you already **know** the rank of (part of) your
+            data, for instance in case you have calculated it earlier.
+
+            This parameter must be a dictionary whose **keys** correspond to
+            channel types in the data (e.g. ``'meg'``, ``'mag'``, ``'grad'``,
+            ``'eeg'``), and whose **values** are integers representing the
+            respective ranks. For example, ``{'mag': 90, 'eeg': 45}`` will assume
+            a rank of ``90`` and ``45`` for magnetometer data and EEG data,
+            respectively.
+
+            The ranks for all channel types present in the data, but
+            **not** specified in the dictionary will be estimated empirically.
+            That is, if you passed a dataset containing magnetometer, gradiometer,
+            and EEG data together with the dictionary from the previous example,
+            only the gradiometer rank would be determined, while the specified
+            magnetometer and EEG ranks would be taken for granted.
+
+        The default is ``None``.
 
         .. versionadded:: 0.17
 
@@ -852,6 +1211,9 @@ class SPoC(CSP):
         log=None,
         transform_into="average_power",
         cov_method_params=None,
+        *,
+        restr_type=None,
+        info=None,
         rank=None,
     ):
         """Init of SPoC."""
@@ -862,14 +1224,62 @@ class SPoC(CSP):
             cov_est="epoch",
             norm_trace=False,
             transform_into=transform_into,
+            restr_type=restr_type,
+            info=info,
             rank=rank,
             cov_method_params=cov_method_params,
         )
+
+        cov_callable = partial(
+            _spoc_estimate,
+            reg=reg,
+            cov_method_params=cov_method_params,
+            info=info,
+            rank=rank,
+        )
+        super(CSP, self).__init__(
+            n_components=n_components,
+            cov_callable=cov_callable,
+            mod_ged_callable=_spoc_mod,
+            restr_type=restr_type,
+        )
+
         # Covariance estimation have to be done on the single epoch level,
         # unlike CSP where covariance estimation can also be achieved through
         # concatenation of all epochs from the same class.
         delattr(self, "cov_est")
         delattr(self, "norm_trace")
+
+    _save_fname_type = "spoc"
+
+    def __sklearn_tags__(self):
+        """Tag the transformer."""
+        tags = super().__sklearn_tags__()
+        tags.target_tags.multi_output = False
+        return tags
+
+    _required_state_keys = (
+        "cov_method_params",
+        "info",
+        "log",
+        "n_components",
+        "rank",
+        "reg",
+        "restr_type",
+        "transform_into",
+    )
+
+    def _restore_callables(self):
+        """Restore SPoC-specific callables after loading state."""
+        self.cov_callable = partial(
+            _spoc_estimate,
+            reg=self.reg,
+            cov_method_params=self.cov_method_params,
+            info=self.info,
+            rank=self.rank,
+        )
+        self.mod_ged_callable = _spoc_mod
+        self.R_func = None
 
     def fit(self, X, y):
         """Estimate the SPoC decomposition on epochs.
@@ -889,43 +1299,7 @@ class SPoC(CSP):
         X, y = self._check_data(X, y=y, fit=True, return_y=True)
         self._validate_params(y=y)
 
-        # The following code is directly copied from pyRiemann
-
-        # Normalize target variable
-        target = y.astype(np.float64)
-        target -= target.mean()
-        target /= target.std()
-
-        n_epochs, n_channels = X.shape[:2]
-
-        # Estimate single trial covariance
-        covs = np.empty((n_epochs, n_channels, n_channels))
-        for ii, epoch in enumerate(X):
-            covs[ii] = _regularized_covariance(
-                epoch,
-                reg=self.reg,
-                method_params=self.cov_method_params,
-                rank=self.rank,
-                log_ch_type="data",
-                log_rank=ii == 0,
-            )
-
-        C = covs.mean(0)
-        Cz = np.mean(covs * target[:, np.newaxis, np.newaxis], axis=0)
-
-        # solve eigenvalue decomposition
-        evals, evecs = eigh(Cz, C)
-        evals = evals.real
-        evecs = evecs.real
-        # sort vectors
-        ix = np.argsort(np.abs(evals))[::-1]
-
-        # sort eigenvectors
-        evecs = evecs[:, ix].T
-
-        # spatial patterns
-        self.patterns_ = pinv(evecs).T  # n_channels x n_channels
-        self.filters_ = evecs  # n_channels x n_channels
+        super(CSP, self).fit(X, y)
 
         pick_filters = self.filters_[: self.n_components]
         X = np.asarray([np.dot(pick_filters, epoch) for epoch in X])
@@ -983,3 +1357,65 @@ class SPoC(CSP):
         """
         # use parent TransformerMixin method but with custom docstring
         return super().fit_transform(X, y=y, **fit_params)
+
+
+@verbose_static()
+def read_csp(fname, *, verbose=None):
+    """Load a saved :class:`mne.decoding.CSP` object from disk.
+
+    Parameters
+    ----------
+    fname : path-like
+        Path to a CSP file in HDF5 format, which should end with ``.h5`` or
+        ``.hdf5``.
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
+
+    Returns
+    -------
+    csp : instance of :class:`~mne.decoding.CSP`
+        The loaded CSP object with all fitted attributes restored.
+
+    See Also
+    --------
+    mne.decoding.CSP.save
+
+    Notes
+    -----
+    .. versionadded:: 1.12
+    """
+    return _read_ged(fname, CSP, verbose=verbose)
+
+
+@verbose_static()
+def read_spoc(fname, *, verbose=None):
+    """Load a saved :class:`mne.decoding.SPoC` object from disk.
+
+    Parameters
+    ----------
+    fname : path-like
+        Path to a SPoC file in HDF5 format, which should end with ``.h5`` or
+        ``.hdf5``.
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
+
+    Returns
+    -------
+    spoc : instance of :class:`~mne.decoding.SPoC`
+        The loaded SPoC object with all fitted attributes restored.
+
+    See Also
+    --------
+    mne.decoding.SPoC.save
+
+    Notes
+    -----
+    .. versionadded:: 1.12
+    """
+    return _read_ged(fname, SPoC, verbose=verbose)

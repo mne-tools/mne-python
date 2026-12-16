@@ -5,17 +5,17 @@
 import os.path as op
 from os import PathLike
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 
 from mne.utils.check import _check_option
 
 from ..._fiff._digitization import _ensure_fiducials_head
-from ..._fiff.constants import FIFF
 from ..._fiff.meas_info import create_info
 from ..._fiff.pick import _PICK_TYPES_KEYS
-from ..._fiff.utils import _find_channels, _read_segments_file
-from ...annotations import Annotations, read_annotations
+from ..._fiff.utils import _find_channels, _mult_cal_one, _read_segments_file
+from ...annotations import Annotations
 from ...channels import make_dig_montage
 from ...defaults import DEFAULTS
 from ...epochs import BaseEpochs
@@ -24,9 +24,9 @@ from ...utils import (
     Bunch,
     _check_fname,
     _check_head_radius,
-    fill_doc,
+    _verbose_control,
+    fill_doc_static,
     logger,
-    verbose,
     warn,
 )
 from ..base import BaseRaw
@@ -39,9 +39,10 @@ CAL = 1e-6
 def _check_eeglab_fname(fname, dataname):
     """Check whether the filename is valid.
 
-    Check if the file extension is ``.fdt`` (older ``.dat`` being invalid) or
-    whether the ``EEG.data`` filename exists. If ``EEG.data`` file is absent
-    the set file name with .set changed to .fdt is checked.
+    Check if the file extension is ``.fdt`` (older ``.dat`` being invalid)
+    or ``.set`` (new EEGLAB format) or whether the ``EEG.data`` filename exists.
+    If ``EEG.data`` file is absent the set file name with
+    .set changed to .fdt is checked.
     """
     fmt = str(op.splitext(dataname)[-1])
     if fmt == ".dat":
@@ -49,6 +50,8 @@ def _check_eeglab_fname(fname, dataname):
             "Old data format .dat detected. Please update your EEGLAB "
             "version and resave the data in .fdt format"
         )
+
+    _check_option("EEGLAB file extension", fmt, (".set", ".fdt"))
 
     basedir = op.dirname(fname)
     data_fname = op.join(basedir, dataname)
@@ -68,10 +71,10 @@ def _check_eeglab_fname(fname, dataname):
     return data_fname
 
 
-def _check_load_mat(fname, uint16_codec):
+def _check_load_mat(fname, uint16_codec, *, preload=False):
     """Check if the mat struct contains 'EEG'."""
     fname = _check_fname(fname, "read", True)
-    eeg = _readmat(fname, uint16_codec=uint16_codec)
+    eeg = _readmat(fname, uint16_codec=uint16_codec, preload=preload)
     if "ALLEEG" in eeg:
         raise NotImplementedError(
             "Loading an ALLEEG array is not supported. Please contact"
@@ -81,9 +84,9 @@ def _check_load_mat(fname, uint16_codec):
         eeg = eeg["EEG"]
     eeg = eeg.get("EEG", eeg)  # handle nested EEG structure
     eeg = Bunch(**eeg)
-    eeg.trials = int(eeg.trials)
-    eeg.nbchan = int(eeg.nbchan)
-    eeg.pnts = int(eeg.pnts)
+    eeg.trials = int(eeg.get("trials", 1))
+    eeg.nbchan = int(eeg.get("nbchan", 1))
+    eeg.pnts = int(eeg.get("pnts", 1))
     return eeg
 
 
@@ -96,10 +99,8 @@ def _to_loc(ll):
 
 
 def _eeg_has_montage_information(eeg):
-    try:
-        from scipy.io.matlab import mat_struct
-    except ImportError:  # SciPy < 1.8
-        from scipy.io.matlab.mio5_params import mat_struct
+    from scipy.io.matlab import mat_struct
+
     if not len(eeg.chanlocs):
         has_pos = False
     else:
@@ -118,7 +119,16 @@ def _eeg_has_montage_information(eeg):
     return has_pos
 
 
-def _get_montage_information(eeg, get_pos, *, montage_units):
+def _handle_eog(eog, ch_names, ch_types):
+    eog = _find_channels(ch_names, ch_type="EOG") if eog == "auto" else eog
+    if isinstance(eog, str):
+        eog = (eog,)
+    for idx, ch_name in enumerate(ch_names):
+        if ch_name in eog or idx in eog:
+            ch_types[idx] = "eog"
+
+
+def _get_montage_information(eeg, get_pos, *, montage_units, eog=()):
     """Get channel name, type and montage information from ['chanlocs']."""
     ch_names, ch_types, pos_ch_names, pos = list(), list(), list(), list()
     unknown_types = dict()
@@ -161,14 +171,16 @@ def _get_montage_information(eeg, get_pos, *, montage_units):
             )
         )
 
+    _handle_eog(eog, ch_names, ch_types)
+
     lpa, rpa, nasion = None, None, None
     if hasattr(eeg, "chaninfo") and isinstance(eeg.chaninfo.get("nodatchans"), dict):
         nodatchans = eeg.chaninfo["nodatchans"]
         types = nodatchans.get("type", [])
         descriptions = nodatchans.get("description", [])
-        xs = nodatchans.get("X", [])
-        ys = nodatchans.get("Y", [])
-        zs = nodatchans.get("Z", [])
+        xs = np.atleast_1d(nodatchans.get("X", []))
+        ys = np.atleast_1d(nodatchans.get("Y", []))
+        zs = np.atleast_1d(nodatchans.get("Z", []))
 
         for type_, description, x, y, z in zip(types, descriptions, xs, ys, zs):
             if type_ != "FID":
@@ -184,7 +196,7 @@ def _get_montage_information(eeg, get_pos, *, montage_units):
     _check_option("montage_units", montage_units, ("m", "dm", "cm", "mm", "auto"))
     if pos_ch_names:
         pos_array = np.array(pos, float)
-        pos_array.shape = (-1, 3)
+        pos_array = pos_array.reshape((-1, 3), copy=False)
 
         # roughly estimate head radius and check if its reasonable
         is_nan_pos = np.isnan(pos).any(axis=1)
@@ -200,14 +212,22 @@ def _get_montage_information(eeg, get_pos, *, montage_units):
             )
             _check_head_radius(mean_radius, add_info=additional_info)
 
-        montage = make_dig_montage(
-            ch_pos=dict(zip(ch_names, pos_array)),
-            coord_frame="head",
-            lpa=lpa,
-            rpa=rpa,
-            nasion=nasion,
-        )
-        _ensure_fiducials_head(montage.dig)
+        montage_ch_pos = {
+            name: p
+            for name, p, ch_t in zip(ch_names, pos_array, ch_types)
+            if ch_t in ("eeg", "seeg", "dbs", "ecog")
+        }
+        if montage_ch_pos:
+            montage = make_dig_montage(
+                ch_pos=montage_ch_pos,
+                coord_frame="head",
+                lpa=lpa,
+                rpa=rpa,
+                nasion=nasion,
+            )
+            _ensure_fiducials_head(montage.dig)
+        else:
+            montage = None
     else:
         montage = None
 
@@ -228,23 +248,19 @@ def _get_info(eeg, *, eog, montage_units):
     if eeg_has_ch_names_info:
         has_pos = _eeg_has_montage_information(eeg)
         ch_names, ch_types, eeg_montage = _get_montage_information(
-            eeg, has_pos, montage_units=montage_units
+            eeg, has_pos, montage_units=montage_units, eog=eog
         )
         update_ch_names = False
     else:  # if eeg.chanlocs is empty, we still need default chan names
         ch_names = [f"EEG {ii:03d}" for ii in range(eeg.nbchan)]
-        ch_types = "eeg"
+        ch_types = ["eeg"] * eeg.nbchan
+        _handle_eog(eog, ch_names, ch_types)
         eeg_montage = None
         update_ch_names = True
 
     info = create_info(ch_names, sfreq=eeg.srate, ch_types=ch_types)
-
-    eog = _find_channels(ch_names, ch_type="EOG") if eog == "auto" else eog
-    for idx, ch in enumerate(info["chs"]):
+    for ch in info["chs"]:
         ch["cal"] = CAL
-        if ch["ch_name"] in eog or idx in eog:
-            ch["coil_type"] = FIFF.FIFFV_COIL_NONE
-            ch["kind"] = FIFF.FIFFV_EOG_CH
 
     return info, eeg_montage, update_ch_names
 
@@ -258,11 +274,7 @@ def _set_dig_montage_in_init(self, montage):
     if montage is None:
         self.set_montage(None)
     else:
-        missing_channels = set(self.ch_names) - set(montage.ch_names)
-        ch_pos = dict(
-            zip(list(missing_channels), np.full((len(missing_channels), 3), np.nan))
-        )
-        self.set_montage(montage + make_dig_montage(ch_pos=ch_pos, coord_frame="head"))
+        self.set_montage(montage, on_missing="ignore")
 
 
 def _handle_montage_units(montage_units, mean_radius):
@@ -281,14 +293,14 @@ def _handle_montage_units(montage_units, mean_radius):
     return scale_units
 
 
-@fill_doc
+@fill_doc_static("preload", "uint16_codec", "montage_units", "verbose")
 def read_raw_eeglab(
-    input_fname,
-    eog=(),
-    preload=False,
-    uint16_codec=None,
-    montage_units="auto",
-    verbose=None,
+    input_fname: Path | str,
+    eog: list | tuple | Literal["auto"] = (),
+    preload: bool | str = False,
+    uint16_codec: str | None = None,
+    montage_units: str = "auto",
+    verbose: bool | str | int | None = None,
 ) -> "RawEEGLAB":
     r"""Read an EEGLAB .set file.
 
@@ -301,15 +313,40 @@ def read_raw_eeglab(
         Names or indices of channels that should be designated EOG channels.
         If 'auto', the channel names containing ``EOG`` or ``EYE`` are used.
         Defaults to empty tuple.
-    %(preload)s
-        Note that ``preload=False`` will be effective only if the data is
-        stored in a separate binary file.
-    %(uint16_codec)s
-    %(montage_units)s
+    preload : bool | str
+        Preload data into memory for data manipulation and faster indexing.
+        If True, the data will be preloaded into memory (fast, requires
+        large amount of memory). If preload is a string, it is the name of a
+        freshly created memory-mapped file used to store the data on the hard
+        drive (slower, requires less memory). An existing file is overwritten.
+        The caller owns the file and is responsible for removing it after the
+        Raw object is no longer in use. For supported Raw readers, the exact string
+        ``"auto"`` instead reuses decoded data below the directory configured by
+        :func:`mne.set_cache_dir`. Entries persist without a size limit and are mapped
+        copy-on-write. Use ``Path("auto")`` for a literal filename.
+
+        .. versionchanged:: 1.13
+           Support for the ``"auto"`` decoded-data cache was added.
+    uint16_codec : str | None
+        If your set file contains non-ascii characters, sometimes reading
+        it may fail and give rise to error message stating that "buffer is
+        too small". ``uint16_codec`` allows to specify what codec (for example:
+        'latin1' or 'utf-8') should be used when reading character arrays and
+        can therefore help you solve this problem.
+    montage_units : str
+        Units that channel positions are represented in. Defaults to "mm"
+        (millimeters), but can be any prefix + "m" combination (including just
+        "m" for meters).
+
+        .. versionadded:: 1.3
 
         .. versionchanged:: 1.6
            Support for ``'auto'`` was added and is the new default.
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -335,16 +372,16 @@ def read_raw_eeglab(
     )
 
 
-@fill_doc
+@fill_doc_static("uint16_codec", "montage_units", "verbose")
 def read_epochs_eeglab(
-    input_fname,
-    events=None,
-    event_id=None,
-    eog=(),
+    input_fname: Path | str,
+    events: Path | str | np.ndarray | None = None,
+    event_id: int | list[int] | dict | None = None,
+    eog: list | tuple | Literal["auto"] = (),
     *,
-    uint16_codec=None,
-    montage_units="auto",
-    verbose=None,
+    uint16_codec: str | None = None,
+    montage_units: str = "auto",
+    verbose: bool | str | int | None = None,
 ) -> "EpochsEEGLAB":
     r"""Reader function for EEGLAB epochs files.
 
@@ -374,16 +411,30 @@ def read_epochs_eeglab(
         Names or indices of channels that should be designated EOG channels.
         If 'auto', the channel names containing ``EOG`` or ``EYE`` are used.
         Defaults to empty tuple.
-    %(uint16_codec)s
-    %(montage_units)s
+    uint16_codec : str | None
+        If your set file contains non-ascii characters, sometimes reading
+        it may fail and give rise to error message stating that "buffer is
+        too small". ``uint16_codec`` allows to specify what codec (for example:
+        'latin1' or 'utf-8') should be used when reading character arrays and
+        can therefore help you solve this problem.
+    montage_units : str
+        Units that channel positions are represented in. Defaults to "mm"
+        (millimeters), but can be any prefix + "m" combination (including just
+        "m" for meters).
+
+        .. versionadded:: 1.3
 
         .. versionchanged:: 1.6
            Support for ``'auto'`` was added and is the new default.
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
-    EpochsEEGLAB : instance of BaseEpochs
+    EpochsEEGLAB : instance of EpochsEEGLAB
         The epochs.
 
     See Also
@@ -406,7 +457,7 @@ def read_epochs_eeglab(
     return epochs
 
 
-@fill_doc
+@fill_doc_static("preload", "uint16_codec", "montage_units", "verbose")
 class RawEEGLAB(BaseRaw):
     r"""Raw object from EEGLAB .set file.
 
@@ -419,12 +470,37 @@ class RawEEGLAB(BaseRaw):
         Names or indices of channels that should be designated EOG channels.
         If 'auto', the channel names containing ``EOG`` or ``EYE`` are used.
         Defaults to empty tuple.
-    %(preload)s
-        Note that preload=False will be effective only if the data is stored
-        in a separate binary file.
-    %(uint16_codec)s
-    %(montage_units)s
-    %(verbose)s
+    preload : bool | str
+        Preload data into memory for data manipulation and faster indexing.
+        If True, the data will be preloaded into memory (fast, requires
+        large amount of memory). If preload is a string, it is the name of a
+        freshly created memory-mapped file used to store the data on the hard
+        drive (slower, requires less memory). An existing file is overwritten.
+        The caller owns the file and is responsible for removing it after the
+        Raw object is no longer in use. For supported Raw readers, the exact string
+        ``"auto"`` instead reuses decoded data below the directory configured by
+        :func:`mne.set_cache_dir`. Entries persist without a size limit and are mapped
+        copy-on-write. Use ``Path("auto")`` for a literal filename.
+
+        .. versionchanged:: 1.13
+           Support for the ``"auto"`` decoded-data cache was added.
+    uint16_codec : str | None
+        If your set file contains non-ascii characters, sometimes reading
+        it may fail and give rise to error message stating that "buffer is
+        too small". ``uint16_codec`` allows to specify what codec (for example:
+        'latin1' or 'utf-8') should be used when reading character arrays and
+        can therefore help you solve this problem.
+    montage_units : str
+        Units that channel positions are represented in. Defaults to "mm"
+        (millimeters), but can be any prefix + "m" combination (including just
+        "m" for meters).
+
+        .. versionadded:: 1.3
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     See Also
     --------
@@ -435,7 +511,7 @@ class RawEEGLAB(BaseRaw):
     .. versionadded:: 0.11.0
     """
 
-    @verbose
+    @_verbose_control
     def __init__(
         self,
         input_fname,
@@ -447,7 +523,7 @@ class RawEEGLAB(BaseRaw):
         verbose=None,
     ):
         input_fname = str(_check_fname(input_fname, "read", True, "input_fname"))
-        eeg = _check_load_mat(input_fname, uint16_codec)
+        eeg = _check_load_mat(input_fname, uint16_codec, preload=preload)
         if eeg.trials != 1:
             raise TypeError(
                 f"The number of trials is {eeg.trials:d}. It must be 1 for raw"
@@ -462,6 +538,8 @@ class RawEEGLAB(BaseRaw):
         if isinstance(eeg.data, str):
             data_fname = _check_eeglab_fname(input_fname, eeg.data)
             logger.info(f"Reading {data_fname}")
+            # Check if data is embedded in the same .set file
+            is_embedded = op.realpath(data_fname) == op.realpath(input_fname)
 
             super().__init__(
                 info,
@@ -470,16 +548,17 @@ class RawEEGLAB(BaseRaw):
                 last_samps=last_samps,
                 orig_format="double",
                 verbose=verbose,
+                raw_extras=[
+                    {
+                        "is_embedded": is_embedded,
+                        "input_fname": input_fname,
+                        "uint16_codec": uint16_codec,
+                        # Cache-sized blocks are 2.1x faster on a 102 MB file.
+                        "max_block_samples": max(1, 4 * 1024**2 // 4 // info["nchan"]),
+                    }
+                ],
             )
         else:
-            if preload is False or isinstance(preload, str):
-                warn(
-                    "Data will be preloaded. preload=False or a string "
-                    "preload is not supported when the data is stored in "
-                    "the .set file"
-                )
-            # can't be done in standard way with preload=True because of
-            # different reading path (.set file)
             if eeg.nbchan == 1 and len(eeg.data.shape) == 1:
                 n_chan, n_times = [1, eeg.data.shape[0]]
             else:
@@ -497,7 +576,7 @@ class RawEEGLAB(BaseRaw):
             )
 
         # create event_ch from annotations
-        annot = read_annotations(input_fname, uint16_codec=uint16_codec)
+        annot = _read_annotations_eeglab(eeg)
         self.set_annotations(annot)
         _check_boundary(annot, None)
 
@@ -508,7 +587,57 @@ class RawEEGLAB(BaseRaw):
 
     def _read_segment_file(self, data, idx, fi, start, stop, cals, mult):
         """Read a chunk of raw data."""
-        _read_segments_file(self, data, idx, fi, start, stop, cals, mult, dtype="<f4")
+        # Check if data is embedded in .set file
+        raw_extra = self._raw_extras[fi]
+        if raw_extra.get("is_embedded", False):
+            # Check if we have already loaded and cached the embedded data
+            if "cached_data" not in raw_extra:
+                # Load from MATLAB struct on-demand (only once)
+                input_fname = raw_extra["input_fname"]
+                uint16_codec = raw_extra["uint16_codec"]
+                eeg_full = _readmat(
+                    input_fname, uint16_codec=uint16_codec, preload=True
+                )
+                if "EEG" in eeg_full:
+                    eeg_full = eeg_full["EEG"]
+                eeg_full = eeg_full.get("EEG", eeg_full)
+                full_data = eeg_full.get("data")
+
+                if full_data is None:
+                    raise ValueError(
+                        f"Could not find 'data' field in embedded EEGLAB file: "
+                        f"{input_fname}. The file may be corrupted or not a valid "
+                        "EEGLAB file."
+                    )
+
+                # Handle 1D data
+                if full_data.ndim == 1:
+                    full_data = full_data[np.newaxis, :]
+
+                # Cache for future segment reads
+                raw_extra["cached_data"] = full_data
+
+            # Extract the requested segment from cached data (don't scale here)
+            full_data = raw_extra["cached_data"]
+            block = full_data[:, start:stop].astype(np.float32)
+            # Apply calibration and projection via _mult_cal_one
+            data_view = data[:, :]
+            _mult_cal_one(data_view, block, idx, cals, mult)
+            return
+
+        # Fall back to reading from file (separate .fdt file)
+        _read_segments_file(
+            self,
+            data,
+            idx,
+            fi,
+            start,
+            stop,
+            cals,
+            mult,
+            dtype="<f4",
+            max_block_samples=raw_extra["max_block_samples"],
+        )
 
 
 class EpochsEEGLAB(BaseEpochs):
@@ -534,7 +663,7 @@ class EpochsEEGLAB(BaseEpochs):
         EEGLAB (.set) file with each descriptions copied from ``eventtype``.
     tmin : float
         Start time before event.
-    baseline : None or tuple of length 2 (default (None, 0))
+    baseline : tuple of length 2 | None
         The time interval to apply baseline correction.
         If None do not apply it. If baseline is (a, b)
         the interval is between "a (s)" and "b (s)".
@@ -582,7 +711,7 @@ class EpochsEEGLAB(BaseEpochs):
     .. versionadded:: 0.11.0
     """
 
-    @verbose
+    @_verbose_control
     def __init__(
         self,
         input_fname,
@@ -602,7 +731,8 @@ class EpochsEEGLAB(BaseEpochs):
         input_fname = str(
             _check_fname(fname=input_fname, must_exist=True, overwrite="read")
         )
-        eeg = _check_load_mat(input_fname, uint16_codec)
+        # the epoches data are always preloaded
+        eeg = _check_load_mat(input_fname, uint16_codec, preload=True)
 
         if not (
             (events is None and event_id is None)
@@ -622,53 +752,73 @@ class EpochsEEGLAB(BaseEpochs):
             event_name, event_latencies, unique_ev = list(), list(), list()
             ev_idx = 0
             warn_multiple_events = False
-            epochs = _bunchify(eeg.epoch)
-            events = _bunchify(eeg.event)
-            for ep in epochs:
-                if isinstance(ep.eventtype, int | float):
-                    ep.eventtype = str(ep.eventtype)
-                if not isinstance(ep.eventtype, str):
-                    event_type = "/".join([str(et) for et in ep.eventtype])
-                    event_name.append(event_type)
-                    # store latency of only first event
-                    event_latencies.append(events[ev_idx].latency)
-                    ev_idx += len(ep.eventtype)
-                    warn_multiple_events = True
-                else:
-                    event_type = ep.eventtype
-                    event_name.append(ep.eventtype)
-                    event_latencies.append(events[ev_idx].latency)
-                    ev_idx += 1
-
-                if event_type not in unique_ev:
-                    unique_ev.append(event_type)
-
-                # invent event dict but use id > 0 so you know its a trigger
-                event_id = {ev: idx + 1 for idx, ev in enumerate(unique_ev)}
-
-            # warn about multiple events in epoch if necessary
-            if warn_multiple_events:
+            epochs = _bunchify(eeg.get("epoch", []))
+            eeg_events = _bunchify(eeg.get("event", []))
+            if len(epochs) == 0 or len(eeg_events) == 0:
                 warn(
-                    "At least one epoch has multiple events. Only the latency"
-                    " of the first event will be retained."
+                    "The EEGLAB file contains no event information. All epochs "
+                    "will be assigned to a single 'unknown' event."
                 )
+                event_id = {"unknown": 1}
+                events = np.column_stack(
+                    (
+                        np.arange(eeg.trials),
+                        np.zeros(eeg.trials, dtype=int),
+                        np.ones(eeg.trials, dtype=int),
+                    )
+                )
+            else:
+                for ep in epochs:
+                    if isinstance(ep.eventtype, int | float):
+                        ep.eventtype = str(ep.eventtype)
+                    if not isinstance(ep.eventtype, str):
+                        event_type = "/".join([str(et) for et in ep.eventtype])
+                        event_name.append(event_type)
+                        # store latency of only first event
+                        # -1 to account for Matlab 1-based indexing of samples
+                        event_latencies.append(eeg_events[ev_idx].latency - 1)
+                        ev_idx += len(ep.eventtype)
+                        warn_multiple_events = True
+                    else:
+                        event_type = ep.eventtype
+                        event_name.append(ep.eventtype)
+                        event_latencies.append(eeg_events[ev_idx].latency - 1)
+                        ev_idx += 1
 
-            # now fill up the event array
-            events = np.zeros((eeg.trials, 3), dtype=int)
-            for idx in range(0, eeg.trials):
-                if idx == 0:
-                    prev_stim = 0
-                elif idx > 0 and event_latencies[idx] - event_latencies[idx - 1] == 1:
-                    prev_stim = event_id[event_name[idx - 1]]
-                events[idx, 0] = event_latencies[idx]
-                events[idx, 1] = prev_stim
-                events[idx, 2] = event_id[event_name[idx]]
+                    if event_type not in unique_ev:
+                        unique_ev.append(event_type)
+
+                    # invent event dict but use id > 0 so you know its a trigger
+                    event_id = {ev: idx + 1 for idx, ev in enumerate(unique_ev)}
+
+                # warn about multiple events in epoch if necessary
+                if warn_multiple_events:
+                    warn(
+                        "At least one epoch has multiple events. Only the latency"
+                        " of the first event will be retained."
+                    )
+
+                # now fill up the event array
+                events = np.zeros((eeg.trials, 3), dtype=int)
+                assert event_id is not None
+                for idx in range(0, eeg.trials):
+                    if idx == 0:
+                        prev_stim = 0
+                    elif (
+                        idx > 0 and event_latencies[idx] - event_latencies[idx - 1] == 1
+                    ):
+                        prev_stim = event_id[event_name[idx - 1]]
+                    events[idx, 0] = event_latencies[idx]
+                    events[idx, 1] = prev_stim
+                    events[idx, 2] = event_id[event_name[idx]]
         elif isinstance(events, str | Path | PathLike):
             events = read_events(events)
 
         logger.info(f"Extracting parameters from {input_fname}...")
         info, eeg_montage, _ = _get_info(eeg, eog=eog, montage_units=montage_units)
 
+        assert event_id is not None
+        assert events is not None
         for key, val in event_id.items():
             if val not in events[:, 2]:
                 raise ValueError(f"No matching events found for {key} (event id {val})")

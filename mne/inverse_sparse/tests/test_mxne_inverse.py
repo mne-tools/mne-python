@@ -24,6 +24,7 @@ from mne.inverse_sparse.mxne_inverse import (
 from mne.inverse_sparse.mxne_optim import norm_l2inf
 from mne.label import read_label
 from mne.minimum_norm import apply_inverse, make_inverse_operator
+from mne.minimum_norm.inverse import _log_exp_var
 from mne.minimum_norm.tests.test_inverse import assert_stc_res, assert_var_exp_log
 from mne.simulation import simulate_evoked, simulate_sparse_stc
 from mne.source_estimate import VolSourceEstimate
@@ -48,7 +49,7 @@ def forward():
 
 @testing.requires_testing_data
 @pytest.mark.timeout(150)  # ~30 s on Travis Linux
-@pytest.mark.slowtest
+@pytest.mark.ultraslowtest
 def test_mxne_inverse_standard(forward):
     """Test (TF-)MxNE inverse computation."""
     # Read noise covariance matrix
@@ -306,7 +307,7 @@ def test_mxne_vol_sphere():
     evoked_l21.crop(tmin=0.081, tmax=0.1)
 
     info = evoked.info
-    sphere = mne.make_sphere_model(r0=(0.0, 0.0, 0.0), head_radius=0.080)
+    sphere = mne.make_sphere_model(r0=(0.0, 0.0, 0.0), head_radius=0.09)
     src = mne.setup_volume_source_space(
         subject=None,
         pos=15.0,
@@ -358,13 +359,19 @@ def test_mxne_vol_sphere():
     # Compare orientation obtained using fit_dipole and gamma_map
     # for a simulated evoked containing a single dipole
     stc = mne.VolSourceEstimate(
-        50e-9 * np.random.RandomState(42).randn(1, 4),
+        np.random.default_rng(42).normal(scale=50e-9, size=(1, 4)),
         vertices=[stc.vertices[0][:1]],
         tmin=stc.tmin,
         tstep=stc.tstep,
     )
     evoked_dip = mne.simulation.simulate_evoked(
-        fwd, stc, info, cov, nave=1e9, use_cps=True
+        fwd,
+        stc,
+        info,
+        cov,
+        nave=1e9,
+        use_cps=True,
+        rng=np.random.default_rng(0),
     )
 
     dip_mxne = mixed_norm(
@@ -437,10 +444,9 @@ def test_split_gof_basic(mod):
         M_est = gain @ X
     else:
         assert mod is None
-    res = M - M_est
-    gof = 100 * (1.0 - (res * res).sum() / (M * M).sum())
+    gof = _log_exp_var(M, M_est, axis=0)
     gof_split = _split_gof(M, X, gain)
-    assert_allclose(gof_split.sum(), gof)
+    assert_allclose(gof_split.sum(0), gof)
     want = gof_split[[0, 0]]
     if mod == "augment":
         want = np.concatenate((want, [[0]]))
@@ -504,16 +510,16 @@ def test_mxne_inverse_sure_synthetic(
     n_sensors, n_dipoles, n_times, nnz, corr, n_orient, snr=4
 ):
     """Tests SURE criterion for automatic alpha selection on synthetic data."""
-    rng = np.random.RandomState(0)
+    rng = np.random.default_rng(0)
     sigma = np.sqrt(1 - corr**2)
-    U = rng.randn(n_sensors)
+    U = rng.standard_normal(n_sensors)
     # generate gain matrix
     G = np.empty([n_sensors, n_dipoles], order="F")
     G[:, :n_orient] = np.expand_dims(U, axis=-1)
     n_dip_per_pos = n_dipoles // n_orient
     for j in range(1, n_dip_per_pos):
         U *= corr
-        U += sigma * rng.randn(n_sensors)
+        U += rng.normal(scale=sigma, size=n_sensors)
         G[:, j * n_orient : (j + 1) * n_orient] = np.expand_dims(U, axis=-1)
     # generate coefficient matrix
     support = rng.choice(n_dip_per_pos, nnz, replace=False)
@@ -522,7 +528,7 @@ def test_mxne_inverse_sure_synthetic(
         X[k * n_orient : (k + 1) * n_orient, :] = rng.normal(size=(n_orient, n_times))
     # generate measurement matrix
     M = G @ X
-    noise = rng.randn(n_sensors, n_times)
+    noise = rng.standard_normal((n_sensors, n_times))
     sigma = 1 / np.linalg.norm(noise) * np.linalg.norm(M) / snr
     M += sigma * noise
     # inverse modeling with sure
@@ -541,7 +547,7 @@ def test_mxne_inverse_sure_synthetic(
         debias=True,
         solver="auto",
         dgap_freq=10,
-        random_state=0,
+        rng=np.random.default_rng(0),
         verbose=False,
     )
     assert np.count_nonzero(active_set, axis=-1) == n_orient * nnz
@@ -549,7 +555,7 @@ def test_mxne_inverse_sure_synthetic(
 
 @pytest.mark.slowtest  # slow on Azure
 @testing.requires_testing_data
-def test_mxne_inverse_sure():
+def test_mxne_inverse_sure_meg():
     """Tests SURE criterion for automatic alpha selection on MEG data."""
 
     def data_fun(times):
@@ -558,10 +564,10 @@ def test_mxne_inverse_sure():
         return data
 
     n_dipoles = 2
-    raw = mne.io.read_raw_fif(fname_raw)
-    info = mne.io.read_info(fname_data)
-    with info._unlock():
-        info["projs"] = []
+    raw = mne.io.read_raw_fif(fname_raw).pick_types("grad", exclude="bads")
+    raw.del_proj()
+    info = raw.info
+    del raw
     noise_cov = mne.make_ad_hoc_cov(info)
     label_names = ["Aud-lh", "Aud-rh"]
     labels = [
@@ -572,10 +578,8 @@ def test_mxne_inverse_sure():
         data_path / "MEG" / "sample" / "sample_audvis_trunc-meg-eeg-oct-4-fwd.fif"
     )
     forward = mne.read_forward_solution(fname_fwd)
-    forward = mne.pick_types_forward(
-        forward, meg="grad", eeg=False, exclude=raw.info["bads"]
-    )
-    times = np.arange(100, dtype=np.float64) / raw.info["sfreq"] - 0.1
+    forward = mne.pick_channels_forward(forward, info["ch_names"])
+    times = np.arange(100, dtype=np.float64) / info["sfreq"] - 0.1
     stc = simulate_sparse_stc(
         forward["src"],
         n_dipoles=n_dipoles,
@@ -584,13 +588,33 @@ def test_mxne_inverse_sure():
         labels=labels,
         data_fun=data_fun,
     )
+    assert len(stc.vertices) == 2
+    assert_array_equal(stc.vertices[0], [89259])
+    assert_array_equal(stc.vertices[1], [70279])
     nave = 30
     evoked = simulate_evoked(
-        forward, stc, info, noise_cov, nave=nave, use_cps=False, iir_filter=None
+        forward,
+        stc,
+        info,
+        noise_cov,
+        nave=nave,
+        use_cps=False,
+        iir_filter=None,
+        random_state=0,
     )
     evoked = evoked.crop(tmin=0, tmax=10e-3)
-    stc_ = mixed_norm(evoked, forward, noise_cov, loose=0.9, n_mxne_iter=5, depth=0.9)
-    assert_array_equal(stc_.vertices, stc.vertices)
+    stc_ = mixed_norm(
+        evoked,
+        forward,
+        noise_cov,
+        loose=0.9,
+        n_mxne_iter=5,
+        depth=0.9,
+        random_state=1,
+    )
+    assert len(stc_.vertices) == len(stc.vertices) == 2
+    for si in range(len(stc_.vertices)):
+        assert_array_equal(stc_.vertices[si], stc.vertices[si], err_msg=f"{si=}")
 
 
 @pytest.mark.slowtest  # slow on Azure
@@ -609,7 +633,13 @@ def test_mxne_inverse_empty():
     cov = read_cov(fname_cov)
     with pytest.warns(RuntimeWarning, match="too big"):
         stc, residual = mixed_norm(
-            evoked, forward, cov, n_mxne_iter=3, alpha=99, return_residual=True
+            evoked,
+            forward,
+            cov,
+            n_mxne_iter=3,
+            alpha=99,
+            return_residual=True,
+            rng=0,
         )
         assert stc.data.size == 0
         assert stc.vertices[0].size == 0

@@ -3,7 +3,6 @@
 # Copyright the MNE-Python contributors.
 
 from pathlib import Path
-from shutil import copytree
 
 import numpy as np
 import pytest
@@ -16,9 +15,12 @@ from numpy.testing import (
 
 import mne
 from mne import (
+    MixedSourceEstimate,
     SourceEstimate,
+    VolSourceEstimate,
     add_source_space_distances,
     compute_source_morph,
+    extract_label_time_course,
     get_volume_labels_from_src,
     make_sphere_model,
     morph_source_spaces,
@@ -27,8 +29,10 @@ from mne import (
     read_bem_surfaces,
     read_freesurfer_lut,
     read_source_spaces,
+    read_surface,
     read_trans,
     setup_source_space,
+    setup_subcortical_source_space,
     setup_volume_source_space,
     write_source_spaces,
 )
@@ -41,9 +45,12 @@ from mne.source_space import (
     compute_distance_to_sensors,
     get_decimated_surfaces,
 )
-from mne.source_space._source_space import _compare_source_spaces
+from mne.source_space._source_space import (
+    _compare_source_spaces,
+    _set_source_space_vertices,
+)
 from mne.surface import _accumulate_normals, _triangle_neighbors
-from mne.utils import _record_warnings, requires_mne, run_subprocess
+from mne.utils import _record_warnings, copytree_rw, requires_mne, run_subprocess
 
 data_path = testing.data_path(download=False)
 subjects_dir = data_path / "subjects"
@@ -67,7 +74,7 @@ trans_fname = data_path / "MEG" / "sample" / "sample_audvis_trunc-trans.fif"
 base_dir = Path(__file__).parents[2] / "io" / "tests" / "data"
 fname_small = base_dir / "small-src.fif.gz"
 fname_ave = base_dir / "test-ave.fif"
-rng = np.random.RandomState(0)
+rng = np.random.default_rng(0)
 
 
 @testing.requires_testing_data
@@ -160,6 +167,15 @@ def test_add_patch_info(monkeypatch):
             s[key] = None
     add_source_space_distances(src_new, dist_limit=0)
     _compare_source_spaces(src, src_new, "approx")
+
+    # Keep use_tris intact across _set_source_space_vertices for adjacency (gh-11820)
+    src_sub = _set_source_space_vertices(src.copy(), [s["vertno"][:10] for s in src])
+    for s_sub, s_orig in zip(src_sub, src):
+        assert_array_equal(s_sub["use_tris"], s_orig["use_tris"])
+        assert_array_equal(s_sub["nuse_tri"], s_orig["nuse_tri"])
+    with pytest.warns(RuntimeWarning, match="will have holes"):
+        adj = mne.spatial_src_adjacency(src_sub)
+    assert adj.shape == (20, 20)
 
 
 # We could test "src_py" here, but we can rely on our existing tests to
@@ -316,7 +332,7 @@ def test_discrete_source_space(tmp_path):
 
 @pytest.mark.slowtest
 @testing.requires_testing_data
-def test_volume_source_space(tmp_path):
+def test_volume_source_space(tmp_path, monkeypatch):
     """Test setting up volume source spaces."""
     pytest.importorskip("nibabel")
     src = read_source_spaces(fname_vol)
@@ -371,12 +387,17 @@ def test_volume_source_space(tmp_path):
     src = setup_volume_source_space(pos=10, sphere=(0.0, 0.0, 0.0, 0.09))
     src_new = setup_volume_source_space(pos=10, sphere=sphere)
     _compare_source_spaces(src, src_new, mode="exact")
-    with pytest.raises(ValueError, match="sphere, if str"):
+    with pytest.raises(ValueError, match="Invalid value for the 'sphere' parameter"):
         setup_volume_source_space(sphere="foo")
     # Need a radius
     sphere = make_sphere_model(head_radius=None)
     with pytest.raises(ValueError, match="be spherical with multiple layers"):
         setup_volume_source_space(sphere=sphere)
+    # a bare file name that also exists in the current directory is ambiguous
+    (tmp_path / "T1.mgz").touch()
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(OSError, match="Ambiguous filename"):
+        setup_volume_source_space("sample", mri="T1.mgz", subjects_dir=subjects_dir)
 
 
 @testing.requires_testing_data
@@ -464,9 +485,9 @@ def test_accumulate_normals():
     n_tris = int(3.2e5)
     # use all positive to make a worst-case for cumulative summation
     # (real "nn" vectors will have both positive and negative values)
-    tris = (rng.rand(n_tris, 1) * (n_pts - 2)).astype(int)
+    tris = (rng.random((n_tris, 1)) * (n_pts - 2)).astype(int)
     tris = np.c_[tris, tris + 1, tris + 2]
-    tri_nn = rng.rand(n_tris, 3)
+    tri_nn = rng.random((n_tris, 3))
     this = dict(tris=tris, np=n_pts, ntri=n_tris, tri_nn=tri_nn)
 
     # cut-and-paste from original code in surface.py:
@@ -563,7 +584,7 @@ def test_setup_source_space(tmp_path):
 def test_setup_source_space_spacing(tmp_path, spacing, monkeypatch):
     """Test setting up surface source spaces using a given spacing."""
     pytest.importorskip("nibabel")
-    copytree(subjects_dir / "sample", tmp_path / "sample")
+    copytree_rw(subjects_dir / "sample", tmp_path / "sample")
     args = [] if spacing == 7 else ["--spacing", str(spacing)]
     monkeypatch.setenv("SUBJECTS_DIR", str(tmp_path))
     monkeypatch.setenv("SUBJECT", "sample")
@@ -675,6 +696,137 @@ def test_source_space_from_label(tmp_path, pass_ids):
     _compare_source_spaces(src, src_from_file, mode="approx")
 
 
+@testing.requires_testing_data
+def test_setup_subcortical_source_space(tmp_path):
+    """Test setting up a subcortical/cerebellar surface source space."""
+    pytest.importorskip("nibabel")
+    pytest.importorskip("pyvista")
+    atlas_ids, _ = read_freesurfer_lut()
+    fname_surf = subjects_dir / "sample" / "surf" / "lh.white"
+
+    # exactly one of label/surface must be given
+    with pytest.raises(ValueError, match="Exactly one of"):
+        setup_subcortical_source_space("sample", subjects_dir=subjects_dir)
+    with pytest.raises(ValueError, match="Exactly one of"):
+        setup_subcortical_source_space(
+            "sample",
+            label="Left-Amygdala",
+            surface=fname_surf,
+            subjects_dir=subjects_dir,
+        )
+
+    # label input: tessellate regions from the anatomical segmentation; labels
+    # missing from the aseg (here Left-Thalamus, id 9) are skipped
+    labels = ["Left-Amygdala", "Left-Hippocampus"]
+    with pytest.warns(RuntimeWarning, match="not found"):
+        src_label = setup_subcortical_source_space(
+            "sample",
+            label=labels + ["Left-Thalamus"],
+            aseg="aseg",
+            subjects_dir=subjects_dir,
+        )
+    with pytest.raises(ValueError, match="None of the requested"):
+        with pytest.warns(RuntimeWarning, match="not found"):
+            setup_subcortical_source_space(
+                "sample", label="Left-Thalamus", aseg="aseg", subjects_dir=subjects_dir
+            )
+    assert src_label.kind == "subcortical_surf"
+    assert len(src_label) == len(labels)
+    for s, name in zip(src_label, labels):
+        assert s["type"] == "surf"
+        assert s["seg_name"] == name
+        assert s["id"] == FIFF.FIFFV_MNE_SURF_SUBCORTICAL_OFFSET + atlas_ids[name]
+        assert s["rr"].shape[1] == 3 and s["ntri"] > 0
+        r = s["rr"][s["tris"]]
+        assert np.einsum("ij,ij->i", r[:, 0], np.cross(r[:, 1], r[:, 2])).sum() > 0
+
+    # spacing as for the cortex: the whole mesh is kept, with fewer sources
+    kwargs = dict(label=labels[0], aseg="aseg", subjects_dir=subjects_dir)
+    src_spaced = setup_subcortical_source_space("sample", spacing=3, **kwargs)
+    assert src_spaced[0]["np"] == src_label[0]["np"]
+    assert 0 < src_spaced[0]["nuse"] < src_label[0]["nuse"]
+    with pytest.raises(ValueError, match='"all" or an int'):
+        setup_subcortical_source_space("sample", spacing="oct6", **kwargs)
+
+    # label time courses: one per structure; for a coherent (dipole-like) signal
+    # on a closed surface, a plain mean cancels but the sign flip does not
+    data = np.concatenate([s["nn"][s["vertno"], 2:] for s in src_label])
+    stc = VolSourceEstimate(data, [s["vertno"] for s in src_label], 0, 1)
+    with pytest.raises(ValueError, match="must be None"):
+        extract_label_time_course(stc, labels, src_label)
+    tc = {
+        mode: extract_label_time_course(stc, None, src_label, mode=mode)
+        for mode in ("mean", "mean_flip", "auto")
+    }
+    assert tc["mean"].shape == (len(labels), 1)
+    assert_array_equal(tc["auto"], tc["mean_flip"])
+    assert_array_less(5 * np.abs(tc["mean"]), np.abs(tc["mean_flip"]))
+    # same flipped time courses after cortex, or with a volume and no cortex
+    src_cortex, src_vol = read_source_spaces(fname_src), read_source_spaces(fname_vol)
+    for src_mixed, labels_mixed, sl in (
+        (src_cortex + src_label, [], slice(-len(labels), None)),
+        (src_label + src_vol, None, slice(len(labels))),
+    ):
+        data = np.concatenate(
+            [
+                s["nn"][s["vertno"], 2:]
+                if s["id"] >= FIFF.FIFFV_MNE_SURF_SUBCORTICAL_OFFSET
+                else np.zeros((s["nuse"], 1))
+                for s in src_mixed
+            ]
+        )
+        stc = MixedSourceEstimate(data, [s["vertno"] for s in src_mixed], 0, 1)
+        tc_mixed = extract_label_time_course(stc, labels_mixed, src_mixed)
+        assert_allclose(tc_mixed[sl], tc["mean_flip"])
+
+    # forward and inverse I/O keep the subcortical ids (gh-14460)
+    info = mne.io.read_info(
+        data_path / "MEG" / "sample" / "sample_audvis_trunc_raw.fif"
+    )
+    info = mne.pick_info(info, pick_types(info, meg="mag"))
+    fwd = mne.make_forward_solution(info, None, src_label, make_sphere_model())
+    mne.write_forward_solution(tmp_path / "temp-fwd.fif", fwd)
+    fwd = mne.read_forward_solution(tmp_path / "temp-fwd.fif")
+    inv = mne.minimum_norm.make_inverse_operator(info, fwd, mne.make_ad_hoc_cov(info))
+    mne.minimum_norm.write_inverse_operator(tmp_path / "temp-inv.fif", inv)
+    inv = mne.minimum_norm.read_inverse_operator(tmp_path / "temp-inv.fif")
+    for src_read in (fwd["src"], inv["src"]):
+        assert src_read.kind == "subcortical_surf"
+        assert [s["id"] for s in src_read] == [s["id"] for s in src_label]
+
+    # mesh input: an externally-supplied surface (path or rr/tris dict)
+    rr, tris = read_surface(fname_surf)[:2]
+    src_surface = setup_subcortical_source_space(
+        "sample",
+        surface=fname_surf,
+        subjects_dir=subjects_dir,
+        keep_largest_component=False,
+    )
+    assert len(src_surface) == 1
+    assert src_surface[0]["id"] == FIFF.FIFFV_MNE_SURF_SUBCORTICAL_OFFSET
+    assert src_surface[0]["rr"].shape[0] == rr.shape[0]
+    assert src_surface[0]["ntri"] == len(tris)
+
+    src_surface_dict = setup_subcortical_source_space(
+        "sample",
+        surface=dict(rr=rr, tris=tris),
+        subjects_dir=subjects_dir,
+        keep_largest_component=False,
+    )
+    assert_allclose(src_surface_dict[0]["rr"], src_surface[0]["rr"])
+
+    # I/O roundtrip
+    fname_temp = tmp_path / "subcortical-src.fif"
+    write_source_spaces(fname_temp, src_label)
+    src_read = read_source_spaces(fname_temp)
+    assert len(src_read) == len(src_label)
+    for orig, read in zip(src_label, src_read):
+        assert orig["seg_name"] == read["seg_name"]
+        assert orig["id"] == read["id"]
+        assert_allclose(orig["rr"], read["rr"], atol=1e-6)
+        assert_array_equal(orig["tris"], read["tris"])
+
+
 @pytest.mark.slowtest
 @testing.requires_testing_data
 def test_source_space_exclusive_complete(src_volume_labels):
@@ -760,7 +912,7 @@ def test_read_volume_from_src():
 def test_combine_source_spaces(tmp_path):
     """Test combining source spaces."""
     nib = pytest.importorskip("nibabel")
-    rng = np.random.RandomState(2)
+    rng = np.random.default_rng(2)
     volume_labels = ["Brain-Stem", "Right-Hippocampus"]  # two fairly large
 
     # create a sparse surface source space to ensure all get mapped
@@ -779,7 +931,7 @@ def test_combine_source_spaces(tmp_path):
     )
 
     # setup a discrete source space
-    rr = rng.randint(0, 11, (20, 3)) * 5e-3
+    rr = rng.integers(0, 11, (20, 3)) * 5e-3
     nn = np.zeros(rr.shape)
     nn[:, -1] = 1
     pos = {"rr": rr, "nn": nn}
@@ -909,7 +1061,7 @@ def test_morphed_source_space_return():
     """Test returning a morphed source space to the original subject."""
     # let's create some random data on fsaverage
     pytest.importorskip("nibabel")
-    data = rng.randn(20484, 1)
+    data = rng.standard_normal((20484, 1))
     tmin, tstep = 0, 1.0
     src_fs = read_source_spaces(fname_fs)
     stc_fs = SourceEstimate(

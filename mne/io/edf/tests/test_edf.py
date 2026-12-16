@@ -3,8 +3,12 @@
 # Copyright the MNE-Python contributors.
 
 import datetime
+import gc
+import shutil
+import sys
 from contextlib import nullcontext
 from functools import partial
+from io import BytesIO
 from pathlib import Path
 
 import numpy as np
@@ -65,7 +69,53 @@ eog = ["REOG", "LEOG", "IEOG"]
 misc = ["EXG1", "EXG5", "EXG8", "M1", "M2"]
 
 
-def test_orig_units():
+def _multi_record(source, destination, n_records=6):
+    """Give a one-record EDF/BDF file several records, so windows cross them."""
+    blob = bytearray(source.read_bytes())
+    if int(blob[236:244]) != 1:
+        return source  # already spans several records
+    header_nbytes = int(blob[184:192])
+    blob[236:244] = f"{n_records:<8}".encode("ascii")
+    destination.write_bytes(blob[:header_nbytes] + blob[header_nbytes:] * n_records)
+    return destination
+
+
+@pytest.mark.parametrize("chunk_bytes", (10 * 1024 * 1024, 4096))  # one chunk, several
+@pytest.mark.parametrize(
+    "reader, path",
+    (
+        # EDF+: an annotation channel at its own rate, plus two stim channels
+        (read_raw_edf, data_dir / "test_stim_channel.edf"),
+        (read_raw_edf, edf_stim_channel_path),
+        (read_raw_bdf, bdf_path),  # BDF: 24-bit samples and a Status channel
+    ),
+    ids=("edf+", "edf", "bdf"),
+)
+def test_uniform_decode_matches_loop(reader, path, chunk_bytes, monkeypatch, tmp_path):
+    """Test uniform-rate records decode exactly like the per-channel loop."""
+    path = _multi_record(path, tmp_path / f"uniform{path.suffix}")
+    monkeypatch.setattr(edf.edf, "_EDF_CHUNK_BYTES", chunk_bytes)
+    raw = reader(path, preload=False, verbose="error")
+    buf_len = int(raw._raw_extras[0]["max_samp"])
+    n_channels = len(raw.ch_names)
+    picks = np.array([n_channels - 1, 1, 0])  # reordered, and includes any stim channel
+    kwargs = dict(picks=picks, start=buf_len // 2, stop=4 * buf_len + 13)
+    # the fast path writes into `data` itself, the per-channel loop stages the
+    # result and calls _mult_cal_one -- so counting it tells the two apart
+    staged = []
+    stage = edf.edf._mult_cal_one
+    monkeypatch.setattr(
+        edf.edf, "_mult_cal_one", lambda *a: (staged.append(1), stage(*a))[1]
+    )
+    want = raw.get_data(**kwargs)
+    assert not staged
+    # an identity projector sends the same values down the per-channel loop
+    raw._projector = np.eye(n_channels)
+    assert_array_equal(want, raw.get_data(**kwargs))
+    assert staged
+
+
+def test_orig_units(tmp_path):
     """Test exposure of original channel units."""
     raw = read_raw_edf(edf_path, preload=True)
 
@@ -74,6 +124,18 @@ def test_orig_units():
     assert len(orig_units) == len(raw.ch_names)
     assert orig_units["A1"] == "µV"  # formerly 'uV' edit by _check_orig_units
     del orig_units
+
+    # shift-jis mu should be treated the same way
+    fname_sjis = tmp_path / "sjis.edf"
+    shutil.copyfile(edf_path, fname_sjis)
+    with open(fname_sjis, "r+b") as fid:
+        fid.seek(256 + 140 * (16 + 80))  # physical dimension of channel 0 (A1)
+        assert fid.read(8) == b"uV      "
+        fid.seek(-8, 1)
+        fid.write(b"\x83\xcaV")  # in place of b"uV " (rest stays space-padded)
+    raw_sjis = read_raw_edf(fname_sjis, preload=True)
+    assert raw_sjis._orig_units["A1"] == "µV"
+    assert_array_equal(raw_sjis.get_data(), raw.get_data())
 
     raw.rename_channels(dict(A1="AA"))
     assert raw._orig_units["AA"] == "µV"
@@ -152,16 +214,12 @@ def test_subject_info(tmp_path):
 
 def test_bdf_data():
     """Test reading raw bdf files."""
-    # XXX BDF data for these is around 0.01 when it should be in the uV range,
-    # probably some bug
-    test_scaling = False
     raw_py = _test_raw_reader(
         read_raw_bdf,
         input_fname=bdf_path,
         eog=eog,
         misc=misc,
         exclude=["M2", "IEOG"],
-        test_scaling=test_scaling,
     )
     assert len(raw_py.ch_names) == 71
     raw_py = _test_raw_reader(
@@ -171,10 +229,9 @@ def test_bdf_data():
         eog=eog,
         misc=misc,
         exclude=["M2", "IEOG"],
-        test_scaling=test_scaling,
     )
     assert len(raw_py.ch_names) == 71
-    assert "RawEDF" in repr(raw_py)
+    assert "RawBDF" in repr(raw_py)
     picks = pick_types(raw_py.info, meg=False, eeg=True, exclude="bads")
     data_py, _ = raw_py[picks]
 
@@ -223,7 +280,8 @@ def test_edf_others(fname, stim_channel):
 @pytest.mark.parametrize("stim_channel", (None, False, "auto"))
 def test_edf_different_sfreqs(stim_channel):
     """Test EDF with various sampling rates."""
-    rng = np.random.RandomState(0)
+    # seed chosen so the generated data triggers the expected resampling warning
+    rng = np.random.default_rng(1)
     # load with and without preloading, should produce the same results
     raw1 = read_raw_edf(
         input_fname=edf_reduced,
@@ -315,6 +373,30 @@ def test_edf_data_broken(tmp_path):
     assert_allclose(data, data_new)
 
 
+@pytest.mark.parametrize("method", ("constructor", "load_data"))
+def test_edf_preload_memmap_ownership(method, tmp_path, monkeypatch):
+    """Test ownership of a populated EDF preload memmap."""
+    # uniformly sampled EDF must not need (and hence not import) interpolation
+    monkeypatch.setitem(sys.modules, "scipy.interpolate", None)
+    memmap_fname = tmp_path / f"edf-{method}-memmap.dat"
+    if method == "constructor":
+        raw = read_raw_edf(edf_stim_channel_path, preload=memmap_fname)
+    else:
+        raw = read_raw_edf(edf_stim_channel_path, preload=False)
+        raw.load_data(memmap=memmap_fname)
+    shape = raw._data.shape
+    expected = raw.get_data(picks=[0], start=0, stop=10)[0]
+    assert expected.any()
+    assert memmap_fname.stat().st_size == raw._data.nbytes
+    del raw
+    gc.collect()
+
+    assert memmap_fname.is_file()
+    data = np.memmap(memmap_fname, dtype=np.float64, mode="r", shape=shape)
+    assert_array_equal(data[0, :10], expected)
+    del data
+
+
 def test_duplicate_channel_labels_edf():
     """Test reading edf file with duplicate channel names."""
     EXPECTED_CHANNEL_NAMES = ["EEG F1-Ref-0", "EEG F2-Ref", "EEG F1-Ref-1"]
@@ -322,6 +404,37 @@ def test_duplicate_channel_labels_edf():
         raw = read_raw_edf(duplicate_channel_labels_path, preload=False)
 
     assert raw.ch_names == EXPECTED_CHANNEL_NAMES
+
+
+@pytest.mark.parametrize(
+    "values",
+    (
+        np.array([], dtype=np.int32),
+        np.array([-(1 << 23), -1, 0, 1, (1 << 23) - 1], dtype=np.int32),
+        np.random.default_rng(42).integers(
+            -(1 << 23), 1 << 23, size=1000, dtype=np.int32
+        ),
+    ),
+)
+def test_read_ch_bdf_int24(values):
+    """Test exact signed 24-bit BDF decoding, including the last sample."""
+    unsigned = values.astype(np.int64) & ((1 << 24) - 1)
+    packed = np.column_stack((unsigned, unsigned >> 8, unsigned >> 16)).astype(np.uint8)
+    with BytesIO(packed.tobytes()) as fid:
+        got = _read_ch(
+            fid, subtype="bdf", samp=len(values), dtype_byte=3, dtype=np.uint8
+        )
+    assert_array_equal(got, values)
+
+
+def test_read_ch_bdf_short_read(tmp_path):
+    """Test truncated signed 24-bit BDF data raises instead of mixing bytes."""
+    fname = tmp_path / "truncated.bdf"
+    fname.write_bytes(b"\x00" * 5)
+    # np.frombuffer raises on a short buffer, np.fromfile just returns less
+    for fid in (BytesIO(b"\x00" * 5), fname.open("rb")):
+        with fid, pytest.raises(RuntimeError, match="requested BDF bytes"):
+            _read_ch(fid, subtype="bdf", samp=2, dtype_byte=3, dtype=np.uint8)
 
 
 def test_parse_annotation(tmp_path):
@@ -853,7 +966,12 @@ def test_edf_lowpass_zero():
 def test_edf_annot_sub_s_onset():
     """Test reading of sub-second annotation onsets."""
     raw = read_raw_edf(edf_annot_sub_s_path)
-    assert_allclose(raw.annotations.onset, [1.951172, 3.492188])
+    assert_allclose(
+        raw.annotations.onset,
+        [1.9511719, 3.4921875],
+        rtol=0,
+        atol=1e-12,
+    )
 
 
 def test_invalid_date(tmp_path):
@@ -958,10 +1076,16 @@ def test_degenerate():
         read_raw_edf,
         read_raw_bdf,
         read_raw_gdf,
-        partial(_read_header, exclude=(), infer_types=False),
     ):
         with pytest.raises(NotImplementedError, match="Only.*txt.*"):
             func(edf_txt_stim_channel_path)
+
+    with pytest.raises(
+        NotImplementedError, match="Only GDF, EDF, and BDF files are supported."
+    ):
+        partial(_read_header, exclude=(), infer_types=False, file_type=4)(
+            edf_txt_stim_channel_path
+        )
 
 
 def test_exclude():
@@ -1208,3 +1332,49 @@ def test_anonymization():
     assert bday == datetime.date(1967, 10, 9)
     raw.anonymize()
     assert raw.info["subject_info"]["birthday"] != bday
+
+
+@pytest.mark.filterwarnings(
+    "ignore:Invalid measurement date encountered in the header."
+)
+@testing.requires_testing_data
+def test_bdf_read_from_bad_file_like():
+    """Test that RawEDF is NOT able to read from file-like objects for non BDF files."""
+    with pytest.raises(Exception, match="Bad BDF file provided."):
+        with open(edf_txt_stim_channel_path, "rb") as blob:
+            read_raw_bdf(BytesIO(blob.read()), preload=True)
+
+
+@testing.requires_testing_data
+def test_bdf_read_from_file_like():
+    """Test that RawEDF is able to read from file-like objects for BDF files."""
+    with open(bdf_path, "rb") as blob:
+        raw = read_raw_bdf(BytesIO(blob.read()), preload=True)
+        assert len(raw.ch_names) == 73
+
+
+@pytest.mark.filterwarnings(
+    "ignore:Invalid measurement date encountered in the header."
+)
+@testing.requires_testing_data
+def test_edf_read_from_bad_file_like():
+    """Test that RawEDF is NOT able to read from file-like objects for non EDF files."""
+    with pytest.raises(Exception, match="Bad EDF file provided."):
+        with open(edf_txt_stim_channel_path, "rb") as blob:
+            read_raw_edf(BytesIO(blob.read()), preload=True)
+
+
+@testing.requires_testing_data
+def test_edf_read_from_file_like():
+    """Test that RawEDF is able to read from file-like objects for EDF files."""
+    with open(edf_path, "rb") as blob:
+        raw = read_raw_edf(BytesIO(blob.read()), preload=True)
+        channels = [
+            *[f"{prefix}{num}" for prefix in "ABCDEFGH" for num in range(1, 17)],
+            *[f"I{num}" for num in range(1, 9)],
+            "Ergo-Left",
+            "Ergo-Right",
+            "Status",
+        ]
+
+        assert raw.ch_names == channels

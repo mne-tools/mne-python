@@ -3,6 +3,7 @@
 # Copyright the MNE-Python contributors.
 
 import datetime
+import gc
 import os
 import pathlib
 import pickle
@@ -35,8 +36,16 @@ from mne._fiff.tag import _read_tag_header, read_tag
 from mne.annotations import Annotations
 from mne.datasets import testing
 from mne.filter import filter_data
-from mne.io import RawArray, base, concatenate_raws, match_channel_orders, read_raw_fif
+from mne.io import (
+    RawArray,
+    base,
+    concatenate_raws,
+    match_channel_orders,
+    read_raw,
+    read_raw_fif,
+)
 from mne.io.tests.test_raw import _test_concat, _test_raw_reader
+from mne.transforms import Transform
 from mne.utils import (
     _dt_to_stamp,
     _record_warnings,
@@ -314,7 +323,8 @@ def test_multiple_files(tmp_path):
     )
     _compare_combo(raw, raw_combo, times, n_times)
     raw_combo = concatenate_raws(
-        [read_raw_fif(f) for f in [fif_fname, fif_fname]], preload="memmap8.dat"
+        [read_raw_fif(f) for f in [fif_fname, fif_fname]],
+        preload=tmp_path / "memmap8.dat",
     )
     _compare_combo(raw, raw_combo, times, n_times)
     assert raw[:, :][0].shape[1] * 2 == raw_combo0[:, :][0].shape[1]
@@ -348,13 +358,13 @@ def test_multiple_files(tmp_path):
 
     raw_combo = concatenate_raws(
         [read_raw_fif(fif_fname, preload=False), read_raw_fif(fif_fname, preload=True)],
-        preload="memmap3.dat",
+        preload=tmp_path / "memmap3.dat",
     )
     _compare_combo(raw, raw_combo, times, n_times)
 
     raw_combo = concatenate_raws(
         [read_raw_fif(fif_fname, preload=True), read_raw_fif(fif_fname, preload=True)],
-        preload="memmap4.dat",
+        preload=tmp_path / "memmap4.dat",
     )
     _compare_combo(raw, raw_combo, times, n_times)
 
@@ -363,7 +373,7 @@ def test_multiple_files(tmp_path):
             read_raw_fif(fif_fname, preload=False),
             read_raw_fif(fif_fname, preload=False),
         ],
-        preload="memmap5.dat",
+        preload=tmp_path / "memmap5.dat",
     )
     _compare_combo(raw, raw_combo, times, n_times)
 
@@ -408,7 +418,7 @@ def test_concatenate_raws(on_mismatch):
 
 def _create_toy_data(n_channels=3, sfreq=250, seed=None):
     rng = np.random.default_rng(seed)
-    data = rng.standard_normal(size=(n_channels, 50 * sfreq)) * 5e-6
+    data = rng.normal(scale=5e-6, size=(n_channels, 50 * sfreq))
     info = create_info(n_channels, sfreq, "eeg")
     return RawArray(data, info)
 
@@ -485,6 +495,25 @@ def test_concatenate_raws_order():
     raw_concat = concatenate_raws(raws)
     ch0 = raw_concat.get_data(picks=["0"])
     assert np.all(ch0 == 0)
+
+
+def test_concatenate_raws_different_subtypes(tmp_path):
+    """Test concatenating raws with different subtypes."""
+    sfreq = 100.0
+    ch_names = ["EEG 001", "EEG 002"]
+    ch_types = ["eeg"] * 2
+    info = create_info(ch_names=ch_names, sfreq=sfreq, ch_types=ch_types)
+    rng = np.random.default_rng(0)
+    data = rng.standard_normal((len(ch_names), 1000))
+
+    raw_array = RawArray(data, info)
+    raw_array.save(tmp_path / "temp_raw.fif", overwrite=True)
+    raw_fiff = read_raw_fif(tmp_path / "temp_raw.fif", preload=True)
+
+    result = concatenate_raws([raw_fiff, raw_array])
+    assert isinstance(result, RawArray)
+    assert result.preload
+    assert result.n_times == 2 * data.shape[1]
 
 
 @testing.requires_testing_data
@@ -711,6 +740,13 @@ def test_bids_split_files(tmp_path):
     raw.save(bids_path, **save_kwargs)
     for want_path in want_paths:
         assert want_path.is_file(), want_path
+    # Ensure round-trip reading works when passed a BIDSPath with split=None
+    # (Issue #11900)
+    raw_read = read_raw_fif(bids_path)
+    assert raw_read.n_times == raw.n_times
+    assert len(raw_read.filenames) == 4
+    raw_read_gen = read_raw(bids_path)
+    assert raw_read_gen.n_times == raw.n_times
 
 
 def _err(*args, **kwargs):
@@ -778,7 +814,7 @@ def test_load_bad_channels(tmp_path):
 @testing.requires_testing_data
 def test_io_raw(tmp_path):
     """Test IO for raw data (Neuromag)."""
-    rng = np.random.RandomState(0)
+    rng = np.random.default_rng(0)
     # test unicode io
     for chars in ["äöé", "a"]:
         with read_raw_fif(fif_fname) as r:
@@ -795,7 +831,7 @@ def test_io_raw(tmp_path):
     raw = read_raw_fif(fif_fname).crop(0, 3.5)
     raw.load_data()
     # put in some data that we know the values of
-    data = rng.randn(raw._data.shape[0], raw._data.shape[1])
+    data = rng.standard_normal((raw._data.shape[0], raw._data.shape[1]))
     raw._data[:, :] = data
     # save it somewhere
     fname = tmp_path / "test_copy_raw.fif"
@@ -915,11 +951,11 @@ def test_io_raw_additional(fname_in, fname_out, tmp_path):
 @pytest.mark.parametrize("dtype", ("complex128", "complex64"))
 def test_io_complex(tmp_path, dtype):
     """Test IO with complex data types."""
-    rng = np.random.RandomState(0)
+    rng = np.random.default_rng(0)
     n_ch = 5
     raw = read_raw_fif(fif_fname).crop(0, 1).pick(np.arange(n_ch)).load_data()
     data_orig = raw.get_data()
-    imag_rand = np.array(1j * rng.randn(n_ch, len(raw.times)), dtype=dtype)
+    imag_rand = np.array(1j * rng.standard_normal((n_ch, len(raw.times))), dtype=dtype)
     raw_cp = raw.copy()
     raw_cp._data = np.array(raw_cp._data, dtype)
     raw_cp._data += imag_rand
@@ -937,9 +973,9 @@ def test_io_complex(tmp_path, dtype):
 
 
 @testing.requires_testing_data
-def test_getitem():
+def test_getitem(tmp_path):
     """Test getitem/indexing of Raw."""
-    for preload in [False, True, "memmap1.dat"]:
+    for preload in [False, True, tmp_path / "memmap1.dat"]:
         raw = read_raw_fif(fif_fname, preload=preload)
         data, times = raw[0, :]
         data1, times1 = raw[0]
@@ -1058,16 +1094,18 @@ def test_proj(tmp_path):
 
 
 @testing.requires_testing_data
-@pytest.mark.parametrize("preload", [False, True, "memmap2.dat"])
+@pytest.mark.parametrize("preload", [False, True, "memmap"])
 def test_preload_modify(preload, tmp_path):
     """Test preloading and modifying data."""
-    rng = np.random.RandomState(0)
+    if preload == "memmap":
+        preload = tmp_path / "memmap2.dat"
+    rng = np.random.default_rng(0)
     raw = read_raw_fif(fif_fname, preload=preload)
 
     nsamp = raw.last_samp - raw.first_samp + 1
     picks = pick_types(raw.info, meg="grad", exclude="bads")
 
-    data = rng.randn(len(picks), nsamp // 2)
+    data = rng.standard_normal((len(picks), nsamp // 2))
 
     try:
         raw[picks, : nsamp // 2] = data
@@ -1157,8 +1195,14 @@ def test_filter():
     # do a very simple check on line filtering
     raw_bs = raw.copy().filter(60.0 + trans, 60.0 - trans, **filter_params)
     data_bs, _ = raw_bs[picks, :]
+    notch_freq = 60.0
     raw_notch = raw.copy().notch_filter(
-        60.0, picks=picks, n_jobs=2, method="fir", trans_bandwidth=2 * trans
+        notch_freq,
+        notch_widths=notch_freq / 200.0,
+        picks=picks,
+        n_jobs=2,
+        method="fir",
+        trans_bandwidth=2 * trans,
     )
     data_notch, _ = raw_notch[picks, :]
     assert_array_almost_equal(data_bs, data_notch, sig_dec_notch)
@@ -1173,8 +1217,9 @@ def test_filter():
     assert_array_almost_equal(data, data_notch, sig_dec_notch_fit)
 
     # filter should set the "lowpass" and "highpass" parameters
+    rng = np.random.default_rng(0)
     raw = RawArray(
-        np.random.randn(3, 1000), create_info(3, 1000.0, ["eeg"] * 2 + ["stim"])
+        rng.standard_normal((3, 1000)), create_info(3, 1000.0, ["eeg"] * 2 + ["stim"])
     )
     with raw.info._unlock():
         raw.info["lowpass"] = raw.info["highpass"] = None
@@ -1487,7 +1532,8 @@ def test_resample(tmp_path, preload, n, npad, method):
     assert raw_resampled is raw
 
     # resample should still work even when no stim channel is present
-    raw = RawArray(np.random.randn(1, 100), create_info(1, 100, ["eeg"]))
+    rng = np.random.default_rng(0)
+    raw = RawArray(rng.standard_normal((1, 100)), create_info(1, 100, ["eeg"]))
     with raw.info._unlock():
         raw.info["lowpass"] = 50.0
     raw.resample(10, **kwargs)
@@ -1620,7 +1666,7 @@ def test_to_data_frame_time_format(time_format):
 
 def test_add_channels():
     """Test raw splitting / re-appending channel types."""
-    rng = np.random.RandomState(0)
+    rng = np.random.default_rng(0)
     raw = read_raw_fif(test_fif_fname).crop(0, 1).load_data()
     assert raw._orig_units == {}
     raw_nopre = read_raw_fif(test_fif_fname, preload=False)
@@ -1642,8 +1688,9 @@ def test_add_channels():
 
     # Testing force updates
     raw_arr_info = create_info(["1", "2"], raw_meg.info["sfreq"], "eeg")
-    orig_head_t = raw_arr_info["dev_head_t"]
-    raw_arr = rng.randn(2, raw_eeg.n_times)
+    assert raw_arr_info["dev_head_t"] is None
+    orig_head_t = Transform("meg", "head")
+    raw_arr = rng.standard_normal((2, raw_eeg.n_times))
     raw_arr = RawArray(raw_arr, raw_arr_info)
     # This should error because of conflicts in Info
     raw_arr.info["dev_head_t"] = orig_head_t
@@ -1972,11 +2019,15 @@ def test_equalize_channels():
 
 def test_memmap(tmp_path):
     """Test some interesting memmapping cases."""
+    # a couple of seconds is plenty to exercise the memmap bookkeeping, and
+    # keeps the four on-disk memmaps below from adding up to ~200 MB
+    short_fname = tmp_path / "short_raw.fif"
+    read_raw_fif(test_fif_fname).crop(0, 2).save(short_fname)
     # concatenate_raw
     memmaps = [str(tmp_path / str(ii)) for ii in range(4)]
-    raw_0 = read_raw_fif(test_fif_fname, preload=memmaps[0])
+    raw_0 = read_raw_fif(short_fname, preload=memmaps[0])
     assert raw_0._data.filename == memmaps[0]
-    raw_1 = read_raw_fif(test_fif_fname, preload=memmaps[1])
+    raw_1 = read_raw_fif(short_fname, preload=memmaps[1])
     assert raw_1._data.filename == memmaps[1]
     raw_0.append(raw_1, preload=memmaps[2])
     assert raw_0._data.filename == memmaps[2]
@@ -1998,7 +2049,7 @@ def test_memmap(tmp_path):
     # now let's see if .copy() actually works; it does, but eventually
     # we should make it optionally memmap to a new filename rather than
     # create an in-memory version (filename=None)
-    raw_0 = read_raw_fif(test_fif_fname, preload=memmaps[3])
+    raw_0 = read_raw_fif(short_fname, preload=memmaps[3])
     assert raw_0._data.filename == memmaps[3]
     assert raw_0._data[:1, 3:5].all()
     raw_1 = raw_0.copy()
@@ -2007,6 +2058,9 @@ def test_memmap(tmp_path):
     raw_0._data[:] = 0.0
     assert not raw_0._data.any()
     assert raw_1._data[:1, 3:5].all()
+    del raw_0, raw_1
+    gc.collect()
+    assert Path(memmaps[3]).is_file()
     # other things like drop_channels and crop work but do not use memmapping,
     # eventually we might want to add support for some of these as users
     # require them.
@@ -2090,6 +2144,15 @@ def test_file_like(kind, preload, split, tmp_path):
     assert file_fid.closed
 
 
+def test_file_like_auto_preload_rejected(tmp_path, monkeypatch):
+    """Test that automatic caching cannot misidentify a named stream."""
+    monkeypatch.setenv("MNE_CACHE_DIR", str(tmp_path))
+    stream = BytesIO(test_fif_fname.read_bytes())
+    stream.name = str(test_fif_fname)
+    with pytest.raises(ValueError, match="stable source files"):
+        read_raw_fif(stream, preload="auto")
+
+
 def test_str_like():
     """Test handling with str-like objects."""
     fname = pathlib.Path(test_fif_fname)
@@ -2120,7 +2183,7 @@ def test_bad_acq(fname):
 
 @testing.requires_testing_data
 @pytest.mark.skipif(
-    platform.system() not in ("Linux", "Darwin"), reason="Needs proper symlinking"
+    platform.system() not in ("Linux", "Darwin"), reason="Bad symlinking on Windows"
 )
 def test_split_symlink(tmp_path):
     """Test split files with symlinks."""
@@ -2207,3 +2270,20 @@ def test_fif_files(fname):
         test_kwargs=False,
         test_preloading=False,
     )
+
+
+def test_save_file_like():
+    """Test saving raw data to binary file-like objects."""
+    raw = read_raw_fif(test_fif_fname, preload=True)
+    cropped = raw.copy().crop(0, 1).pick(raw.ch_names[:2])
+    out = BytesIO()
+    assert cropped.save(out) == []
+    assert not out.closed
+    assert_allclose(
+        read_raw_fif(out, preload=True).get_data(),
+        cropped.get_data(),
+        rtol=1e-6,
+        atol=1e-20,
+    )
+    with pytest.raises(ValueError, match="Cannot split file-like output"):
+        raw.save(BytesIO(), buffer_size_sec=0.5, split_size="5MB")

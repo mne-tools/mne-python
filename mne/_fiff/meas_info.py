@@ -7,14 +7,23 @@ import datetime
 import operator
 import re
 import string
+import weakref
 from collections import Counter, OrderedDict
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from copy import deepcopy
 from functools import partial
 from io import BytesIO
+from os import PathLike
 from textwrap import shorten
+from typing import IO, TYPE_CHECKING, Any, Literal, Self
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from matplotlib.axes import Axes
+    from mpl_toolkits.mplot3d.axes3d import Axes3D
+
+    from ..channels.montage import DigMontage
 
 from ..defaults import _handle_default
 from ..html_templates import _get_html_template
@@ -22,19 +31,23 @@ from ..utils import (
     _check_fname,
     _check_on_missing,
     _check_option,
+    _check_sphere,
     _dt_to_stamp,
     _on_missing,
     _pl,
     _stamp_to_dt,
     _validate_type,
+    _verbose_control,
     check_fname,
-    fill_doc,
+    fill_doc_static,
     logger,
     object_diff,
     repr_html,
-    verbose,
+    verbose_static,
     warn,
 )
+from ..utils._bunch import NamedFloat, NamedInt
+from ..utils._typing import CoordFrameStr, LogLevel, RaiseWarnIgnore, SphereT
 from ._digitization import (
     DigPoint,
     _dig_kind_ints,
@@ -57,7 +70,12 @@ from .pick import (
     get_channel_type_constants,
     pick_types,
 )
-from .proc_history import _read_proc_history, _write_proc_history
+from .proc_history import (
+    _read_mf_data,
+    _read_proc_history,
+    _write_mf_data,
+    _write_proc_history,
+)
 from .proj import (
     Projection,
     _normalize_proj,
@@ -78,7 +96,7 @@ from .tag import (
 from .tree import dir_tree_find
 from .write import (
     DATE_NONE,
-    _safe_name_list,
+    _safe_read_name_list,
     end_block,
     start_and_end_file,
     start_block,
@@ -90,6 +108,7 @@ from .write import (
     write_id,
     write_int,
     write_julian,
+    write_layer_struct,
     write_name_list_sanitized,
     write_string,
 )
@@ -110,6 +129,12 @@ _SCALAR_CH_KEYS = (
 _ALL_CH_KEYS_SET = set(_SCALAR_CH_KEYS + ("loc", "ch_name"))
 # XXX we need to require these except when doing simplify_info
 _MIN_CH_KEYS_SET = set(("kind", "cal", "unit", "loc", "ch_name"))
+
+
+def _get_info_or_self(obj: Any) -> "Info":
+    """Get Info from MNE objects, unless `obj` itself is an Info object."""
+    info = getattr(obj, "info", obj)
+    return info
 
 
 def _get_valid_units():
@@ -267,7 +292,7 @@ def _get_valid_units():
     return tuple(valid_units)
 
 
-@verbose
+@_verbose_control
 def _unique_channel_names(ch_names, max_length=None, verbose=None):
     """Ensure unique channel names."""
     suffixes = tuple(string.ascii_lowercase)
@@ -313,8 +338,8 @@ def _unique_channel_names(ch_names, max_length=None, verbose=None):
 class MontageMixin:
     """Mixin for Montage getting and setting."""
 
-    @fill_doc
-    def get_montage(self):
+    @fill_doc_static()
+    def get_montage(self) -> "DigMontage | None":
         """Get a DigMontage from instance.
 
         Returns
@@ -325,7 +350,7 @@ class MontageMixin:
         from ..channels.montage import make_dig_montage
         from ..transforms import _frame_to_str
 
-        info = self if isinstance(self, Info) else self.info
+        info = _get_info_or_self(self)
         if info["dig"] is None:
             return None
         # obtain coord_frame, and landmark coords
@@ -375,28 +400,55 @@ class MontageMixin:
         )
         return montage
 
-    @verbose
+    @verbose_static("montage", "match_case", "match_alias", "on_missing_montage")
     def set_montage(
         self,
-        montage,
-        match_case=True,
-        match_alias=False,
-        on_missing="raise",
-        verbose=None,
-    ):
-        """Set %(montage_types)s channel positions and digitization points.
+        montage: "DigMontage | str | None",
+        match_case: bool = True,
+        match_alias: bool | dict[str, str] = False,
+        on_missing: RaiseWarnIgnore = "raise",
+        verbose: LogLevel = None,
+    ) -> Self:
+        """Set EEG/sEEG/ECoG/DBS/fNIRS channel positions and digitization points.
 
         Parameters
         ----------
-        %(montage)s
-        %(match_case)s
-        %(match_alias)s
-        %(on_missing_montage)s
-        %(verbose)s
+        montage : None | str | DigMontage
+            A montage containing channel positions. If a string or
+            :class:`~mne.channels.DigMontage` is
+            specified, the existing channel information will be updated with the
+            channel positions from the montage. Valid strings are the names of the
+            built-in montages that ship with MNE-Python; you can list those via
+            :func:`mne.channels.get_builtin_montages`.
+            If ``None`` (default), the channel positions will be removed from the
+            :class:`~mne.Info`.
+        match_case : bool
+            If True (default), channel name matching will be case sensitive.
+
+            .. versionadded:: 0.20
+        match_alias : bool | dict
+            Whether to use a lookup table to match unrecognized channel location names
+            to their known aliases. If True, uses the mapping in
+            ``mne.io.constants.CHANNEL_LOC_ALIASES``. If a :class:`dict` is passed, it
+            will be used instead, and should map from non-standard channel names to
+            names in the specified ``montage``. Default is ``False``.
+
+            .. versionadded:: 0.23
+        on_missing : 'raise' | 'warn' | 'ignore'
+            Can be ``'raise'`` (default) to raise an error, ``'warn'`` to emit a
+            warning, or ``'ignore'`` to ignore
+            when channels have missing coordinates.
+
+            .. versionadded:: 0.20.1
+        verbose : bool | str | int | None
+            Control verbosity of the logging output. If ``None``, use the default
+            verbosity level. See the :ref:`logging documentation <tut-logging>` and
+            :func:`mne.verbose` for details. Should only be passed as a keyword
+            argument.
 
         Returns
         -------
-        inst : instance of Raw | Epochs | Evoked
+        inst : same type as the input data
             The instance, modified in-place.
 
         See Also
@@ -408,7 +460,7 @@ class MontageMixin:
         Notes
         -----
         .. warning::
-            Only %(montage_types)s channels can have their positions set using
+            Only EEG/sEEG/ECoG/DBS/fNIRS channels can have their positions set using
             a montage. Other channel types (e.g., MEG channels) should have
             their positions defined properly using their data reading
             functions.
@@ -424,8 +476,72 @@ class MontageMixin:
 
         from ..channels.montage import _set_montage
 
-        info = self if isinstance(self, Info) else self.info
+        info = _get_info_or_self(self)
         _set_montage(info, montage, match_case, match_alias, on_missing)
+        return self
+
+    @fill_doc_static("sphere_topomap_auto")
+    def set_head_sphere(
+        self,
+        sphere: SphereT = None,
+    ) -> Self:
+        """Store the head sphere used to draw topomaps in the measurement info.
+
+        Parameters
+        ----------
+        sphere : float | array-like of float | instance of ConductorModel | {"auto", "cardinal", "eeg", "extra", "hpi", "eeglab"} | list of str | None
+            The sphere parameters to use for the head outline.
+            Can be array-like of shape (4,) to give the X/Y/Z origin and radius in
+            meters, or a single float to give just the radius (origin assumed 0, 0, 0).
+            Can also be an instance of a spherical :class:`~mne.bem.ConductorModel` to
+            use the origin and radius from that object.
+            Can also be a ``str``, in which case:
+
+            - ``'auto'``: the sphere is fit to external digitization points first, and
+              to external + EEG digitization points if the former fails.
+
+            - ``'eeglab'``: the head circle is defined by EEG electrodes ``'Fpz'``,
+              ``'Oz'``, ``'T7'``, and ``'T8'`` (if ``'Fpz'`` is not present, it will be
+              approximated from the coordinates of ``'Oz'``).
+
+              - ``'extra'``: the sphere is fit to external digitization points.
+
+              - ``'eeg'``: the sphere is fit to EEG digitization points.
+
+              - ``'cardinal'``: the sphere is fit to cardinal digitization points.
+
+              - ``'hpi'``: the sphere is fit to HPI coil digitization points.
+
+            Can also be a list of ``str``, in which case the sphere is fit to the
+            specified digitization points, which can be any combination of ``'extra'``,
+            ``'eeg'``, ``'cardinal'``, and ``'hpi'``, as specified above.
+            ``None`` (the default) will look for an existing head outline in the
+            ``.info`` dictionary and use that. If no outline is present, it is
+            equivalent to ``'auto'`` when enough extra digitization points are
+            available, and ``(0, 0, 0, 0.095)`` otherwise.
+
+            .. versionadded:: 0.20
+            .. versionchanged:: 1.1 Added ``'eeglab'`` option.
+            .. versionchanged:: 1.11 Added ``'extra'``, ``'eeg'``, ``'cardinal'``,
+               ``'hpi'`` and list of ``str`` options.
+
+        Returns
+        -------
+        inst : instance of Raw | Epochs | Evoked | Info
+            The instance, modified in place.
+
+        Notes
+        -----
+        The sphere is stored in ``inst.info["head_sphere"]`` and saved to disk as a
+        single-layer spherically symmetric conductor model. Functions that take a
+        ``sphere`` argument use it when ``sphere=None`` is passed.
+
+        .. versionadded:: 1.14
+        """  # noqa: E501
+        info = _get_info_or_self(self)
+        sphere = _check_sphere(sphere, info)
+        with info._unlock():
+            info["head_sphere"] = sphere
         return self
 
 
@@ -433,9 +549,9 @@ channel_type_constants = get_channel_type_constants(include_defaults=True)
 _human2fiff = {
     k: v.get("kind", FIFF.FIFFV_COIL_NONE) for k, v in channel_type_constants.items()
 }
-_human2unit = {
+_human2unit: dict[str, NamedInt] = {
     k: v.get("unit", FIFF.FIFF_UNIT_NONE) for k, v in channel_type_constants.items()
-}
+}  # type: ignore (chpi has `kind: list[NamedInt]` but here we only take `unit`)
 _unit2human = {
     FIFF.FIFF_UNIT_V: "V",
     FIFF.FIFF_UNIT_T: "T",
@@ -444,6 +560,7 @@ _unit2human = {
     FIFF.FIFF_UNIT_NONE: "NA",
     FIFF.FIFF_UNIT_CEL: "C",
     FIFF.FIFF_UNIT_S: "S",
+    FIFF.FIFF_UNIT_SEC: "s",
     FIFF.FIFF_UNIT_PX: "px",
 }
 
@@ -476,7 +593,7 @@ class SetChannelsMixin(MontageMixin):
         -----
         .. versionadded:: 0.9.0
         """
-        info = self if isinstance(self, Info) else self.info
+        info = _get_info_or_self(self)
         picks = _picks_to_idx(info, picks)
         chs = info["chs"]
         pos = np.array([chs[k]["loc"][:3] for k in picks])
@@ -501,7 +618,7 @@ class SetChannelsMixin(MontageMixin):
         -----
         .. versionadded:: 0.9.0
         """
-        info = self if isinstance(self, Info) else self.info
+        info = _get_info_or_self(self)
         if len(pos) != len(names):
             raise ValueError(
                 "Number of channel positions not equal to the number of names given."
@@ -513,15 +630,21 @@ class SetChannelsMixin(MontageMixin):
             )
             raise ValueError(msg)
         for name, p in zip(names, pos):
-            if name in self.ch_names:
-                idx = self.ch_names.index(name)
+            if name in info.ch_names:
+                idx = info.ch_names.index(name)
                 info["chs"][idx]["loc"][:3] = p
             else:
                 msg = f"{name} was not found in the info. Cannot be updated."
                 raise ValueError(msg)
 
-    @verbose
-    def set_channel_types(self, mapping, *, on_unit_change="warn", verbose=None):
+    @verbose_static()
+    def set_channel_types(
+        self,
+        mapping: dict[str, str],
+        *,
+        on_unit_change: RaiseWarnIgnore = "warn",
+        verbose: LogLevel = None,
+    ) -> Self:
         """Specify the sensor types of channels.
 
         Parameters
@@ -534,11 +657,15 @@ class SetChannelsMixin(MontageMixin):
             automatically to match the new sensor type.
 
             .. versionadded:: 1.4
-        %(verbose)s
+        verbose : bool | str | int | None
+            Control verbosity of the logging output. If ``None``, use the default
+            verbosity level. See the :ref:`logging documentation <tut-logging>` and
+            :func:`mne.verbose` for details. Should only be passed as a keyword
+            argument.
 
         Returns
         -------
-        inst : instance of Raw | Epochs | Evoked
+        inst : same type as the input data
             The instance (modified in place).
 
             .. versionchanged:: 0.20
@@ -558,7 +685,7 @@ class SetChannelsMixin(MontageMixin):
 
         .. versionadded:: 0.9.0
         """
-        info = self if isinstance(self, Info) else self.info
+        info = _get_info_or_self(self)
         ch_names = info["ch_names"]
 
         # first check and assemble clean mappings of index and name
@@ -625,18 +752,48 @@ class SetChannelsMixin(MontageMixin):
 
         return self
 
-    @verbose
-    def rename_channels(self, mapping, allow_duplicates=False, *, verbose=None):
+    @verbose_static("mapping_rename_channels_duplicates", "on_missing_ch_names")
+    def rename_channels(
+        self,
+        mapping: dict[str, str] | Callable[[str], str],
+        allow_duplicates: bool = False,
+        *,
+        on_missing: RaiseWarnIgnore = "raise",
+        verbose: LogLevel = None,
+    ) -> Self:
         """Rename channels.
 
         Parameters
         ----------
-        %(mapping_rename_channels_duplicates)s
-        %(verbose)s
+        mapping : dict | callable
+            A dictionary mapping the old channel to a new channel name
+            e.g. ``{'EEG061' : 'EEG161'}``. Can also be a callable function
+            that takes and returns a string.
+
+            .. versionchanged:: 0.10.0
+               Support for a callable function.
+        allow_duplicates : bool
+            If True (default False), allow duplicates, which will automatically
+            be renamed with ``-N`` at the end.
+
+            .. versionadded:: 0.22.0
+        on_missing : 'raise' | 'warn' | 'ignore'
+            Can be ``'raise'`` (default) to raise an error, ``'warn'`` to emit a
+            warning, or ``'ignore'`` to ignore
+            when entries in ch_names are not present in the raw instance.
+
+            .. versionadded:: 0.23.0
+
+            .. versionadded:: 1.11.0
+        verbose : bool | str | int | None
+            Control verbosity of the logging output. If ``None``, use the default
+            verbosity level. See the :ref:`logging documentation <tut-logging>` and
+            :func:`mne.verbose` for details. Should only be passed as a keyword
+            argument.
 
         Returns
         -------
-        inst : instance of Raw | Epochs | Evoked
+        inst : same type as the input data
             The instance (modified in place).
 
             .. versionchanged:: 0.20
@@ -649,10 +806,10 @@ class SetChannelsMixin(MontageMixin):
         from ..channels.channels import rename_channels
         from ..io import BaseRaw
 
-        info = self if isinstance(self, Info) else self.info
+        info = _get_info_or_self(self)
 
         ch_names_orig = list(info["ch_names"])
-        rename_channels(info, mapping, allow_duplicates)
+        rename_channels(info, mapping, allow_duplicates, on_missing=on_missing)
 
         # Update self._orig_units for Raw
         if isinstance(self, BaseRaw):
@@ -667,27 +824,32 @@ class SetChannelsMixin(MontageMixin):
 
         return self
 
-    @verbose
+    @verbose_static("sphere_topomap_auto")
     def plot_sensors(
         self,
-        kind="topomap",
-        ch_type=None,
-        title=None,
-        show_names=False,
-        ch_groups=None,
-        to_sphere=True,
-        axes=None,
-        block=False,
-        show=True,
-        sphere=None,
+        kind: Literal["topomap", "3d", "select"] = "topomap",
+        ch_type: Literal["mag", "grad", "eeg", "seeg", "dbs", "ecog", "all"]
+        | None = None,
+        title: str | None = None,
+        show_names: bool
+        | np.ndarray[tuple[int], np.dtype[np.str_]]  # 1D array of str
+        | Sequence[str] = False,
+        ch_groups: Literal["position"]
+        | np.ndarray[tuple[int, int], np.dtype[np.integer]]
+        | None = None,
+        to_sphere: bool = True,
+        axes: "Axes | Axes3D | None" = None,
+        block: bool | None = None,
+        show: bool = True,
+        sphere: SphereT = None,
         *,
-        verbose=None,
-    ):
+        verbose: LogLevel = None,
+    ) -> "Any":
         """Plot sensor positions.
 
         Parameters
         ----------
-        kind : str
+        kind : 'topomap' | '3d' | 'select'
             Whether to plot the sensors as 3d, topomap or as an interactive
             sensor selection dialog. Available options 'topomap', '3d',
             'select'. If 'select', a set of channels can be selected
@@ -701,8 +863,8 @@ class SetChannelsMixin(MontageMixin):
             None (default), then channels are chosen in the order given above.
         title : str | None
             Title for the figure. If None (default), equals to ``'Sensor
-            positions (%%s)' %% ch_type``.
-        show_names : bool | array of str
+            positions (%s)' % ch_type``.
+        show_names : bool | array-like of str, shape (n_names,)
             Whether to display all channel names. If an array, only the channel
             names in the array are shown. Defaults to False.
         ch_groups : 'position' | array of shape (n_ch_groups, n_picks) | None
@@ -723,15 +885,60 @@ class SetChannelsMixin(MontageMixin):
             instance of Axes3D. If None (default), a new axes will be created.
 
             .. versionadded:: 0.13.0
-        block : bool
-            Whether to halt program execution until the figure is closed.
-            Defaults to False.
+        block : bool | None
+            Whether to halt program execution until the figure is closed. By default
+            (``None``) this follows :func:`matplotlib.pyplot.show`: it blocks unless
+            Matplotlib's interactive mode is on (see :func:`matplotlib.pyplot.ion`), in
+            which case it returns immediately. Set to ``True`` to force blocking, which
+            is useful with ``kind="select"`` to collect the interactive selection
+            synchronously when interactive mode is on.
 
             .. versionadded:: 0.13.0
+            .. versionchanged:: 1.13
+               The default changed from ``False`` to ``None`` (follow
+               Matplotlib).
         show : bool
             Show figure if True. Defaults to True.
-        %(sphere_topomap_auto)s
-        %(verbose)s
+        sphere : float | array-like of float | instance of ConductorModel | {"auto", "cardinal", "eeg", "extra", "hpi", "eeglab"} | list of str | None
+            The sphere parameters to use for the head outline.
+            Can be array-like of shape (4,) to give the X/Y/Z origin and radius in
+            meters, or a single float to give just the radius (origin assumed 0, 0, 0).
+            Can also be an instance of a spherical :class:`~mne.bem.ConductorModel` to
+            use the origin and radius from that object.
+            Can also be a ``str``, in which case:
+
+            - ``'auto'``: the sphere is fit to external digitization points first, and
+              to external + EEG digitization points if the former fails.
+
+            - ``'eeglab'``: the head circle is defined by EEG electrodes ``'Fpz'``,
+              ``'Oz'``, ``'T7'``, and ``'T8'`` (if ``'Fpz'`` is not present, it will be
+              approximated from the coordinates of ``'Oz'``).
+
+              - ``'extra'``: the sphere is fit to external digitization points.
+
+              - ``'eeg'``: the sphere is fit to EEG digitization points.
+
+              - ``'cardinal'``: the sphere is fit to cardinal digitization points.
+
+              - ``'hpi'``: the sphere is fit to HPI coil digitization points.
+
+            Can also be a list of ``str``, in which case the sphere is fit to the
+            specified digitization points, which can be any combination of ``'extra'``,
+            ``'eeg'``, ``'cardinal'``, and ``'hpi'``, as specified above.
+            ``None`` (the default) will look for an existing head outline in the
+            ``.info`` dictionary and use that. If no outline is present, it is
+            equivalent to ``'auto'`` when enough extra digitization points are
+            available, and ``(0, 0, 0, 0.095)`` otherwise.
+
+            .. versionadded:: 0.20
+            .. versionchanged:: 1.1 Added ``'eeglab'`` option.
+            .. versionchanged:: 1.11 Added ``'extra'``, ``'eeg'``, ``'cardinal'``,
+               ``'hpi'`` and list of ``str`` options.
+        verbose : bool | str | int | None
+            Control verbosity of the logging output. If ``None``, use the default
+            verbosity level. See the :ref:`logging documentation <tut-logging>` and
+            :func:`mne.verbose` for details. Should only be passed as a keyword
+            argument.
 
         Returns
         -------
@@ -751,11 +958,11 @@ class SetChannelsMixin(MontageMixin):
         :func:`mne.viz.plot_alignment`.
 
         .. versionadded:: 0.12.0
-        """
+        """  # noqa: E501
         from ..viz.utils import plot_sensors
 
         return plot_sensors(
-            self if isinstance(self, Info) else self.info,
+            _get_info_or_self(self),
             kind=kind,
             ch_type=ch_type,
             title=title,
@@ -769,40 +976,97 @@ class SetChannelsMixin(MontageMixin):
             verbose=verbose,
         )
 
-    @verbose
-    def anonymize(self, daysback=None, keep_his=False, verbose=None):
+    @verbose_static(
+        "daysback_anonymize_info", "keep_his_anonymize_info", "anonymize_info_notes"
+    )
+    def anonymize(
+        self,
+        daysback: int | None = None,
+        keep_his: bool
+        | Literal["his_id", "sex", "hand"]
+        | Sequence[Literal["his_id", "sex", "hand"]] = False,
+        verbose: LogLevel = None,
+    ) -> Self:
         """Anonymize measurement information in place.
 
         Parameters
         ----------
-        %(daysback_anonymize_info)s
-        %(keep_his_anonymize_info)s
-        %(verbose)s
+        daysback : int | None
+            Number of days to subtract from all dates.
+            If ``None`` (default), the acquisition date, ``info['meas_date']``,
+            will be set to ``January 1ˢᵗ, 2000``. This parameter is ignored if
+            ``info['meas_date']`` is ``None`` (i.e., no acquisition date has been set).
+        keep_his : bool | {"his_id", "sex", "hand"} | sequence of {"his_id", "sex", "hand"}
+            If ``True``, ``his_id``, ``sex``, and ``hand`` of ``subject_info`` will
+            **not** be overwritten. If ``False``, these fields will be anonymized. If
+            ``"his_id"``, ``"sex"``, or ``"hand"`` (or any combination thereof in a
+            sequence), only those fields will **not** be anonymized. Defaults to
+            ``False``.
+
+            .. warning:: Setting ``keep_his`` to anything other than ``False`` may result in
+                         ``info`` not being fully anonymized. Use with caution.
+            .. versionchanged:: 1.12
+               Added support for sequence of ``str``.
+        verbose : bool | str | int | None
+            Control verbosity of the logging output. If ``None``, use the default
+            verbosity level. See the :ref:`logging documentation <tut-logging>` and
+            :func:`mne.verbose` for details. Should only be passed as a keyword
+            argument.
 
         Returns
         -------
-        inst : instance of Raw | Epochs | Evoked
+        inst : same type as the input data
             The modified instance.
 
         Notes
         -----
-        %(anonymize_info_notes)s
+        Removes potentially identifying information if it exists in ``info``.
+        Specifically for each of the following we use:
+
+        - meas_date, file_id, meas_id
+                A default value, or as specified by ``daysback``.
+        - subject_info
+                Default values, except for 'birthday', which is adjusted to maintain the
+                subject age. If ``keep_his`` is not ``False``, then the fields 'his_id',
+                'sex', and 'hand' are not anonymized, depending on the value of
+                ``keep_his``.
+        - experimenter, proj_name, description
+                Default strings.
+        - utc_offset
+                ``None``.
+        - proj_id
+                Zeros.
+        - proc_history, hpi_meas
+                Dates and IDs use the ``meas_date`` logic, and experimenter a default
+                string.
+        - helium_info, device_info
+                Dates use the ``meas_date`` logic, meta info uses defaults.
+
+        If ``info['meas_date']`` is ``None``, it will remain ``None`` during processing
+        the above fields.
+
+        Operates in place.
 
         .. versionadded:: 0.13.0
-        """
-        info = self if isinstance(self, Info) else self.info
+        """  # noqa: E501
+        info = _get_info_or_self(self)
+        assert isinstance(info, Info)
         anonymize_info(info, daysback=daysback, keep_his=keep_his, verbose=verbose)
         self.set_meas_date(info["meas_date"])  # unify annot update
         return self
 
-    def set_meas_date(self, meas_date):
+    def set_meas_date(
+        self, meas_date: datetime.datetime | float | tuple[int, int] | None
+    ) -> Self:
         """Set the measurement start date.
 
         Parameters
         ----------
         meas_date : datetime | float | tuple | None
             The new measurement date.
-            If datetime object, it must be timezone-aware and in UTC.
+            If datetime object, it must be timezone-aware. If not in UTC,
+            it will be converted to UTC and ``info['utc_offset']`` will be
+            set accordingly.
             A tuple of (seconds, microseconds) or float (alias for
             ``(meas_date, 0)``) can also be passed and a datetime
             object will be automatically created. If None, will remove
@@ -810,8 +1074,8 @@ class SetChannelsMixin(MontageMixin):
 
         Returns
         -------
-        inst : instance of Raw | Epochs | Evoked
-            The modified raw instance. Operates in place.
+        inst : same type as the input data
+            The modified instance. Operates in place.
 
         See Also
         --------
@@ -827,11 +1091,27 @@ class SetChannelsMixin(MontageMixin):
         """
         from ..annotations import _handle_meas_date
 
-        info = self if isinstance(self, Info) else self.info
+        _validate_type(
+            meas_date, (datetime.datetime, "numeric", tuple, None), "meas_date"
+        )
+
+        info = _get_info_or_self(self)
+
+        # Determine UTC offset string (sHH:MM) if non-UTC timezone-aware datetime
+        utc_offset = None
+        if isinstance(meas_date, datetime.datetime) and meas_date.tzinfo is not None:
+            offset = meas_date.utcoffset()
+            if offset is not None and offset != datetime.timedelta(0):
+                total_seconds = int(offset.total_seconds())
+                sign = "+" if total_seconds >= 0 else "-"
+                total_seconds = abs(total_seconds)
+                hours, minutes = divmod(total_seconds // 60, 60)
+                utc_offset = f"{sign}{hours:02d}:{minutes:02d}"
 
         meas_date = _handle_meas_date(meas_date)
         with info._unlock():
             info["meas_date"] = meas_date
+            info["utc_offset"] = utc_offset
 
         # clear file_id and meas_id if needed
         if meas_date is None:
@@ -848,14 +1128,14 @@ class SetChannelsMixin(MontageMixin):
                     value["machid"] = _tmp
 
         if hasattr(self, "annotations"):
-            self.annotations._orig_time = meas_date
+            self.annotations._orig_time = meas_date  # type: ignore (until annotations is typed)
         return self
 
 
 class ContainsMixin:
     """Mixin class for Raw, Evoked, Epochs and Info."""
 
-    def __contains__(self, ch_type):
+    def __contains__(self, ch_type: str, /) -> bool:
         """Check channel type membership.
 
         Parameters
@@ -877,33 +1157,51 @@ class ContainsMixin:
             True
             >>> 'seeg' in inst  # doctest: +SKIP
             False
-
         """
         # this method is not supported by Info object. An Info object inherits from a
         # dictionary and the 'key' in Info call is present all across MNE codebase, e.g.
         # to check for the presence of a key:
         # >>> 'bads' in info
+        info = _get_info_or_self(self)
         if ch_type == "meg":
-            has_ch_type = _contains_ch_type(self.info, "mag") or _contains_ch_type(
-                self.info, "grad"
+            has_ch_type = _contains_ch_type(info, "mag") or _contains_ch_type(
+                info, "grad"
             )
         else:
-            has_ch_type = _contains_ch_type(self.info, ch_type)
+            has_ch_type = _contains_ch_type(info, ch_type)
         return has_ch_type
 
     @property
-    def compensation_grade(self):
+    def compensation_grade(self) -> int:
         """The current gradient compensation grade."""
-        info = self if isinstance(self, Info) else self.info
+        info = _get_info_or_self(self)
         return get_current_comp(info)
 
-    @fill_doc
-    def get_channel_types(self, picks=None, unique=False, only_data_chs=False):
+    @fill_doc_static("picks_all")
+    def get_channel_types(
+        self,
+        picks: str
+        | np.ndarray[tuple[int], np.dtype[np.integer]]  # 1D array of int
+        | Sequence[str]
+        | Sequence[int]
+        | slice
+        | None = None,
+        unique: bool = False,
+        only_data_chs: bool = False,
+    ) -> list[str]:
         """Get a list of channel type for each channel.
 
         Parameters
         ----------
-        %(picks_all)s
+        picks : str | array-like | slice | None
+            Channels to include. Slices and lists of integers will be interpreted as
+            channel indices. In lists, channel *type* strings (e.g., ``['meg',
+            'eeg']``) will pick channels of those types, channel *name* strings (e.g.,
+            ``['MEG0111', 'MEG2623']`` will pick the given channels. Can also be the
+            string values ``'all'`` to pick all channels, or ``'data'`` to pick
+            :term:`data channels`. None (default) will pick all channels. Bad channels
+            are included by default. Note that channels in ``info['bads']`` *will be
+            included* if their names or indices are explicitly provided.
         unique : bool
             Whether to return only unique channel types. Default is ``False``.
         only_data_chs : bool
@@ -914,7 +1212,7 @@ class ContainsMixin:
         channel_types : list
             The channel types.
         """
-        info = self if isinstance(self, Info) else self.info
+        info = _get_info_or_self(self)
         none = "data" if only_data_chs else "all"
         picks = _picks_to_idx(info, picks, none, (), allow_empty=False)
         ch_types = [channel_type(info, pick) for pick in picks]
@@ -932,22 +1230,22 @@ class ContainsMixin:
 
 
 class ValidatedDict(dict):
-    _attributes = {}  # subclasses should set this to validated attributes
+    _attributes: dict[str, Any] = {}  # subclasses should set this to validated attrs
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
         self._unlocked = True
         super().__init__(*args, **kwargs)
         self._unlocked = False
 
-    def __getstate__(self):
+    def __getstate__(self) -> dict[str, bool]:
         """Get state (for pickling)."""
         return {"_unlocked": self._unlocked}
 
-    def __setstate__(self, state):
+    def __setstate__(self, state: dict[str, Any]) -> None:
         """Set state (for pickling)."""
         self._unlocked = state["_unlocked"]
 
-    def __setitem__(self, key, val):
+    def __setitem__(self, key: str, val: Any) -> None:
         """Attribute setter."""
         # During unpickling, the _unlocked attribute has not been set, so
         # let __setstate__ do it later and act unlocked now
@@ -976,16 +1274,29 @@ class ValidatedDict(dict):
             )
         super().__setitem__(key, val)
 
-    def update(self, other=None, **kwargs):
-        """Update method using __setitem__()."""
+    def update(
+        self,
+        other: Mapping[str, Any] | Iterable[tuple[str, Any]] = (),
+        /,
+        **kwargs: Any,
+    ) -> None:  # type: ignore ([invalid-method-override] we'd need overloads I think)
+        """Update the instance, validating each key like ``__setitem__``.
+
+        Parameters
+        ----------
+        other : mapping | iterable of {key-value pairs}
+            The entries to set, as a mapping or as ``(key, value)`` pairs.
+        **kwargs : dict
+            Additional entries to set, as keyword arguments.
+        """
         iterable = other.items() if isinstance(other, Mapping) else other
-        if other is not None:
-            for key, val in iterable:
-                self[key] = val
+        for key, val in iterable:
+            assert isinstance(key, str)  # type checking
+            self[key] = val
         for key, val in kwargs.items():
             self[key] = val
 
-    def copy(self):
+    def copy(self) -> Self:
         """Copy the instance.
 
         Returns
@@ -995,7 +1306,7 @@ class ValidatedDict(dict):
         """
         return deepcopy(self)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         """Return a string representation."""
         mapping = ", ".join(f"{key}: {val}" for key, val in self.items())
         return f"<{_camel_to_snake(self.__class__.__name__)} | {mapping}>"
@@ -1011,6 +1322,19 @@ def _check_types(x, *, info, name, types, cast=None):
     return x
 
 
+def _check_bday(birthday_input, *, info):
+    date = _check_types(
+        birthday_input,
+        info=info,
+        name='subject_info["birthday"]',
+        types=(datetime.date, None),
+    )
+    # test if we have a pd.Timestamp
+    if hasattr(date, "date"):
+        date = date.date()
+    return date
+
+
 class SubjectInfo(ValidatedDict):
     _attributes = {
         "id": partial(_check_types, name='subject_info["id"]', types=int),
@@ -1022,9 +1346,7 @@ class SubjectInfo(ValidatedDict):
         "middle_name": partial(
             _check_types, name='subject_info["middle_name"]', types=str
         ),
-        "birthday": partial(
-            _check_types, name='subject_info["birthday"]', types=(datetime.date, None)
-        ),
+        "birthday": partial(_check_bday),
         "sex": partial(_check_types, name='subject_info["sex"]', types=int),
         "hand": partial(_check_types, name='subject_info["hand"]', types=int),
         "weight": partial(
@@ -1035,7 +1357,7 @@ class SubjectInfo(ValidatedDict):
         ),
     }
 
-    def __init__(self, initial):
+    def __init__(self, initial: dict[str, Any]) -> None:
         _validate_type(initial, dict, "subject_info")
         super().__init__()
         for key, val in initial.items():
@@ -1049,6 +1371,12 @@ class HeliumInfo(ValidatedDict):
             name='helium_info["he_level_raw"]',
             types="numeric",
             cast=float,
+        ),
+        "gantry_angle": partial(
+            _check_types,
+            name='helium_info["gantry_angle"]',
+            types="int-like",
+            cast=int,
         ),
         "helium_level": partial(
             _check_types,
@@ -1066,7 +1394,7 @@ class HeliumInfo(ValidatedDict):
         ),
     }
 
-    def __init__(self, initial):
+    def __init__(self, initial: dict[str, Any]) -> None:
         _validate_type(initial, dict, "helium_info")
         super().__init__()
         for key, val in initial.items():
@@ -1117,29 +1445,33 @@ def _check_bads_info_compat(bads, info):
 class MNEBadsList(list):
     """Subclass of bads that checks inplace operations."""
 
-    def __init__(self, *, bads, info):
+    def __init__(self, *, bads: Iterable[str], info: "Info") -> None:
         _check_bads_info_compat(bads, info)
-        self._mne_info = info
+        # avoid an info <-> bads reference cycle
+        self._mne_info = weakref.ref(info)
         super().__init__(bads)
 
-    def extend(self, iterable):
+    def extend(self, iterable: Iterable[str]) -> None:
         if not isinstance(iterable, list):
             iterable = list(iterable)
-        # can happen during pickling
-        try:
-            info = self._mne_info
-        except AttributeError:
-            pass  # can happen during pickling
-        else:
+        # info may be absent (during unpickling) or already gone (dead weakref)
+        info_ref = getattr(self, "_mne_info", None)
+        info = info_ref() if info_ref is not None else None
+        if info is not None:
             _check_bads_info_compat(iterable, info)
         return super().extend(iterable)
 
-    def append(self, x):
+    def append(self, x: str) -> None:
         return self.extend([x])
 
-    def __iadd__(self, x):
+    def __iadd__(self, x: Iterable[str]) -> Self:
         self.extend(x)
         return self
+
+    def __reduce__(self) -> tuple[type, tuple[list[str]]]:
+        # The weakref is not picklable, and the parent Info re-wraps it as an
+        # MNEBadsList (via __setitem__) on load.
+        return (list, (list(self),))
 
 
 # As options are added here, test_meas_info.py:test_info_bad should be updated
@@ -1154,6 +1486,89 @@ def _check_dev_head_t(dev_head_t, *, info):
     if dev_head_t is not None:
         dev_head_t = _ensure_trans(dev_head_t, "meg", "head")
     return dev_head_t
+
+
+def _restore_mne_types(info):
+    """Restore MNE-specific types after unpickling/deserialization.
+
+    This function handles the restoration of MNE-specific object types
+    that need to be reconstructed from their serialized representations.
+    These correspond to the "cast" entries in Info._attributes: bads,
+    dev_head_t, dig, helium_info, line_freq, proj_id, projs, and
+    subject_info. However, this function is specifically for types that
+    need restoration because h5io and other serialization formats cast
+    them to native Python types (e.g., MNEBadsList -> list, Projection
+    -> dict, DigPoint -> dict).
+
+    This function should be called in Info.__init__ and Info.__setstate__.
+    If new MNE-specific types are added to Info._attributes, they
+    should be handled here if they need type restoration after
+    deserialization.
+
+    Parameters
+    ----------
+    info : Info
+        The Info object whose types need to be restored. Modified in-place.
+
+    Notes
+    -----
+    This function restores:
+    - MNEBadsList for the bads field (see Info._attributes["bads"])
+    - DigPoint objects for digitization points (see Info._attributes["dig"])
+    - Projection objects for SSP projectors (see Info._attributes["projs"])
+    - Transform objects for device/head transformations
+    - meas_date from tuple to datetime
+    - helium_info and subject_info with proper casting
+    - proc_history date field from numpy array to tuple (JSON limitation)
+    """
+    # Restore MNEBadsList (corresponds to Info._attributes["bads"])
+    if "bads" in info:
+        info["bads"] = MNEBadsList(bads=info["bads"], info=info)
+
+    # Format Transform objects
+    for key in ("dev_head_t", "ctf_head_t", "dev_ctf_t"):
+        _format_trans(info, key)
+    for res in info.get("hpi_results", []):
+        _format_trans(res, "coord_trans")
+
+    # Restore DigPoint objects (corresponds to Info._attributes["dig"])
+    if info.get("dig", None) is not None and len(info["dig"]):
+        if isinstance(info["dig"], dict):  # needs to be unpacked
+            info["dig"] = _dict_unpack(info["dig"], _DIG_CAST)
+        if not isinstance(info["dig"][0], DigPoint):
+            info["dig"] = _format_dig_points(info["dig"])
+
+    # Unpack chs if needed
+    if isinstance(info.get("chs", None), dict):
+        info["chs"]["ch_name"] = [
+            str(x) for x in np.char.decode(info["chs"]["ch_name"], encoding="utf8")
+        ]
+        info["chs"] = _dict_unpack(info["chs"], _CH_CAST)
+
+    # Restore Projection objects (corresponds to Info._attributes["projs"])
+    for pi, proj in enumerate(info.get("projs", [])):
+        if not isinstance(proj, Projection):
+            info["projs"][pi] = Projection(**proj)
+
+    # Old files could have meas_date as tuple instead of datetime
+    try:
+        meas_date = info["meas_date"]
+    except KeyError:
+        pass
+    else:
+        info["meas_date"] = _ensure_meas_date_none_or_dt(meas_date)
+
+    # with validation and casting
+    for key in ("helium_info", "subject_info"):
+        if key in info:
+            info[key] = info[key]
+
+    # Restore proc_history[*]['date'] as tuple
+    # JSON converts tuples to lists, so we need to convert back
+    for entry in info.get("proc_history", []):
+        if "date" in entry and isinstance(entry["date"], np.ndarray):
+            # Convert numpy array back to tuple with Python types
+            entry["date"] = tuple(int(x) for x in entry["date"])
 
 
 # TODO: Add fNIRS convention to loc
@@ -1173,14 +1588,30 @@ class Info(ValidatedDict, SetChannelsMixin, MontageMixin, ContainsMixin):
 
     .. warning::
         The only entries that should be manually changed by the user are:
-        ``info['bads']``, ``info['description']``, ``info['device_info']``
-        ``info['dev_head_t']``, ``info['experimenter']``,
-        ``info['helium_info']``, ``info['line_freq']``, ``info['temp']``,
-        and ``info['subject_info']``.
+        ``info['bads']``, ``info['description']``, ``info['device_info']``,
+        ``info['proj_id']``, ``info['proj_name']``, ``info['dev_head_t']``,
+        ``info['experimenter']``, ``info['helium_info']``,
+        ``info['line_freq']``, ``info['temp']``, and ``info['subject_info']``.
 
         All other entries should be considered read-only, though they can be
         modified by various MNE-Python functions or methods (which have
         safeguards to ensure all fields remain in sync).
+
+    Some common methods that safely modify the ``info`` object include:
+
+    * :meth:`mne.io.Raw.add_proj`, :meth:`mne.Epochs.add_proj`,
+      :meth:`mne.Evoked.add_proj`
+    * :meth:`mne.io.Raw.del_proj`, :meth:`mne.Epochs.del_proj`,
+      :meth:`mne.Evoked.del_proj`
+    * :meth:`mne.io.Raw.rename_channels`,
+      :meth:`mne.Epochs.rename_channels`,
+      :meth:`mne.Evoked.rename_channels`
+    * :meth:`mne.io.Raw.set_channel_types`,
+      :meth:`mne.Epochs.set_channel_types`,
+      :meth:`mne.Evoked.set_channel_types`
+    * :meth:`mne.io.Raw.set_meas_date`,
+      :meth:`mne.Epochs.set_meas_date`,
+      :meth:`mne.Evoked.set_meas_date`
 
     Parameters
     ----------
@@ -1210,6 +1641,8 @@ class Info(ValidatedDict, SetChannelsMixin, MontageMixin, ContainsMixin):
     comps : list of dict
         CTF software gradient compensation data.
         See Notes for more information.
+    cross_talk : dict | None
+        Cross-talk information added at acquisition time by MEGIN systems.
     ctf_head_t : Transform | None
         The transformation from 4D/CTF head coordinates to Neuromag head
         coordinates. This is only present in 4D/CTF data.
@@ -1240,8 +1673,16 @@ class Info(ValidatedDict, SetChannelsMixin, MontageMixin, ContainsMixin):
         Name of the person that ran the experiment.
     file_id : dict | None
         The FIF globally unique ID. See Notes for more information.
-    gantry_angle : float | None
+    fine_calibration : dict | None
+        Fine calibration information added at acquisition time by MEGIN systems.
+    gantry_angle : int | None
         Tilt angle of the gantry in degrees.
+    head_sphere : ndarray, shape (4,) | None
+        The ``[x, y, z, radius]`` parameters, in head coordinates and meters, of the
+        sphere used to draw the outline of the head in topomap figures. Set it with
+        :meth:`~mne.io.Raw.set_head_sphere`.
+
+        .. versionadded:: 1.14
     helium_info : dict | None
         Information about the device helium. See Notes for details.
 
@@ -1350,14 +1791,18 @@ class Info(ValidatedDict, SetChannelsMixin, MontageMixin, ContainsMixin):
             information based on the channel type:
 
             MEG
-                Remaining 9 elements ``[3:]``, contain the EX, EY, and EZ normal
-                triplets (columns) of the coil rotation/orientation matrix.
+                Remaining 9 elements ``[3:]`` encode the coil orientation as a
+                3 × 3 rotation/orientation matrix. Its columns represent the local
+                X, Y, and Z axes (``EX``, ``EY``, and ``EZ``, respectively),
+                expressed in the same coordinate frame as the channel position. For
+                multi-axis OPMs, the local Z-axis (``EZ``, stored in ``loc[9:12]``)
+                must correspond to the sensitivity direction of the specific channel.
             EEG
                 Elements ``[3:6]`` contain the reference channel position.
             Eyetrack
                 Element ``[3]`` contains information about which eye was tracked
                 (-1 for left, 1 for right), and element ``[4]`` contains information
-                about the the axis of coordinate data (-1 for x-coordinate data, 1 for
+                about the axis of coordinate data (-1 for x-coordinate data, 1 for
                 y-coordinate data).
             Dipole
                 Elements ``[3:6]`` contain dipole orientation information.
@@ -1440,7 +1885,7 @@ class Info(ValidatedDict, SetChannelsMixin, MontageMixin, ContainsMixin):
             Helium level (%) after position correction.
         orig_file_guid : str
             Original file GUID.
-        meas_date : datetime.datetime
+        meas_date : datetime.datetime | None
             The helium level meas date.
 
             .. versionchanged:: 1.8
@@ -1594,6 +2039,7 @@ class Info(ValidatedDict, SetChannelsMixin, MontageMixin, ContainsMixin):
         "comps": "comps cannot be set directly. "
         "Please use method Raw.apply_gradient_compensation() "
         "instead.",
+        "cross_talk": "cross_talk cannot be set directly.",
         "ctf_head_t": "ctf_head_t cannot be set directly.",
         "custom_ref_applied": "custom_ref_applied cannot be set directly. "
         "Please use method inst.set_eeg_reference() "
@@ -1607,7 +2053,10 @@ class Info(ValidatedDict, SetChannelsMixin, MontageMixin, ContainsMixin):
         "events": "events cannot be set directly.",
         "experimenter": partial(_check_types, name="experimenter", types=(str, None)),
         "file_id": "file_id cannot be set directly.",
+        "fine_calibration": "fine_calibration cannot be set directly.",
         "gantry_angle": "gantry_angle cannot be set directly.",
+        "head_sphere": "head_sphere cannot be set directly. "
+        "Please use method inst.set_head_sphere() instead.",
         "helium_info": partial(
             _check_types, name="helium_info", types=(dict, None), cast=HeliumInfo
         ),
@@ -1634,8 +2083,8 @@ class Info(ValidatedDict, SetChannelsMixin, MontageMixin, ContainsMixin):
         "Please use methods inst.add_channels(), "
         "inst.drop_channels(), and inst.pick() instead.",
         "proc_history": "proc_history cannot be set directly.",
-        "proj_id": "proj_id cannot be set directly.",
-        "proj_name": "proj_name cannot be set directly.",
+        "proj_id": partial(_check_types, name="proj_id", types=(int, None), cast=int),
+        "proj_name": partial(_check_types, name="proj_name", types=(str, None)),
         "projs": "projs cannot be set directly. "
         "Please use methods inst.add_proj() and inst.del_proj() "
         "instead.",
@@ -1650,43 +2099,12 @@ class Info(ValidatedDict, SetChannelsMixin, MontageMixin, ContainsMixin):
         "xplotter_layout": "xplotter_layout cannot be set directly.",
     }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self._unlocked = True
-        # Deal with h5io writing things as dict
-        if "bads" in self:
-            self["bads"] = MNEBadsList(bads=self["bads"], info=self)
-        for key in ("dev_head_t", "ctf_head_t", "dev_ctf_t"):
-            _format_trans(self, key)
-        for res in self.get("hpi_results", []):
-            _format_trans(res, "coord_trans")
-        if self.get("dig", None) is not None and len(self["dig"]):
-            if isinstance(self["dig"], dict):  # needs to be unpacked
-                self["dig"] = _dict_unpack(self["dig"], _DIG_CAST)
-            if not isinstance(self["dig"][0], DigPoint):
-                self["dig"] = _format_dig_points(self["dig"])
-        if isinstance(self.get("chs", None), dict):
-            self["chs"]["ch_name"] = [
-                str(x) for x in np.char.decode(self["chs"]["ch_name"], encoding="utf8")
-            ]
-            self["chs"] = _dict_unpack(self["chs"], _CH_CAST)
-        for pi, proj in enumerate(self.get("projs", [])):
-            if not isinstance(proj, Projection):
-                self["projs"][pi] = Projection(**proj)
-        # Old files could have meas_date as tuple instead of datetime
-        try:
-            meas_date = self["meas_date"]
-        except KeyError:
-            pass
-        else:
-            self["meas_date"] = _ensure_meas_date_none_or_dt(meas_date)
-        self._unlocked = False
-        # with validation and casting
-        for key in ("helium_info", "subject_info"):
-            if key in self:
-                self[key] = self[key]
+        with self._unlock():
+            _restore_mne_types(self)
 
-    def __setstate__(self, state):
+    def __setstate__(self, state: dict[str, Any]) -> None:
         """Set state (for pickling)."""
         super().__setstate__(state)
         self["bads"] = MNEBadsList(bads=self["bads"], info=self)
@@ -1710,7 +2128,20 @@ class Info(ValidatedDict, SetChannelsMixin, MontageMixin, ContainsMixin):
         finally:
             self._unlocked = state
 
-    def normalize_proj(self):
+    @contextlib.contextmanager
+    def _skip_checks(self):
+        """Skip ``_check_consistency()`` on this instance within the block."""
+        # dominates frequently used pick/copy operations an already-consistent info
+        # flag is transient: not pickled (see ``__getstate__``) and ``__deepcopy__``
+        # builds a fresh instance
+        prev = getattr(self, "_no_check", False)
+        self._no_check = True
+        try:
+            yield
+        finally:
+            self._no_check = prev
+
+    def normalize_proj(self) -> None:
         """(Re-)Normalize projection vectors after subselection.
 
         Applying projection after sub-selecting a set of channels that
@@ -1726,7 +2157,7 @@ class Info(ValidatedDict, SetChannelsMixin, MontageMixin, ContainsMixin):
         """
         _normalize_proj(self)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         """Summarize info instead of printing all."""
         from ..io.kit.constants import KIT_SYSNAMES
         from ..transforms import Transform, _coord_frame_name
@@ -1820,10 +2251,11 @@ class Info(ValidatedDict, SetChannelsMixin, MontageMixin, ContainsMixin):
         st %= non_empty
         return st
 
-    def __deepcopy__(self, memodict):
+    def __deepcopy__(self, memodict: dict[int, Any]) -> "Info":
         """Make a deepcopy."""
         result = Info.__new__(Info)
         result._unlocked = True
+        memodict[id(self)] = result  # e.g. info["temp"] = info
         for k, v in self.items():
             # chs is roughly half the time but most are immutable
             if k == "chs":
@@ -1836,10 +2268,25 @@ class Info(ValidatedDict, SetChannelsMixin, MontageMixin, ContainsMixin):
             elif k == "ch_names":
                 # we know it's list of str, shallow okay and saves ~100 µs
                 result[k] = v.copy()
+            elif k == "dig":
+                # DigPoint has a fast __deepcopy__ (only copies its "r" array);
+                # calling it directly avoids the generic list-deepcopy dispatch.
+                # dig is almost always DigPoints, but can hold plain dicts (e.g.
+                # appended directly), which lack __deepcopy__; fall back for those.
+                if v is None:
+                    result[k] = None
+                else:
+                    try:
+                        result[k] = [d.__deepcopy__(memodict) for d in v]
+                    except AttributeError:
+                        result[k] = deepcopy(v, memodict)
             elif k == "hpi_meas":
                 hms = list()
                 for hm in v:
                     hm = hm.copy()
+                    for key in ("block_id", "parent_id"):
+                        if hm.get(key) is not None:
+                            hm[key] = deepcopy(hm[key], memodict)
                     # the only mutable thing here is some entries in coils
                     hm["hpi_coils"] = [coil.copy() for coil in hm["hpi_coils"]]
                     # There is a *tiny* risk here that someone could write
@@ -1859,17 +2306,27 @@ class Info(ValidatedDict, SetChannelsMixin, MontageMixin, ContainsMixin):
 
     def _check_consistency(self, prepend_error=""):
         """Do some self-consistency checks and datatype tweaks."""
+        if getattr(self, "_no_check", False):
+            return
         meas_date = self.get("meas_date")
         if meas_date is not None:
             if (
                 not isinstance(self["meas_date"], datetime.datetime)
                 or self["meas_date"].tzinfo is None
-                or self["meas_date"].tzinfo is not datetime.timezone.utc
+                or self["meas_date"].tzinfo is not datetime.UTC
             ):
                 raise RuntimeError(
                     f'{prepend_error}info["meas_date"] must be a datetime object in UTC'
                     f" or None, got {repr(self['meas_date'])!r}"
                 )
+        utc_offset = self.get("utc_offset")
+        if utc_offset is not None and not (
+            isinstance(utc_offset, str) and re.fullmatch(r"[+-]\d{2}:\d{2}", utc_offset)
+        ):
+            raise RuntimeError(
+                f'{prepend_error}info["utc_offset"] must be a str of the form sHH:MM '
+                f"or None, got {repr(utc_offset)}"
+            )
 
         chs = [ch["ch_name"] for ch in self["chs"]]
         if (
@@ -1915,6 +2372,13 @@ class Info(ValidatedDict, SetChannelsMixin, MontageMixin, ContainsMixin):
             for idx, ch_name in enumerate(self["ch_names"]):
                 self["chs"][idx]["ch_name"] = ch_name
 
+        head_sphere = self.get("head_sphere")
+        if head_sphere is not None and np.asarray(head_sphere).shape != (4,):
+            raise TypeError(
+                'Bad info: info["head_sphere"] must be an ndarray with 4 elements, got '
+                f"{head_sphere}"
+            )
+
     def _update_redundant(self):
         """Update the redundant entries."""
         with self._unlock():
@@ -1922,7 +2386,7 @@ class Info(ValidatedDict, SetChannelsMixin, MontageMixin, ContainsMixin):
             self["nchan"] = len(self["chs"])
 
     @property
-    def ch_names(self):
+    def ch_names(self) -> list[str]:
         try:
             ch_names = self["ch_names"]
         except KeyError:
@@ -1930,30 +2394,206 @@ class Info(ValidatedDict, SetChannelsMixin, MontageMixin, ContainsMixin):
 
         return ch_names
 
+    @property
+    def _cals(self):
+        return np.array([ch["range"] * ch["cal"] for ch in self["chs"]], float)
+
     @repr_html
     def _repr_html_(self):
         """Summarize info for HTML representation."""
         info_template = _get_html_template("repr", "info.html.jinja")
         return info_template.render(info=self)
 
-    @verbose
-    def save(self, fname, *, overwrite=False, verbose=None):
+    @verbose_static("overwrite")
+    def save(
+        self,
+        fname: str | PathLike,
+        *,
+        overwrite: bool = False,
+        verbose: LogLevel = None,
+    ) -> None:
         """Write measurement info in fif file.
 
         Parameters
         ----------
         fname : path-like
             The name of the file. Should end by ``'-info.fif'``.
-        %(overwrite)s
+        overwrite : bool
+            If True (default False), overwrite the destination file if it
+            exists.
 
             .. versionadded:: 1.10
-        %(verbose)s
+        verbose : bool | str | int | None
+            Control verbosity of the logging output. If ``None``, use the default
+            verbosity level. See the :ref:`logging documentation <tut-logging>` and
+            :func:`mne.verbose` for details. Should only be passed as a keyword
+            argument.
 
         See Also
         --------
         mne.io.write_info
         """
         write_info(fname, self, overwrite=overwrite)
+
+    def to_json_dict(self) -> dict[str, Any]:
+        """Convert Info to a JSON-serializable dictionary.
+
+        This method converts the Info object to a standard Python dictionary
+        containing only JSON-serializable types (dict, list, str, int, float,
+        bool, None). Numpy arrays are converted to nested lists, and datetime
+        objects to ISO format strings.
+
+        Returns
+        -------
+        dict
+            A JSON-serializable dictionary representation of the Info object.
+
+        See Also
+        --------
+        from_json_dict : Reconstruct Info object from dictionary.
+
+        Notes
+        -----
+        This method is useful for serializing Info objects to JSON or other
+        formats that don't support numpy arrays or custom objects.
+
+        Examples
+        --------
+        >>> info = mne.create_info(['MEG1', 'MEG2'], 1000., ['mag', 'mag'])
+        >>> info_dict = info.to_json_dict()
+        >>> import json
+        >>> json_str = json.dumps(info_dict)  # Save to JSON
+        """
+        return _make_serializable(self)
+
+    @classmethod
+    def from_json_dict(cls, data_dict: dict[str, Any]) -> "Info":
+        """Reconstruct Info object from a dictionary.
+
+        Parameters
+        ----------
+        data_dict : dict
+            A dictionary representation of an Info object, typically
+            created by the :meth:`to_json_dict` method.
+
+        Returns
+        -------
+        Info
+            The reconstructed Info object.
+
+        See Also
+        --------
+        to_json_dict : Convert Info to dictionary.
+
+        Examples
+        --------
+        >>> info = mne.create_info(['MEG1', 'MEG2'], 1000., ['mag', 'mag'])
+        >>> info_dict = info.to_json_dict()
+        >>> info_restored = mne.Info.from_json_dict(info_dict)
+        """
+        data_dict = data_dict.copy()
+        # Restore all nested objects (Transform, NamedInt, etc.)
+        restored_dict = _restore_objects(data_dict)
+
+        info = cls()
+        with info._unlock():
+            info.update(restored_dict)  # type: ignore (restored dict has nasty type)
+            _restore_mne_types(info)
+
+        return info
+
+
+def _make_serializable(obj):
+    """Recursively convert objects to JSON-serializable types."""
+    from ..transforms import Transform
+
+    if obj is None:
+        return None
+    elif isinstance(obj, bool):
+        return obj
+    elif isinstance(obj, NamedInt):
+        # Preserve NamedInt with its name
+        return {"_mne_type": "NamedInt", "value": int(obj), "name": obj._name}
+    elif isinstance(obj, NamedFloat):
+        # Preserve NamedFloat with its name
+        return {"_mne_type": "NamedFloat", "value": float(obj), "name": obj._name}
+    elif isinstance(obj, (str, int, float)):
+        return obj
+    elif isinstance(obj, np.integer):
+        return int(obj)
+    elif isinstance(obj, np.floating):
+        return float(obj)
+    elif isinstance(obj, np.ndarray):
+        return obj.tolist()
+    elif isinstance(obj, datetime.datetime):
+        # Tag datetime objects for proper reconstruction
+        return {"_mne_type": "datetime", "value": obj.isoformat()}
+    elif isinstance(obj, datetime.date):
+        # Tag date objects for proper reconstruction
+        return {"_mne_type": "date", "value": obj.isoformat()}
+    elif isinstance(obj, Transform):
+        # Tag Transform objects for proper reconstruction
+        return {
+            "_mne_type": "Transform",
+            "from": obj["from"],
+            "to": obj["to"],
+            "trans": obj["trans"].tolist(),
+        }
+    elif isinstance(obj, (list, tuple)):
+        return [_make_serializable(item) for item in obj]
+    elif isinstance(obj, dict):
+        return {key: _make_serializable(val) for key, val in obj.items()}
+    else:
+        # Try to convert to string as fallback
+        return str(obj)
+
+
+def _restore_objects(obj) -> object:
+    """Recursively restore objects from JSON-serializable types."""
+    if obj is None:
+        return None
+    elif isinstance(obj, (bool, int, float)):
+        return obj
+    elif isinstance(obj, str):
+        # Regular strings are returned as-is
+        return obj
+    elif isinstance(obj, list):
+        # Check if all elements are numbers - convert to numpy array
+        # (JSON doesn't distinguish between tuples and lists, so 1D numeric
+        # lists that came from numpy arrays should be restored as numpy arrays,
+        # while tuple fields like proc_history[date] are handled separately)
+        if len(obj) > 0 and all(isinstance(x, (int, float)) for x in obj):
+            # 1D numeric arrays should be converted to numpy arrays
+            return np.array(obj)
+        elif len(obj) > 0 and all(isinstance(x, list) for x in obj):
+            # 2D or higher dimensional arrays
+            return np.array(obj)
+        else:
+            # Mixed types - recursively restore elements
+            return [_restore_objects(item) for item in obj]
+    elif isinstance(obj, dict):
+        # Check if this is a tagged MNE type
+        if "_mne_type" in obj:
+            if obj["_mne_type"] == "Transform":
+                # Actually create the Transform object now
+                from ..transforms import Transform
+
+                return Transform(obj["from"], obj["to"], np.array(obj["trans"]))
+            elif obj["_mne_type"] == "NamedInt":
+                return NamedInt(obj["name"], obj["value"])
+            elif obj["_mne_type"] == "NamedFloat":
+                return NamedFloat(obj["name"], obj["value"])
+            elif obj["_mne_type"] == "datetime":
+                # Restore datetime object from ISO format string
+                return datetime.datetime.fromisoformat(obj["value"])
+            elif obj["_mne_type"] == "date":
+                # Restore date object from ISO format string
+                return datetime.date.fromisoformat(obj["value"])
+            # Add more types here if needed in the future
+        else:
+            return {key: _restore_objects(val) for key, val in obj.items()}
+    else:
+        return obj
 
 
 def _simplify_info(info, *, keep=()):
@@ -1970,15 +2610,21 @@ def _simplify_info(info, *, keep=()):
     return sub_info
 
 
-@verbose
-def read_fiducials(fname, *, verbose=None):
+@verbose_static()
+def read_fiducials(
+    fname: str | PathLike, *, verbose: LogLevel = None
+) -> tuple[list[dict[str, Any]], NamedInt]:
     """Read fiducials from a fiff file.
 
     Parameters
     ----------
     fname : path-like
         The filename to read.
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -1995,18 +2641,23 @@ def read_fiducials(fname, *, verbose=None):
     return pts, pts[0]["coord_frame"]
 
 
-@verbose
+@verbose_static("overwrite")
 def write_fiducials(
-    fname, pts, coord_frame="unknown", *, overwrite=False, verbose=None
-):
+    fname: str | PathLike,
+    pts: Iterable[dict[str, Any]],
+    coord_frame: CoordFrameStr | int = "unknown",
+    *,
+    overwrite: bool = False,
+    verbose: LogLevel = None,
+) -> None:
     """Write fiducials to a fiff file.
 
     Parameters
     ----------
     fname : path-like
         Destination file name.
-    pts : iterator of dict
-        Iterator through digitizer points. Each point is a dictionary with
+    pts : iterable of dict
+        Iterable of digitizer points. Each point is a dictionary with
         the keys 'kind', 'ident' and 'r'.
     coord_frame : str | int
         The coordinate frame of the points. If a string, must be one of
@@ -2015,27 +2666,39 @@ def write_fiducials(
         ``'ctf_meg'``, and ``'unknown'``
         If an integer, must be one of the constants defined as
         ``mne.io.constants.FIFF.FIFFV_COORD_...``.
-    %(overwrite)s
+    overwrite : bool
+        If True (default False), overwrite the destination file if it
+        exists.
 
         .. versionadded:: 1.0
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
     """
     write_dig(fname, pts, coord_frame, overwrite=overwrite)
 
 
-@verbose
-def read_info(fname, verbose=None):
+@verbose_static("info_not_none")
+def read_info(fname: str | PathLike, verbose: LogLevel = None) -> "Info":
     """Read measurement info from a file.
 
     Parameters
     ----------
     fname : path-like
         File name.
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
-    %(info_not_none)s
+    info : mne.Info
+        The :class:`mne.Info` object with information about the
+        sensors and methods of measurement.
     """
     check_fname(fname, "Info", (".fif", ".fif.gz"))
     fname = _check_fname(fname, must_exist=True, overwrite="read")
@@ -2043,24 +2706,6 @@ def read_info(fname, verbose=None):
     with f as fid:
         info = read_meas_info(fid, tree)[0]
     return info
-
-
-def read_bad_channels(fid, node):
-    """Read bad channels.
-
-    Parameters
-    ----------
-    fid : file
-        The file descriptor.
-    node : dict
-        The node of the FIF tree that contains info on the bad channels.
-
-    Returns
-    -------
-    bads : list
-        A list of bad channel's names.
-    """
-    return _read_bad_channels(fid, node)
 
 
 def _read_bad_channels(fid, node, ch_names_mapping):
@@ -2072,7 +2717,7 @@ def _read_bad_channels(fid, node, ch_names_mapping):
         for node in nodes:
             tag = find_tag(fid, node, FIFF.FIFF_MNE_CH_NAME_LIST)
             if tag is not None and tag.data is not None:
-                bads = _safe_name_list(tag.data, "read", "bads")
+                bads = _safe_read_name_list(tag.data)
         bads[:] = _rename_list(bads, ch_names_mapping)
     return bads
 
@@ -2082,12 +2727,17 @@ def _write_bad_channels(fid, bads, ch_names_mapping):
         ch_names_mapping = {} if ch_names_mapping is None else ch_names_mapping
         bads = _rename_list(bads, ch_names_mapping)
         start_block(fid, FIFF.FIFFB_MNE_BAD_CHANNELS)
-        write_name_list_sanitized(fid, FIFF.FIFF_MNE_CH_NAME_LIST, bads, "bads")
+        write_name_list_sanitized(fid, FIFF.FIFF_MNE_CH_NAME_LIST, bads, name="bads")
         end_block(fid, FIFF.FIFFB_MNE_BAD_CHANNELS)
 
 
-@verbose
-def read_meas_info(fid, tree, clean_bads=False, verbose=None):
+@verbose_static("info_not_none")
+def read_meas_info(
+    fid: IO[bytes],
+    tree: dict[str, Any],
+    clean_bads: bool = False,
+    verbose: LogLevel = None,
+) -> tuple["Info", Any]:
     """Read the measurement info.
 
     Parameters
@@ -2100,11 +2750,17 @@ def read_meas_info(fid, tree, clean_bads=False, verbose=None):
         If True, clean info['bads'] before running consistency check.
         Should only be needed for old files where we did not check bads
         before saving.
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
-    %(info_not_none)s
+    info : mne.Info
+        The :class:`mne.Info` object with information about the
+        sensors and methods of measurement.
     meas : dict
         Node in tree that contains the info.
     """
@@ -2115,14 +2771,14 @@ def read_meas_info(fid, tree, clean_bads=False, verbose=None):
     if len(meas) == 0:
         raise ValueError("Could not find measurement data")
     if len(meas) > 1:
-        raise ValueError("Cannot read more that 1 measurement data")
+        raise ValueError("Cannot read more than 1 measurement data")
     meas = meas[0]
 
     meas_info = dir_tree_find(meas, FIFF.FIFFB_MEAS_INFO)
     if len(meas_info) == 0:
         raise ValueError("Could not find measurement info")
     if len(meas_info) > 1:
-        raise ValueError("Cannot read more that 1 measurement info")
+        raise ValueError("Cannot read more than 1 measurement info")
     meas_info = meas_info[0]
 
     #   Read measurement info
@@ -2173,6 +2829,9 @@ def read_meas_info(fid, tree, clean_bads=False, verbose=None):
         elif kind == FIFF.FIFF_UTC_OFFSET:
             tag = read_tag(fid, pos)
             utc_offset = str(tag.data)
+            # MNE < 1.14 wrote sHHMM instead of sHH:MM for EGI and MEF data
+            if re.fullmatch(r"[+-]\d{4}", utc_offset):
+                utc_offset = f"{utc_offset[:3]}:{utc_offset[3:]}"
         elif kind == FIFF.FIFF_COORD_TRANS:
             tag = read_tag(fid, pos)
             cand = tag.data
@@ -2206,7 +2865,7 @@ def read_meas_info(fid, tree, clean_bads=False, verbose=None):
             description = tag.data
         elif kind == FIFF.FIFF_PROJ_ID:
             tag = read_tag(fid, pos)
-            proj_id = tag.data
+            proj_id = int(tag.data.item())
         elif kind == FIFF.FIFF_PROJ_NAME:
             tag = read_tag(fid, pos)
             proj_name = tag.data
@@ -2215,7 +2874,7 @@ def read_meas_info(fid, tree, clean_bads=False, verbose=None):
             line_freq = float(tag.data.item())
         elif kind == FIFF.FIFF_GANTRY_ANGLE:
             tag = read_tag(fid, pos)
-            gantry_angle = float(tag.data.item())
+            gantry_angle = int(tag.data.item())
         elif kind in [FIFF.FIFF_MNE_CUSTOM_REF, 236]:  # 236 used before v0.11
             tag = read_tag(fid, pos)
             custom_ref_applied = int(tag.data.item())
@@ -2350,6 +3009,10 @@ def read_meas_info(fid, tree, clean_bads=False, verbose=None):
         for k in range(hpi_meas["nent"]):
             kind = hpi_meas["directory"][k].kind
             pos = hpi_meas["directory"][k].pos
+            if kind == FIFF.FIFF_BLOCK_ID:
+                hm["block_id"] = read_tag(fid, pos).data
+            if kind == FIFF.FIFF_PARENT_BLOCK_ID:
+                hm["parent_id"] = read_tag(fid, pos).data
             if kind == FIFF.FIFF_CREATOR:
                 hm["creator"] = str(read_tag(fid, pos).data)
             elif kind == FIFF.FIFF_SFREQ:
@@ -2474,6 +3137,9 @@ def read_meas_info(fid, tree, clean_bads=False, verbose=None):
             if kind == FIFF.FIFF_HE_LEVEL_RAW:
                 tag = read_tag(fid, pos)
                 hi["he_level_raw"] = float(tag.data.item())
+            elif kind == FIFF.FIFF_GANTRY_ANGLE:
+                tag = read_tag(fid, pos)
+                hi["gantry_angle"] = int(tag.data.item())
             elif kind == FIFF.FIFF_HELIUM_LEVEL:
                 tag = read_tag(fid, pos)
                 hi["helium_level"] = float(tag.data.item())
@@ -2517,6 +3183,37 @@ def read_meas_info(fid, tree, clean_bads=False, verbose=None):
                 hc.append(this_coil)
             hs["hpi_coils"] = hc
     info["hpi_subsystem"] = hs
+
+    #   Spherically symmetric conductor model, used to store the head sphere
+    origin = radius = coord_frame = None
+    for sphere in dir_tree_find(meas_info, FIFF.FIFFB_SPHERE):
+        for k in range(sphere["nent"]):
+            kind = sphere["directory"][k].kind
+            pos = sphere["directory"][k].pos
+            if kind == FIFF.FIFF_SPHERE_ORIGIN:
+                origin = np.array(read_tag(fid, pos).data, float)
+            elif kind == FIFF.FIFF_SPHERE_COORD_FRAME:
+                coord_frame = int(read_tag(fid, pos).data.item())
+            elif kind == FIFF.FIFF_SPHERE_LAYERS:
+                layers = read_tag(fid, pos).data
+                # only the outermost (scalp) layer describes the head outline
+                head = layers[layers["id"] == FIFF.FIFFV_BEM_SURF_ID_HEAD]
+                if len(head) == 1:
+                    radius = float(head["rad"].item())
+    if (
+        origin is not None
+        and radius is not None
+        and coord_frame in (None, FIFF.FIFFV_COORD_HEAD)
+    ):
+        info["head_sphere"] = np.append(origin, radius)
+
+    #   Read cross-talk and fine cal
+    cross_talk = _read_mf_data(fid, tree, kind="sss_ctc")
+    if len(cross_talk):
+        info["cross_talk"] = cross_talk
+    fine_calibration = _read_mf_data(fid, tree, kind="sss_cal")
+    if len(fine_calibration):
+        info["fine_calibration"] = fine_calibration
 
     #   Read processing history
     info["proc_history"] = _read_proc_history(fid, tree)
@@ -2633,14 +3330,31 @@ def _ensure_meas_date_none_or_dt(meas_date):
     return meas_date
 
 
+def _iter_info_ids(info):
+    for key in ("file_id", "meas_id"):
+        yield f"[{key!r}]", info.get(key)
+    for key, subkeys in (
+        ("hpi_meas", ("block_id", "parent_id")),
+        ("proc_history", ("block_id", "parent_file_id", "parent_block_id")),
+    ):
+        for ii, item in enumerate(info.get(key) or ()):
+            for subkey in subkeys:
+                yield f"[{key!r}][{ii}][{subkey!r}]", item.get(subkey)
+
+
 def _check_dates(info, prepend_error=""):
     """Check dates before writing as fif files.
 
     It's needed because of the limited integer precision
     of the fix standard.
     """
-    for key in ("file_id", "meas_id"):
-        value = info.get(key)
+    to_check = list(_iter_info_ids(info))
+    for pi, record in enumerate(info.get("proc_history") or []):
+        if (date := record.get("date")) is not None:
+            to_check.append(
+                (f"['proc_history'][{pi}]['date']", dict(zip(("secs", "usecs"), date)))
+            )
+    for name, value in to_check:
         if value is not None:
             assert "msecs" not in value
             for key_2 in ("secs", "usecs"):
@@ -2649,7 +3363,7 @@ def _check_dates(info, prepend_error=""):
                     or value[key_2] > np.iinfo(">i4").max
                 ):
                     raise RuntimeError(
-                        f"{prepend_error}info[{key}][{key_2}] must be between "
+                        f"{prepend_error}info{name}[{key_2!r}] must be between "
                         f'"{np.iinfo(">i4").min!r}" and "{np.iinfo(">i4").max!r}", got '
                         f'"{value[key_2]!r}"'
                     )
@@ -2670,15 +3384,22 @@ def _check_dates(info, prepend_error=""):
         )
 
 
-@fill_doc
-def write_meas_info(fid, info, data_type=None, reset_range=True):
+@fill_doc_static("info_not_none")
+def write_meas_info(
+    fid: IO[bytes],
+    info: Info,
+    data_type: Literal[4, 5, 16] | None = None,
+    reset_range: bool = True,
+) -> None:
     """Write measurement info into a file id (from a fif file).
 
     Parameters
     ----------
     fid : file
         Open file descriptor.
-    %(info_not_none)s
+    info : mne.Info
+        The :class:`mne.Info` object with information about the
+        sensors and methods of measurement.
     data_type : int
         The data_type in case it is necessary. Should be 4 (FIFFT_FLOAT),
         5 (FIFFT_DOUBLE), or 16 (FIFFT_DAU_PACK16) for
@@ -2733,6 +3454,10 @@ def write_meas_info(fid, info, data_type=None, reset_range=True):
     #   HPI Measurement
     for hpi_meas in info["hpi_meas"]:
         start_block(fid, FIFF.FIFFB_HPI_MEAS)
+        if hpi_meas.get("block_id") is not None:
+            write_id(fid, FIFF.FIFF_BLOCK_ID, hpi_meas["block_id"])
+        if hpi_meas.get("parent_id") is not None:
+            write_id(fid, FIFF.FIFF_PARENT_BLOCK_ID, hpi_meas["parent_id"])
         if hpi_meas.get("creator") is not None:
             write_string(fid, FIFF.FIFF_CREATOR, hpi_meas["creator"])
         if hpi_meas.get("sfreq") is not None:
@@ -2786,13 +3511,6 @@ def write_meas_info(fid, info, data_type=None, reset_range=True):
     if info["dev_ctf_t"] is not None:
         write_coord_trans(fid, info["dev_ctf_t"])
 
-    #   Projectors
-    ch_names_mapping = _make_ch_names_mapping(info["chs"])
-    _write_proj(fid, info["projs"], ch_names_mapping=ch_names_mapping)
-
-    #   Bad channels
-    _write_bad_channels(fid, info["bads"], ch_names_mapping=ch_names_mapping)
-
     #   General
     if info.get("experimenter") is not None:
         write_string(fid, FIFF.FIFF_EXPERIMENTER, info["experimenter"])
@@ -2814,17 +3532,27 @@ def write_meas_info(fid, info, data_type=None, reset_range=True):
         write_float(fid, FIFF.FIFF_HIGHPASS, info["highpass"])
     if info.get("line_freq") is not None:
         write_float(fid, FIFF.FIFF_LINE_FREQ, info["line_freq"])
-    if info.get("gantry_angle") is not None:
-        write_float(fid, FIFF.FIFF_GANTRY_ANGLE, info["gantry_angle"])
     if data_type is not None:
         write_int(fid, FIFF.FIFF_DATA_PACK, data_type)
+    if info.get("gantry_angle") is not None:
+        write_int(fid, FIFF.FIFF_GANTRY_ANGLE, info["gantry_angle"])
     if info.get("custom_ref_applied"):
         write_int(fid, FIFF.FIFF_MNE_CUSTOM_REF, info["custom_ref_applied"])
     if info.get("xplotter_layout"):
         write_string(fid, FIFF.FIFF_XPLOTTER_LAYOUT, info["xplotter_layout"])
 
-    #  Channel information
-    _write_ch_infos(fid, info["chs"], reset_range, ch_names_mapping)
+    # Head sphere, stored as a single-layer spherically symmetric conductor model
+    if info.get("head_sphere") is not None:
+        start_block(fid, FIFF.FIFFB_SPHERE)
+        write_int(fid, FIFF.FIFF_CONDUCTOR_MODEL_KIND, FIFF.FIFFV_COND_MODEL_SPHERE)
+        write_int(fid, FIFF.FIFF_SPHERE_COORD_FRAME, FIFF.FIFFV_COORD_HEAD)
+        write_float(fid, FIFF.FIFF_SPHERE_ORIGIN, info["head_sphere"][:3])
+        write_layer_struct(
+            fid,
+            FIFF.FIFF_SPHERE_LAYERS,
+            [dict(id=FIFF.FIFFV_BEM_SURF_ID_HEAD, rad=info["head_sphere"][3])],
+        )
+        end_block(fid, FIFF.FIFFB_SPHERE)
 
     # Subject information
     if info.get("subject_info") is not None:
@@ -2853,6 +3581,16 @@ def write_meas_info(fid, info, data_type=None, reset_range=True):
         end_block(fid, FIFF.FIFFB_SUBJECT)
         del si
 
+    #   Projectors
+    ch_names_mapping = _make_ch_names_mapping(info["chs"])
+    _write_proj(fid, info["projs"], ch_names_mapping=ch_names_mapping)
+
+    #  Channel information
+    _write_ch_infos(fid, info["chs"], reset_range, ch_names_mapping)
+
+    _write_mf_data(fid, info, kind="sss_ctc", key="cross_talk")
+    _write_mf_data(fid, info, kind="sss_cal", key="fine_calibration")
+
     if info.get("device_info") is not None:
         start_block(fid, FIFF.FIFFB_DEVICE)
         di = info["device_info"]
@@ -2869,11 +3607,13 @@ def write_meas_info(fid, info, data_type=None, reset_range=True):
         hi = info["helium_info"]
         if hi.get("he_level_raw") is not None:
             write_float(fid, FIFF.FIFF_HE_LEVEL_RAW, hi["he_level_raw"])
+        if hi.get("gantry_angle") is not None:
+            write_int(fid, FIFF.FIFF_GANTRY_ANGLE, hi["gantry_angle"])
         if hi.get("helium_level") is not None:
             write_float(fid, FIFF.FIFF_HELIUM_LEVEL, hi["helium_level"])
         if hi.get("orig_file_guid") is not None:
             write_string(fid, FIFF.FIFF_ORIG_FILE_GUID, hi["orig_file_guid"])
-        if hi["meas_date"] is not None:
+        if hi.get("meas_date", None) is not None:
             write_int(fid, FIFF.FIFF_MEAS_DATE, _dt_to_stamp(hi["meas_date"]))
         end_block(fid, FIFF.FIFFB_HELIUM)
         del hi
@@ -2894,6 +3634,9 @@ def write_meas_info(fid, info, data_type=None, reset_range=True):
         end_block(fid, FIFF.FIFFB_HPI_SUBSYSTEM)
         del hs
 
+    #   Bad channels
+    _write_bad_channels(fid, info["bads"], ch_names_mapping=ch_names_mapping)
+
     #   CTF compensation info
     comps = info["comps"]
     if ch_names_mapping:
@@ -2911,25 +3654,39 @@ def write_meas_info(fid, info, data_type=None, reset_range=True):
     _write_proc_history(fid, info)
 
 
-@verbose
+@verbose_static("info_not_none", "overwrite")
 def write_info(
-    fname, info, *, data_type=None, reset_range=True, overwrite=False, verbose=None
-):
+    fname: str | PathLike,
+    info: Info,
+    *,
+    data_type: Literal[4, 5, 16] | None = None,
+    reset_range: bool = True,
+    overwrite: bool = False,
+    verbose: LogLevel = None,
+) -> None:
     """Write measurement info in fif file.
 
     Parameters
     ----------
     fname : path-like
         The name of the file. Should end by ``-info.fif``.
-    %(info_not_none)s
+    info : mne.Info
+        The :class:`mne.Info` object with information about the
+        sensors and methods of measurement.
     data_type : int
         The data_type in case it is necessary. Should be 4 (FIFFT_FLOAT),
         5 (FIFFT_DOUBLE), or 16 (FIFFT_DAU_PACK16) for
         raw data.
     reset_range : bool
         If True, info['chs'][k]['range'] will be set to unity.
-    %(overwrite)s
-    %(verbose)s
+    overwrite : bool
+        If True (default False), overwrite the destination file if it
+        exists.
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
     """
     with start_and_end_file(fname, overwrite=overwrite) as fid:
         start_block(fid, FIFF.FIFFB_MEAS)
@@ -2937,7 +3694,7 @@ def write_info(
         end_block(fid, FIFF.FIFFB_MEAS)
 
 
-@verbose
+@_verbose_control
 def _merge_info_values(infos, key, verbose=None):
     """Merge things together.
 
@@ -3009,6 +3766,21 @@ def _merge_info_values(infos, key, verbose=None):
             return values[int(idx)]
         elif len(idx) > 1:
             raise RuntimeError(msg)
+    # proj_id
+    elif _check_isinstance(values, (int, type(None)), all) and key == "proj_id":
+        unique_values = set(values)
+        if len(unique_values) != 1:
+            logger.info("Found multiple proj_ids, using the first one.")
+        return list(unique_values)[0]
+
+    elif key == "experimenter" or key == "proj_name":
+        if _check_isinstance(values, (str, type(None)), all):
+            unique_values = set(values)
+            unique_values.discard(None)
+            if len(unique_values) == 1:
+                return list(unique_values)[0]
+            else:
+                return None
     # other
     else:
         unique_values = set(values)
@@ -3018,13 +3790,13 @@ def _merge_info_values(infos, key, verbose=None):
             logger.info("Found multiple StringIO instances. Setting value to `None`")
             return None
         elif isinstance(list(unique_values)[0], str):
-            logger.info("Found multiple filenames. Setting value to `None`")
+            logger.info(f"Found multiple {key}. Setting value to `None`")
             return None
         else:
             raise RuntimeError(msg)
 
 
-@verbose
+@verbose_static()
 def _merge_info(infos, force_update_to_first=False, verbose=None):
     """Merge multiple measurement info dictionaries.
 
@@ -3045,7 +3817,11 @@ def _merge_info(infos, force_update_to_first=False, verbose=None):
         If True, force the fields for objects in `info` will be updated
         to match those in the first item. Use at your own risk, as this
         may overwrite important metadata.
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -3151,18 +3927,23 @@ def _merge_info(infos, force_update_to_first=False, verbose=None):
     return info
 
 
-@verbose
-def create_info(ch_names, sfreq, ch_types="misc", verbose=None):
+@verbose_static("info_not_none")
+def create_info(
+    ch_names: int | Iterable[str],
+    sfreq: float,
+    ch_types: str | Sequence[str] = "misc",
+    verbose: LogLevel = None,
+) -> "Info":
     """Create a basic Info instance suitable for use with create_raw.
 
     Parameters
     ----------
-    ch_names : list of str | int
+    ch_names : int | iterable of str
         Channel names. If an int, a list of channel names will be created
         from ``range(ch_names)``.
     sfreq : float
         Sample rate of the data.
-    ch_types : list of str | str
+    ch_types : str | sequence of str
         Channel types, default is ``'misc'`` which is a
         :term:`non-data channel <non-data channels>`.
         Currently supported fields are 'bio', 'chpi', 'csd', 'dbs', 'dipole',
@@ -3172,11 +3953,17 @@ def create_info(ch_names, sfreq, ch_types="misc", verbose=None):
         'ref_meg', 'resp', 'seeg', 'stim', 'syst', 'temperature' (see also
         :term:`sensor types`).
         If str, then all channels are assumed to be of the same type.
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
-    %(info_not_none)s
+    info : mne.Info
+        The :class:`mne.Info` object with information about the
+        sensors and methods of measurement.
 
     Notes
     -----
@@ -3204,11 +3991,13 @@ def create_info(ch_names, sfreq, ch_types="misc", verbose=None):
     * AU: misc, stim, eyegaze, pupil
     """
     try:
-        ch_names = operator.index(ch_names)  # int-like
+        ch_names = operator.index(ch_names)  # type: ignore (try-block makes it safe)
     except TypeError:
         pass
     else:
         ch_names = list(np.arange(ch_names).astype(str))
+    if TYPE_CHECKING:
+        assert isinstance(ch_names, Sequence)
     _validate_type(ch_names, (list, tuple), "ch_names", ("list, tuple, or int"))
     sfreq = float(sfreq)
     if sfreq <= 0:
@@ -3216,7 +4005,7 @@ def create_info(ch_names, sfreq, ch_types="misc", verbose=None):
     nchan = len(ch_names)
     if isinstance(ch_types, str):
         ch_types = [ch_types] * nchan
-    ch_types = np.atleast_1d(np.array(ch_types, np.str_))
+    ch_types: np.ndarray = np.atleast_1d(np.array(ch_types, np.str_))
     if ch_types.ndim != 1 or len(ch_types) != nchan:
         raise ValueError(
             f"ch_types and ch_names must be the same length ({len(ch_types)} != "
@@ -3258,7 +4047,7 @@ def create_info(ch_names, sfreq, ch_types="misc", verbose=None):
     return info
 
 
-RAW_INFO_FIELDS = (
+RAW_INFO_FIELDS: tuple[str, ...] = (
     "acq_pars",
     "acq_stim",
     "bads",
@@ -3300,13 +4089,12 @@ RAW_INFO_FIELDS = (
 
 def _empty_info(sfreq):
     """Create an empty info dictionary."""
-    from ..transforms import Transform
-
     _none_keys = (
         "acq_pars",
         "acq_stim",
         "ctf_head_t",
         "description",
+        "dev_head_t",
         "dev_ctf_t",
         "dig",
         "experimenter",
@@ -3347,7 +4135,6 @@ def _empty_info(sfreq):
     info["highpass"] = 0.0
     info["sfreq"] = float(sfreq)
     info["lowpass"] = info["sfreq"] / 2.0
-    info["dev_head_t"] = Transform("meg", "head")
     info._update_redundant()
     info._check_consistency()
     return info
@@ -3389,8 +4176,39 @@ def _add_timedelta_to_stamp(meas_date_stamp, delta_t):
     return meas_date_stamp
 
 
-@verbose
-def anonymize_info(info, daysback=None, keep_his=False, verbose=None):
+def _anonymize_id(value, delta_t, *, overflow_none):
+    if value is None:
+        return
+    assert "msecs" not in value
+    secs, usecs = (
+        DATE_NONE
+        if delta_t is None or (value["secs"], value["usecs"]) == DATE_NONE
+        else _add_timedelta_to_stamp((value["secs"], value["usecs"]), -delta_t)
+    )
+    if overflow_none and not np.iinfo(">i4").min <= secs <= np.iinfo(">i4").max:
+        secs, usecs = DATE_NONE
+    value["secs"], value["usecs"] = secs, usecs
+    # The following copy is needed for a test CTF dataset
+    # otherwise value['machid'][:] = 0 would suffice
+    _tmp = value["machid"].copy()
+    _tmp[:] = 0
+    value["machid"] = _tmp
+
+
+@verbose_static(
+    "info_not_none",
+    "daysback_anonymize_info",
+    "keep_his_anonymize_info",
+    "anonymize_info_notes",
+)
+def anonymize_info(
+    info: Info,
+    daysback: int | None = None,
+    keep_his: bool
+    | Literal["his_id", "sex", "hand"]
+    | Sequence[Literal["his_id", "sex", "hand"]] = False,
+    verbose: LogLevel = None,
+) -> "Info":
     """Anonymize measurement information in place.
 
     .. warning:: If ``info`` is part of an object like
@@ -3402,10 +4220,30 @@ def anonymize_info(info, daysback=None, keep_his=False, verbose=None):
 
     Parameters
     ----------
-    %(info_not_none)s
-    %(daysback_anonymize_info)s
-    %(keep_his_anonymize_info)s
-    %(verbose)s
+    info : mne.Info
+        The :class:`mne.Info` object with information about the
+        sensors and methods of measurement.
+    daysback : int | None
+        Number of days to subtract from all dates.
+        If ``None`` (default), the acquisition date, ``info['meas_date']``,
+        will be set to ``January 1ˢᵗ, 2000``. This parameter is ignored if
+        ``info['meas_date']`` is ``None`` (i.e., no acquisition date has been set).
+    keep_his : bool | {"his_id", "sex", "hand"} | sequence of {"his_id", "sex", "hand"}
+        If ``True``, ``his_id``, ``sex``, and ``hand`` of ``subject_info`` will
+        **not** be overwritten. If ``False``, these fields will be anonymized. If
+        ``"his_id"``, ``"sex"``, or ``"hand"`` (or any combination thereof in a
+        sequence), only those fields will **not** be anonymized. Defaults to
+        ``False``.
+
+        .. warning:: Setting ``keep_his`` to anything other than ``False`` may result in
+                     ``info`` not being fully anonymized. Use with caution.
+        .. versionchanged:: 1.12
+           Added support for sequence of ``str``.
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -3414,21 +4252,55 @@ def anonymize_info(info, daysback=None, keep_his=False, verbose=None):
 
     Notes
     -----
-    %(anonymize_info_notes)s
+    Removes potentially identifying information if it exists in ``info``.
+    Specifically for each of the following we use:
+
+    - meas_date, file_id, meas_id
+            A default value, or as specified by ``daysback``.
+    - subject_info
+            Default values, except for 'birthday', which is adjusted to maintain the
+            subject age. If ``keep_his`` is not ``False``, then the fields 'his_id',
+            'sex', and 'hand' are not anonymized, depending on the value of
+            ``keep_his``.
+    - experimenter, proj_name, description
+            Default strings.
+    - utc_offset
+            ``None``.
+    - proj_id
+            Zeros.
+    - proc_history, hpi_meas
+            Dates and IDs use the ``meas_date`` logic, and experimenter a default
+            string.
+    - helium_info, device_info
+            Dates use the ``meas_date`` logic, meta info uses defaults.
+
+    If ``info['meas_date']`` is ``None``, it will remain ``None`` during processing
+    the above fields.
+
+    Operates in place.
     """
     _validate_type(info, "info", "self")
 
-    default_anon_dos = datetime.datetime(
-        2000, 1, 1, 0, 0, 0, tzinfo=datetime.timezone.utc
-    )
+    valid_fields = {"his_id", "sex", "hand"}
+    if isinstance(keep_his, bool):  # True means keep all fields, False means keep none
+        keep_fields = valid_fields if keep_his else set()
+    elif isinstance(keep_his, str):
+        _check_option("keep_his", keep_his, valid_fields)
+        keep_fields = {keep_his}
+    else:
+        _validate_type(keep_his, (list, tuple, set), "keep_his")
+        keep_fields = set(keep_his)
+        for field in keep_fields:
+            _check_option("keep_his", field, valid_fields)
+
+    default_anon_dos = datetime.datetime(2000, 1, 1, 0, 0, 0, tzinfo=datetime.UTC)
     default_str = "mne_anonymize"
     default_subject_id = 0
     default_sex = 0
     default_desc = "Anonymized using a time shift to preserve age at acquisition"
 
-    none_meas_date = info["meas_date"] is None
-
-    if none_meas_date:
+    if info["meas_date"] is None:
+        delta_t = None
         if daysback is not None:
             warn(
                 'Input info has "meas_date" set to None. '
@@ -3444,48 +4316,37 @@ def anonymize_info(info, daysback=None, keep_his=False, verbose=None):
         with info._unlock():
             info["meas_date"] = info["meas_date"] - delta_t
 
-    # file_id and meas_id
-    for key in ("file_id", "meas_id"):
-        value = info.get(key)
-        if value is not None:
-            assert "msecs" not in value
-            if none_meas_date or ((value["secs"], value["usecs"]) == DATE_NONE):
-                # Don't try to shift backwards in time when no measurement
-                # date is available or when file_id is already a place holder
-                tmp = DATE_NONE
-            else:
-                tmp = _add_timedelta_to_stamp((value["secs"], value["usecs"]), -delta_t)
-            value["secs"] = tmp[0]
-            value["usecs"] = tmp[1]
-            # The following copy is needed for a test CTF dataset
-            # otherwise value['machid'][:] = 0 would suffice
-            _tmp = value["machid"].copy()
-            _tmp[:] = 0
-            value["machid"] = _tmp
+    # IDs nested in hpi_meas and proc_history become DATE_NONE if shifting would
+    # overflow them, but file_id and meas_id overflowing is an error
+    for name, value in _iter_info_ids(info):
+        overflow_none = name not in ("['file_id']", "['meas_id']")
+        _anonymize_id(value, delta_t, overflow_none=overflow_none)
 
     # subject info
     subject_info = info.get("subject_info")
     if subject_info is not None:
         if subject_info.get("id") is not None:
             subject_info["id"] = default_subject_id
-        if keep_his:
+        if keep_fields:
             logger.info(
-                "Not fully anonymizing info - keeping his_id, sex, and hand info"
+                f"Not fully anonymizing info - keeping {', '.join(sorted(keep_fields))}"
+                " of subject_info"
             )
-        else:
+        if "his_id" not in keep_fields:
             if subject_info.get("his_id") is not None:
                 subject_info["his_id"] = str(default_subject_id)
+        if "sex" not in keep_fields:
             if subject_info.get("sex") is not None:
                 subject_info["sex"] = default_sex
-            if subject_info.get("hand") is not None:
-                del subject_info["hand"]  # there's no "unknown" setting
+        if "hand" not in keep_fields:
+            subject_info.pop("hand", None)  # there's no "unknown" setting
 
         for key in ("last_name", "first_name", "middle_name"):
             if subject_info.get(key) is not None:
                 subject_info[key] = default_str
 
         # anonymize the subject birthday
-        if none_meas_date:
+        if delta_t is None:
             subject_info.pop("birthday", None)
         elif subject_info.get("birthday") is not None:
             subject_info["birthday"] = subject_info["birthday"] - delta_t
@@ -3498,33 +4359,25 @@ def anonymize_info(info, daysback=None, keep_his=False, verbose=None):
     info["description"] = default_desc
     with info._unlock():
         if info["proj_id"] is not None:
-            info["proj_id"] = np.zeros_like(info["proj_id"])
+            info["proj_id"] = 0
         if info["proj_name"] is not None:
             info["proj_name"] = default_str
         if info["utc_offset"] is not None:
             info["utc_offset"] = None
 
-    proc_hist = info.get("proc_history")
-    if proc_hist is not None:
-        for record in proc_hist:
-            record["block_id"]["machid"][:] = 0
-            record["experimenter"] = default_str
-            if none_meas_date:
-                record["block_id"]["secs"] = DATE_NONE[0]
-                record["block_id"]["usecs"] = DATE_NONE[1]
-                record["date"] = DATE_NONE
-            else:
-                this_t0 = (record["block_id"]["secs"], record["block_id"]["usecs"])
-                this_t1 = _add_timedelta_to_stamp(this_t0, -delta_t)
-                record["block_id"]["secs"] = this_t1[0]
-                record["block_id"]["usecs"] = this_t1[1]
-                record["date"] = _add_timedelta_to_stamp(record["date"], -delta_t)
+    for record in info.get("proc_history") or ():
+        record["experimenter"] = default_str
+        this_date = tuple(record["date"])
+        if delta_t is None or this_date == DATE_NONE:
+            record["date"] = DATE_NONE
+        else:
+            record["date"] = _add_timedelta_to_stamp(this_date, -delta_t)
 
     hi = info.get("helium_info")
     if hi is not None:
         if hi.get("orig_file_guid") is not None:
             hi["orig_file_guid"] = default_str
-        if none_meas_date and hi.get("meas_date") is not None:
+        if delta_t is None and hi.get("meas_date") is not None:
             hi["meas_date"] = _ensure_meas_date_none_or_dt(DATE_NONE)
         elif hi.get("meas_date") is not None:
             hi["meas_date"] = hi["meas_date"] - delta_t
@@ -3549,13 +4402,15 @@ def anonymize_info(info, daysback=None, keep_his=False, verbose=None):
     return info
 
 
-@fill_doc
+@fill_doc_static("info_not_none")
 def _bad_chans_comp(info, ch_names):
     """Check if channel names are consistent with current compensation status.
 
     Parameters
     ----------
-    %(info_not_none)s
+    info : mne.Info
+        The :class:`mne.Info` object with information about the
+        sensors and methods of measurement.
 
     ch_names : list of str
         The channel names to check.

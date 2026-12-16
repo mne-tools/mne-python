@@ -30,6 +30,7 @@ def test_plot_epochs_basic(epochs, epochs_full, noise_cov_io, capsys, browser_ba
     with epochs.info._unlock():
         epochs.info["lowpass"] = 10.0  # allow heavy decim during plotting
     fig = epochs.plot(scalings=None, title="Epochs")
+    assert repr(fig).endswith(" | Epochs, browsing 19 channels, 1 epoch>")
     ticks = fig._get_ticklabels("x")
     assert ticks == ["2"]
     browser_backend._close_all()
@@ -136,6 +137,10 @@ def test_plot_epochs_clicks(epochs, epochs_full, capsys, browser_backend):
     # test clicking scrollbars
     fig._fake_click((0.5, 0.5), ax=fig.mne.ax_vscroll)
     fig._fake_click((0.5, 0.5), ax=fig.mne.ax_hscroll)
+    # clicking near right edge in hscroll should reach final epoch window
+    fig._fake_click((0.99, 0.5), ax=fig.mne.ax_hscroll)
+    max_t_start = fig.mne.n_times / fig.mne.info["sfreq"] - fig.mne.duration
+    assert fig.mne.t_start == pytest.approx(max_t_start)
     # test moving bad epoch offscreen
     fig._fake_keypress("right")  # move right
     x = fig.mne.traces[0].get_xdata()[-3]
@@ -239,14 +244,15 @@ def test_plot_overlapping_epochs_with_events(browser_backend, event_id, expected
     if browser_backend.name == "matplotlib":
         assert set(texts) == expected_texts
     # plot one epoch with its defining event plus events at its first & last sample
-    # (regression test for https://mne.discourse.group/t/6334)
-    events = np.vstack(([[0, 0, 4]], events[[0]], [[99, 0, 4]]))
+    # (regression test for https://mne.discourse.group/t/6334) and one event outside
+    # it, 30 samples after its last sample, which must not be drawn
+    events = np.vstack(([[0, 0, 4]], events[[0]], [[99, 0, 4]], [[130, 0, 5]]))
     fig = epochs[0].plot(events=events, picks="misc", event_id=event_id)
     expected_texts.add("4")
     for text in ("2", "3", "b", "c"):
         expected_texts.discard(text)
     lines, texts = _get_event_lines_and_texts(fig)
-    assert len(lines) == len(events)
+    assert len(lines) == len(events) - 1
     # TODO: Qt browser doesn't show event names, only integers
     if browser_backend.name == "matplotlib":
         assert set(texts) == expected_texts
@@ -259,7 +265,7 @@ def test_epochs_plot_sensors(epochs):
 
 def test_plot_epochs_nodata(browser_backend):
     """Test plotting of epochs when no data channels are present."""
-    data = np.random.RandomState(0).randn(10, 2, 1000)
+    data = np.random.default_rng(0).standard_normal((10, 2, 1000))
     info = create_info(2, 1000.0, "stim")
     epochs = EpochsArray(data, info)
     with pytest.raises(ValueError, match="consider passing picks explicitly"):

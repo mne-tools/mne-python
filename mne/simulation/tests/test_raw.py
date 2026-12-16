@@ -28,7 +28,6 @@ from mne import (
     read_trans,
     setup_source_space,
     setup_volume_source_space,
-    transform_surface_to,
 )
 from mne._fiff.constants import FIFF
 from mne.bem import _surfaces_to_bem
@@ -55,7 +54,7 @@ from mne.simulation.source import SourceSimulator
 from mne.source_space._source_space import _compare_source_spaces
 from mne.surface import _get_ico_surface
 from mne.tests.test_chpi import _assert_quats
-from mne.transforms import _affine_to_quat
+from mne.transforms import Transform, _affine_to_quat
 from mne.utils import catch_logging
 
 raw_fname_short = Path(__file__).parents[2] / "io" / "tests" / "data" / "test_raw.fif"
@@ -96,14 +95,14 @@ def test_iterable():
     trans = None
     sphere = make_sphere_model(head_radius=None, info=raw.info)
     tstep = 1.0 / raw.info["sfreq"]
-    rng = np.random.RandomState(0)
+    rng = np.random.default_rng(0)
     vertices = [np.array([1])]
-    data = rng.randn(1, 2)
+    data = rng.standard_normal((1, 2))
     stc = VolSourceEstimate(data, vertices, 0, tstep)
     assert isinstance(stc.vertices[0], np.ndarray)
     with pytest.raises(ValueError, match="at least three time points"):
         simulate_raw(raw.info, stc, trans, src, sphere, None)
-    data = rng.randn(1, 1000)
+    data = rng.standard_normal((1, 1000))
     n_events = (len(raw.times) - 1) // 1000 + 1
     stc = VolSourceEstimate(data, vertices, 0, tstep)
     assert isinstance(stc.vertices[0], np.ndarray)
@@ -177,7 +176,7 @@ def test_iterable():
 
     # Forward omission
     vertices = [np.array([0, 1])]
-    data = rng.randn(2, 1000)
+    data = rng.standard_normal((2, 1000))
     stc = VolSourceEstimate(data, vertices, 0, tstep)
     assert isinstance(stc.vertices[0], np.ndarray)
     # XXX eventually we should support filtering based on sphere radius, too,
@@ -197,7 +196,7 @@ def _make_stc(raw, src):
     tstep = 1.0 / sfreq
     n_samples = len(raw.times) // 10
     times = np.arange(0, n_samples) * tstep
-    stc = simulate_sparse_stc(src, 10, times, random_state=seed)
+    stc = simulate_sparse_stc(src, 10, times, rng=seed)
     return stc
 
 
@@ -223,10 +222,7 @@ def raw_data():
     src = read_source_spaces(src_fname)
     trans = read_trans(trans_fname)
     # Use fixed values from old sphere fit to reduce lines changed with fixed algorithm
-    sphere = make_sphere_model(
-        [-0.00413508, 0.01598787, 0.05175598],
-        0.09100286249131773,
-    )
+    sphere = make_sphere_model([0.0, 0.0, 0.03], 0.1)
     stc = _make_stc(raw, src)
     return raw, src, stc, trans, sphere
 
@@ -284,9 +280,9 @@ def test_simulate_raw_sphere(raw_data, tmp_path):
         raw.copy().pick(["meg", "eeg"]).info, stc, trans, src, sphere
     )
     for this_raw in (raw_sim_meg, raw_sim_eeg, raw_sim_meeg):
-        add_eog(this_raw, random_state=seed)
+        add_eog(this_raw, rng=seed)
     for this_raw in (raw_sim_meg, raw_sim_meeg):
-        add_ecg(this_raw, random_state=seed)
+        add_ecg(this_raw, rng=seed)
     with pytest.raises(RuntimeError, match="only add ECG artifacts if MEG"):
         add_ecg(raw_sim_eeg)
     assert_allclose(
@@ -391,8 +387,7 @@ def test_simulate_raw_bem(raw_data):
     med_corr = np.median(np.diag(corr[:n_ch, -n_ch:]))
     assert med_corr > 0.65
     # do some round-trip localization
-    for s in src:
-        transform_surface_to(s, "head", trans)
+    src._transform_to("head", trans)
     locs = np.concatenate([s["rr"][s["vertno"]] for s in src])
     tmax = (len(locs) - 1) / raw.info["sfreq"]
     cov = make_ad_hoc_cov(raw.info)
@@ -506,6 +501,25 @@ def test_simulate_round_trip(raw_data):
         simulate_raw(raw.info, stc, None, None, None, forward=fwd)
 
 
+def test_simulate_eeg_only(raw_data):
+    """Test simulate_raw with EEG data only."""
+    # gh-13604
+    raw, src, stc, trans, sphere = raw_data
+    raw = raw.pick("eeg")
+    assert raw.info["dev_head_t"] is not None
+    with raw.info._unlock():
+        raw.info["dev_head_t"] = None
+    fwd = make_forward_solution(raw.info, trans, src, sphere)
+    assert fwd["info"]["dev_head_t"] is None
+    # forward with identity dev_head_t (old style) but EEG-only data
+    raw_sim = simulate_raw(raw.info, stc, None, None, None, forward=fwd)
+    fwd["info"]["dev_head_t"] = Transform("meg", "head")
+    raw_sim_2 = simulate_raw(raw.info, stc, None, None, None, forward=fwd)
+    assert raw_sim.info["dev_head_t"] is None
+    assert raw_sim_2.info["dev_head_t"] is None
+    assert_allclose(raw_sim[:][0], raw_sim_2[:][0])
+
+
 @pytest.mark.slowtest
 @testing.requires_testing_data
 def test_simulate_raw_chpi():
@@ -558,7 +572,7 @@ def test_simulate_raw_chpi():
     # test localization based on cHPI information
     chpi_amplitudes = compute_chpi_amplitudes(raw, t_step_min=10.0)
     coil_locs = compute_chpi_locs(raw.info, chpi_amplitudes)
-    quats_sim = compute_head_pos(raw_chpi.info, coil_locs)
+    quats_sim = compute_head_pos(raw_chpi.info, coil_locs, weighted=False)
     quats = read_head_pos(pos_fname)
     _assert_quats(
         quats, quats_sim, dist_tol=5e-3, angle_tol=3.5, vel_atol=0.03
@@ -576,24 +590,24 @@ def test_simulation_cascade():
 
     # Calculate independent signal additions
     raw_eog = raw_null.copy()
-    add_eog(raw_eog, random_state=0)
+    add_eog(raw_eog, rng=0)
 
     raw_ecg = raw_null.copy()
-    add_ecg(raw_ecg, random_state=0)
+    add_ecg(raw_ecg, rng=0)
 
     raw_noise = raw_null.copy()
     cov = make_ad_hoc_cov(raw_null.info)
-    add_noise(raw_noise, cov, random_state=0)
+    add_noise(raw_noise, cov, rng=0)
 
     raw_chpi = raw_null.copy()
     add_chpi(raw_chpi)
 
     # Calculate Cascading signal additions
     raw_cascade = raw_null.copy()
-    add_eog(raw_cascade, random_state=0)
-    add_ecg(raw_cascade, random_state=0)
+    add_eog(raw_cascade, rng=0)
+    add_ecg(raw_cascade, rng=0)
     add_chpi(raw_cascade)
-    add_noise(raw_cascade, cov, random_state=0)
+    add_noise(raw_cascade, cov, rng=0)
 
     cascade_data = raw_cascade.get_data()
     serial_data = 0.0

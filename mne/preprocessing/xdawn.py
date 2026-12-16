@@ -6,12 +6,14 @@ import numpy as np
 from scipy import linalg
 
 from .._fiff.pick import _pick_data_channels, pick_info
-from ..cov import Covariance, _regularized_covariance
-from ..decoding import BaseEstimator, TransformerMixin
+from ..cov import Covariance, _compute_rank_raw_array, _regularized_covariance
+from ..decoding._covs_ged import _handle_info_rank
+from ..decoding._ged import _get_restr_mat, _smart_ged
+from ..decoding.xdawn import XdawnTransformer
 from ..epochs import BaseEpochs
 from ..evoked import Evoked, EvokedArray
 from ..io import BaseRaw
-from ..utils import _check_option, logger, pinv
+from ..utils import _check_option, fill_doc_static, logger, pinv, warn
 
 
 def _construct_signal_from_epochs(epochs, events, sfreq, tmin):
@@ -106,6 +108,7 @@ def _fit_xdawn(
     sfreq=1.0,
     method_params=None,
     info=None,
+    rank="full",
 ):
     """Fit filters and coefs using Xdawn Algorithm.
 
@@ -121,9 +124,9 @@ def _fit_xdawn(
         The epochs data.
     y : array, shape (n_epochs)
         The epochs class.
-    n_components : int (default 2)
+    n_components : int
         The number of components to decompose the signals signals.
-    reg : float | str | None (default None)
+    reg : float | str | None
         If not None (same as ``'empirical'``, default), allow
         regularization for covariance estimation.
         If float, shrinkage is used (0 <= shrinkage <= 1).
@@ -140,31 +143,34 @@ def _fit_xdawn(
     sfreq : float
         Sampling frequency.  Only used if events is passed to correct for
         epochs overlap.
+    rank : None | 'full' | 'info' | dict
+        The rank of the data. If not ``'full'``, the covariances are restricted
+        to their ``rank``-dimensional principal subspace before the generalized
+        eigendecomposition, and the resulting filters and patterns are
+        projected back out to the full sensor space.
 
     Returns
     -------
-    filters : array, shape (n_channels, n_channels)
+    filters : array, shape (n_class * n_filters, n_channels)
         The Xdawn components used to decompose the data for each event type.
-        Each row corresponds to one component.
-    patterns : array, shape (n_channels, n_channels)
+        Each row corresponds to one component. ``n_filters`` is ``n_channels``
+        unless ``rank`` restricts the decomposition, in which case it is the
+        rank of the data.
+    patterns : array, shape (n_class * n_filters, n_channels)
         The Xdawn patterns used to restore the signals for each event type.
-    evokeds : array, shape (n_class, n_components, n_times)
+    evokeds : array, shape (n_class, n_channels, n_times)
         The independent evoked responses per condition.
     """
     if not isinstance(epochs_data, np.ndarray) or epochs_data.ndim != 3:
         raise ValueError("epochs_data must be 3D ndarray")
 
     classes = np.unique(y)
-
-    # XXX Eventually this could be made to deal with rank deficiency properly
-    # by exposing this "rank" parameter, but this will require refactoring
-    # the linalg.eigh call to operate in the lower-dimension
-    # subspace, then project back out.
+    info, rank = _handle_info_rank(epochs_data, info, rank)
 
     # Retrieve or compute whitening covariance
     if signal_cov is None:
         signal_cov = _regularized_covariance(
-            np.hstack(epochs_data), reg, method_params, info, rank="full"
+            np.hstack(epochs_data), reg, method_params, info, rank=rank
         )
     elif isinstance(signal_cov, Covariance):
         signal_cov = signal_cov.data
@@ -175,6 +181,22 @@ def _fit_xdawn(
             "signal_cov must be None, a covariance instance, "
             "or an array of shape (n_chans, n_chans)"
         )
+
+    # Restriction to the rank-dimensional principal subspace of signal_cov,
+    # in which the generalized eigendecomposition below is well posed
+    if isinstance(rank, str) and rank == "full":
+        restr_mat = None
+    else:
+        if not isinstance(rank, dict):
+            rank = _compute_rank_raw_array(
+                np.hstack(epochs_data),
+                info,
+                rank=rank,
+                scalings=None,
+                log_ch_type="data",
+                on_few_samples="ignore",
+            )
+        restr_mat = _get_restr_mat(signal_cov, info, rank)
 
     # Get prototype events
     if events is not None:
@@ -191,18 +213,18 @@ def _fit_xdawn(
     for evo, toeplitz in zip(evokeds, toeplitzs):
         # Estimate covariance matrix of the prototype response
         evo = np.dot(evo, toeplitz)
-        evo_cov = _regularized_covariance(evo, reg, method_params, info, rank="full")
+        evo_cov = _regularized_covariance(evo, reg, method_params, info, rank=rank)
 
         # Fit spatial filters
         try:
-            evals, evecs = linalg.eigh(evo_cov, signal_cov)
+            evals, evecs = _smart_ged(evo_cov, signal_cov, restr_mat)
         except np.linalg.LinAlgError as exp:
             raise ValueError(
                 f"Could not compute eigenvalues, ensure proper regularization ({exp})"
             )
         evecs = evecs[:, np.argsort(evals)[::-1]]  # sort eigenvectors
         evecs /= np.apply_along_axis(np.linalg.norm, 0, evecs)
-        _patterns = np.linalg.pinv(evecs.T)
+        _patterns = pinv(evecs.T)
         filters.append(evecs[:, :n_components].T)
         patterns.append(_patterns[:, :n_components].T)
 
@@ -212,155 +234,8 @@ def _fit_xdawn(
     return filters, patterns, evokeds
 
 
-class _XdawnTransformer(BaseEstimator, TransformerMixin):
-    """Implementation of the Xdawn Algorithm compatible with scikit-learn.
-
-    Xdawn is a spatial filtering method designed to improve the signal
-    to signal + noise ratio (SSNR) of the event related responses. Xdawn was
-    originally designed for P300 evoked potential by enhancing the target
-    response with respect to the non-target response. This implementation is a
-    generalization to any type of event related response.
-
-    .. note:: _XdawnTransformer does not correct for epochs overlap. To correct
-              overlaps see ``Xdawn``.
-
-    Parameters
-    ----------
-    n_components : int (default 2)
-        The number of components to decompose the signals.
-    reg : float | str | None (default None)
-        If not None (same as ``'empirical'``, default), allow
-        regularization for covariance estimation.
-        If float, shrinkage is used (0 <= shrinkage <= 1).
-        For str options, ``reg`` will be passed to ``method`` to
-        :func:`mne.compute_covariance`.
-    signal_cov : None | Covariance | array, shape (n_channels, n_channels)
-        The signal covariance used for whitening of the data.
-        if None, the covariance is estimated from the epochs signal.
-    method_params : dict | None
-        Parameters to pass to :func:`mne.compute_covariance`.
-
-        .. versionadded:: 0.16
-
-    Attributes
-    ----------
-    classes_ : array, shape (n_classes)
-        The event indices of the classes.
-    filters_ : array, shape (n_channels, n_channels)
-        The Xdawn components used to decompose the data for each event type.
-    patterns_ : array, shape (n_channels, n_channels)
-        The Xdawn patterns used to restore the signals for each event type.
-    """
-
-    def __init__(self, n_components=2, reg=None, signal_cov=None, method_params=None):
-        """Init."""
-        self.n_components = n_components
-        self.signal_cov = signal_cov
-        self.reg = reg
-        self.method_params = method_params
-
-    def fit(self, X, y=None):
-        """Fit Xdawn spatial filters.
-
-        Parameters
-        ----------
-        X : array, shape (n_epochs, n_channels, n_samples)
-            The target data.
-        y : array, shape (n_epochs,) | None
-            The target labels. If None, Xdawn fit on the average evoked.
-
-        Returns
-        -------
-        self : Xdawn instance
-            The Xdawn instance.
-        """
-        X, y = self._check_Xy(X, y)
-
-        # Main function
-        self.classes_ = np.unique(y)
-        self.filters_, self.patterns_, _ = _fit_xdawn(
-            X,
-            y,
-            n_components=self.n_components,
-            reg=self.reg,
-            signal_cov=self.signal_cov,
-            method_params=self.method_params,
-        )
-        return self
-
-    def transform(self, X):
-        """Transform data with spatial filters.
-
-        Parameters
-        ----------
-        X : array, shape (n_epochs, n_channels, n_samples)
-            The target data.
-
-        Returns
-        -------
-        X : array, shape (n_epochs, n_components * n_classes, n_samples)
-            The transformed data.
-        """
-        X, _ = self._check_Xy(X)
-
-        # Check size
-        if self.filters_.shape[1] != X.shape[1]:
-            raise ValueError(
-                f"X must have {self.filters_.shape[1]} channels, got {X.shape[1]} "
-                "instead."
-            )
-
-        # Transform
-        X = np.dot(self.filters_, X)
-        X = X.transpose((1, 0, 2))
-        return X
-
-    def inverse_transform(self, X):
-        """Remove selected components from the signal.
-
-        Given the unmixing matrix, transform data, zero out components,
-        and inverse transform the data. This procedure will reconstruct
-        the signals from which the dynamics described by the excluded
-        components is subtracted.
-
-        Parameters
-        ----------
-        X : array, shape (n_epochs, n_components * n_classes, n_times)
-            The transformed data.
-
-        Returns
-        -------
-        X : array, shape (n_epochs, n_channels * n_classes, n_times)
-            The inverse transform data.
-        """
-        # Check size
-        X, _ = self._check_Xy(X)
-        n_epochs, n_comp, n_times = X.shape
-        if n_comp != (self.n_components * len(self.classes_)):
-            raise ValueError(
-                f"X must have {self.n_components * len(self.classes_)} components, "
-                f"got {n_comp} instead."
-            )
-
-        # Transform
-        return np.dot(self.patterns_.T, X).transpose(1, 0, 2)
-
-    def _check_Xy(self, X, y=None):
-        """Check X and y types and dimensions."""
-        # Check data
-        if not isinstance(X, np.ndarray) or X.ndim != 3:
-            raise ValueError(
-                "X must be an array of shape (n_epochs, n_channels, n_samples)."
-            )
-        if y is None:
-            y = np.ones(len(X))
-        y = np.asarray(y)
-        if len(X) != len(y):
-            raise ValueError("X and y must have the same length")
-        return X, y
-
-
-class Xdawn(_XdawnTransformer):
+@fill_doc_static("rank_full")
+class Xdawn(XdawnTransformer):
     """Implementation of the Xdawn Algorithm.
 
     Xdawn :footcite:`RivetEtAl2009,RivetEtAl2011` is a spatial
@@ -372,28 +247,80 @@ class Xdawn(_XdawnTransformer):
 
     Parameters
     ----------
-    n_components : int, (default 2)
+    n_components : int
         The number of components to decompose the signals.
     signal_cov : None | Covariance | ndarray, shape (n_channels, n_channels)
         (default None). The signal covariance used for whitening of the data.
         if None, the covariance is estimated from the epochs signal.
-    correct_overlap : 'auto' or bool (default 'auto')
+    correct_overlap : 'auto' | bool
         Compute the independent evoked responses per condition, while
         correcting for event overlaps if any. If 'auto', then
         overlapp_correction = True if the events do overlap.
-    reg : float | str | None (default None)
+    reg : float | str | None
         If not None (same as ``'empirical'``, default), allow
         regularization for covariance estimation.
         If float, shrinkage is used (0 <= shrinkage <= 1).
         For str options, ``reg`` will be passed as ``method`` to
         :func:`mne.compute_covariance`.
+    rank : None | 'info' | 'full' | dict
+        This controls the rank computation that can be read from the
+        measurement info or estimated from the data. When a noise covariance
+        is used for whitening, this should reflect the rank of that covariance,
+        otherwise amplification of noise components can occur in whitening (e.g.,
+        often during source localization).
+
+        :data:`python:None`
+            The rank will be estimated from the data after proper scaling of
+            different channel types.
+        ``'info'``
+            The rank is inferred from ``info``. If data have been processed
+            with Maxwell filtering, the Maxwell filtering header is used.
+            Otherwise, the channel counts themselves are used.
+            In both cases, the number of projectors is subtracted from
+            the (effective) number of channels in the data.
+            For example, if Maxwell filtering reduces the rank to 68, with
+            two projectors the returned value will be 66.
+        ``'full'``
+            The rank is assumed to be full, i.e. equal to the
+            number of good channels. If a `~mne.Covariance` is passed, this can
+            make sense if it has been (possibly improperly) regularized without
+            taking into account the true data rank.
+        :class:`dict`
+            Calculate the rank only for a subset of channel types, and explicitly
+            specify the rank for the remaining channel types. This can be
+            extremely useful if you already **know** the rank of (part of) your
+            data, for instance in case you have calculated it earlier.
+
+            This parameter must be a dictionary whose **keys** correspond to
+            channel types in the data (e.g. ``'meg'``, ``'mag'``, ``'grad'``,
+            ``'eeg'``), and whose **values** are integers representing the
+            respective ranks. For example, ``{'mag': 90, 'eeg': 45}`` will assume
+            a rank of ``90`` and ``45`` for magnetometer data and EEG data,
+            respectively.
+
+            The ranks for all channel types present in the data, but
+            **not** specified in the dictionary will be estimated empirically.
+            That is, if you passed a dataset containing magnetometer, gradiometer,
+            and EEG data together with the dictionary from the previous example,
+            only the gradiometer rank would be determined, while the specified
+            magnetometer and EEG ranks would be taken for granted.
+
+        The default is ``'full'``.
+        If not ``'full'``, the covariances are restricted to their
+        ``rank``-dimensional principal subspace before computing the spatial
+        filters, which are then projected back out to the full sensor space.
+        This is useful for rank-deficient data, e.g., data with SSP projectors
+        applied or that has been Maxwell filtered.
+
+        .. versionadded:: 1.13
 
     Attributes
     ----------
     filters_ : dict of ndarray
         If fit, the Xdawn components used to decompose the data for each event
         type, else empty. For each event type, the filters are in the rows of
-        the corresponding array.
+        the corresponding array (``n_channels`` rows, or ``rank`` rows if
+        ``rank`` is not ``'full'``).
     patterns_ : dict of ndarray
         If fit, the Xdawn patterns used to restore the signals for each event
         type, else empty.
@@ -418,10 +345,18 @@ class Xdawn(_XdawnTransformer):
     """
 
     def __init__(
-        self, n_components=2, signal_cov=None, correct_overlap="auto", reg=None
+        self,
+        n_components=2,
+        signal_cov=None,
+        correct_overlap="auto",
+        reg=None,
+        *,
+        rank="full",
     ):
         """Init."""
-        super().__init__(n_components=n_components, signal_cov=signal_cov, reg=reg)
+        super().__init__(
+            n_components=n_components, signal_cov=signal_cov, reg=reg, rank=rank
+        )
         self.correct_overlap = _check_option(
             "correct_overlap", correct_overlap, ["auto", True, False]
         )
@@ -433,7 +368,7 @@ class Xdawn(_XdawnTransformer):
         ----------
         epochs : instance of Epochs
             An instance of Epoch on which Xdawn filters will be fitted.
-        y : ndarray | None (default None)
+        y : ndarray | None
             If None, used epochs.events[:, 2].
 
         Returns
@@ -470,7 +405,8 @@ class Xdawn(_XdawnTransformer):
         self.correct_overlap_ = correct_overlap
 
         # Note: In this original version of Xdawn we compute and keep all
-        # components. The selection comes at transform().
+        # components (or all components of the rank-restricted subspace).
+        # The selection comes at transform().
         n_components = X.shape[1]
 
         # Main fitting function
@@ -483,13 +419,22 @@ class Xdawn(_XdawnTransformer):
             events=events,
             tmin=tmin,
             sfreq=sfreq,
-            method_params=self.method_params,
+            method_params=self.cov_method_params,
             info=use_info,
+            rank=self.rank,
         )
 
+        # rank restriction can leave fewer filters than channels
+        n_filters = filters.shape[0] // len(evokeds)
+        if n_filters < min(self.n_components, X.shape[1]):
+            warn(
+                f"Rank restriction left {n_filters} components, which is fewer than "
+                f"n_components ({self.n_components}), consider using a larger rank."
+            )
+
         # Re-order filters and patterns according to event_id
-        filters = filters.reshape(-1, n_components, filters.shape[-1])
-        patterns = patterns.reshape(-1, n_components, patterns.shape[-1])
+        filters = filters.reshape(-1, n_filters, filters.shape[-1])
+        patterns = patterns.reshape(-1, n_filters, patterns.shape[-1])
         self.filters_, self.patterns_, self.evokeds_ = dict(), dict(), dict()
         idx = np.argsort([value for _, value in epochs.event_id.items()])
         for eid, this_filter, this_pattern, this_evo in zip(
@@ -530,10 +475,7 @@ class Xdawn(_XdawnTransformer):
 
         filters = [filt[: self.n_components] for filt in self.filters_.values()]
         filters = np.concatenate(filters, axis=0)
-        X = np.dot(filters, X)
-        if X.ndim == 3:
-            X = X.transpose((1, 0, 2))
-        return X
+        return filters @ X
 
     def apply(self, inst, event_id=None, include=None, exclude=None):
         """Remove selected components from the signal.
@@ -547,14 +489,14 @@ class Xdawn(_XdawnTransformer):
         ----------
         inst : instance of Raw | Epochs | Evoked
             The data to be processed.
-        event_id : dict | list of str | None (default None)
+        event_id : dict | list of str | None
             The kind of event to apply. if None, a dict of inst will be return
             one for each type of event xdawn has been fitted.
-        include : array_like of int | None (default None)
+        include : array_like of int | None
             The indices referring to columns in the ummixing matrix. The
             components to be kept. If None, the first n_components (as defined
             in the Xdawn constructor) will be kept.
-        exclude : array_like of int | None (default None)
+        exclude : array_like of int | None
             The indices referring to columns in the ummixing matrix. The
             components to be zeroed out. If None, all the components except the
             first n_components will be exclude.
@@ -573,7 +515,8 @@ class Xdawn(_XdawnTransformer):
         picks = _pick_data_channels(inst.info)
 
         # Define the components to keep
-        default_exclude = list(range(self.n_components, len(inst.ch_names)))
+        n_filters = len(next(iter(self.filters_.values())))
+        default_exclude = list(range(self.n_components, n_filters))
         if exclude is None:
             exclude = default_exclude
         else:

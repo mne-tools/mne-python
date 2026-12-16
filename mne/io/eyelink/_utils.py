@@ -6,6 +6,7 @@
 
 import re
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 import numpy as np
 
@@ -14,7 +15,8 @@ from ..._fiff.meas_info import create_info
 from ...annotations import Annotations
 from ...utils import _check_pandas_installed, logger, warn
 
-EYELINK_COLS = {
+# heterogeneous nested structure (tuples of column names or sub-dicts by eye)
+EYELINK_COLS: dict[str, Any] = {
     "timestamp": ("time",),
     "pos": {
         "left": ("xpos_left", "ypos_left", "pupil_left"),
@@ -38,6 +40,7 @@ EYELINK_COLS = {
         "sacc_visual_angle",
         "peak_velocity",
     ),
+    "messages": ("time", "offset", "event_msg"),
 }
 
 
@@ -46,20 +49,25 @@ def _parse_eyelink_ascii(
 ):
     # ======================== Parse ASCII File =========================
     raw_extras = dict()
-    raw_extras.update(_parse_recording_blocks(fname))
-    raw_extras.update(_get_metadata(raw_extras))
     raw_extras["dt"] = _get_recording_datetime(fname)
-    _validate_data(raw_extras)
+    data_blocks: list[dict] = _parse_recording_blocks(fname)
+    _validate_data(data_blocks)
 
     # ======================== Create DataFrames ========================
-    raw_extras["dfs"] = _create_dataframes(raw_extras, apply_offsets)
-    del raw_extras["sample_lines"]  # free up memory
-    # add column names to dataframes and set the dtype of each column
-    col_names, ch_names = _infer_col_names(raw_extras)
-    raw_extras["dfs"] = _assign_col_names(col_names, raw_extras["dfs"])
-    raw_extras["dfs"] = _set_df_dtypes(raw_extras["dfs"])  # set dtypes for dataframes
+    # Process each block individually, then combine
+    processed_blocks = _create_dataframes(data_blocks, apply_offsets)
+    raw_extras["dfs"], ch_names = _combine_block_dataframes(processed_blocks)
+    del processed_blocks  # free memory
+    for block in data_blocks:
+        del block["samples"]  # remove samples from block to save memory
+
+    first_block = data_blocks[0]
+    raw_extras["pos_unit"] = first_block["info"]["unit"]
+    raw_extras["sfreq"] = first_block["info"]["sfreq"]
+    raw_extras["first_timestamp"] = first_block["info"]["first_timestamp"]
+    raw_extras["n_blocks"] = len(data_blocks)
     # if HREF data, convert to radians
-    if "HREF" in raw_extras["rec_info"]:
+    if raw_extras["pos_unit"] == "HREF":
         raw_extras["dfs"]["samples"] = _convert_href_samples(
             raw_extras["dfs"]["samples"]
         )
@@ -73,8 +81,8 @@ def _parse_eyelink_ascii(
             raw_extras["dfs"]["samples"], raw_extras["sfreq"]
         )
     # Convert timestamps to seconds
-    for df in raw_extras["dfs"].values():
-        df = _convert_times(df, raw_extras["first_samp"])
+    for key, df in raw_extras["dfs"].items():
+        raw_extras["dfs"][key] = _convert_times(df, raw_extras["first_timestamp"])
     # Find overlaps between left and right eye events
     if find_overlaps:
         for key in raw_extras["dfs"]:
@@ -97,7 +105,7 @@ def _parse_recording_blocks(fname):
     samples lines start with a posix-like string,
     and contain eyetracking sample info. Event Lines
     start with an upper case string and contain info
-    about occular events (i.e. blink/saccade), or experiment
+    about ocular events (i.e. blink/saccade), or experiment
     messages sent by the stimulus presentation software.
     """
     with fname.open() as file:
@@ -116,59 +124,104 @@ def _parse_recording_blocks(fname):
             "BUTTON": [],
             "PUPIL": [],
         }
+        data_blocks = []
 
         is_recording_block = False
         for line in file:
             if line.startswith("START"):  # start of recording block
                 is_recording_block = True
+                # Initialize container for new block data
+                current_block: dict[str, Any] = {
+                    "samples": [],
+                    "events": {
+                        "START": [],
+                        "END": [],
+                        "SAMPLES": [],
+                        "EVENTS": [],
+                        "ESACC": [],
+                        "EBLINK": [],
+                        "EFIX": [],
+                        "MSG": [],
+                        "INPUT": [],
+                        "BUTTON": [],
+                        "PUPIL": [],
+                    },
+                    "info": None,
+                }
             if is_recording_block:
                 tokens = line.split()
                 if not tokens:
                     continue  # skip empty lines
                 if tokens[0][0].isnumeric():  # Samples
-                    data_dict["sample_lines"].append(tokens)
-                elif tokens[0] in data_dict["event_lines"].keys():
+                    current_block["samples"].append(tokens)
+                elif tokens[0] in current_block["events"].keys():
                     if _is_sys_msg(line):
                         continue  # system messages don't need to be parsed.
                     event_key, event_info = tokens[0], tokens[1:]
-                    data_dict["event_lines"][event_key].append(event_info)
+                    current_block["events"][event_key].append(event_info)
                     if tokens[0] == "END":  # end of recording block
+                        current_block["info"] = _get_metadata(current_block)
+                        data_blocks.append(current_block)
                         is_recording_block = False
-        if not data_dict["sample_lines"]:  # no samples parsed
+        if not data_blocks:  # no samples parsed
             raise ValueError(f"Couldn't find any samples in {fname}")
-        return data_dict
+        return data_blocks
 
 
-def _validate_data(raw_extras):
+def _validate_data(data_blocks: list):
     """Check the incoming data for some known problems that can occur."""
     # Detect the datatypes that are in file.
-    if "GAZE" in raw_extras["rec_info"]:
+    units = []
+    pupil_units = []
+    modes = []
+    eyes = []
+    sfreqs = []
+    for block in data_blocks:
+        units.append(block["info"]["unit"])
+        modes.append(block["info"]["tracking_mode"])
+        eyes.append(block["info"]["eye"])
+        sfreqs.append(block["info"]["sfreq"])
+        pupil_units.append(block["info"]["pupil_unit"])
+    if "GAZE" in units:
         logger.info(
-            "Pixel coordinate data detected."
+            "Pixel coordinate data detected. "
             "Pass `scalings=dict(eyegaze=1e3)` when using plot"
             " method to make traces more legible."
         )
-
-    elif "HREF" in raw_extras["rec_info"]:
+    if "HREF" in units:
         logger.info("Head-referenced eye-angle (HREF) data detected.")
-    elif "PUPIL" in raw_extras["rec_info"]:
-        warn("Raw eyegaze coordinates detected. Analyze with caution.")
-    if "AREA" in raw_extras["pupil_info"]:
+    elif "PUPIL" in units:
+        warn("Raw pupil position data detected. Analyze with caution.")
+    if "AREA" in pupil_units:
         logger.info("Pupil-size area detected.")
-    elif "DIAMETER" in raw_extras["pupil_info"]:
+    elif "DIAMETER" in pupil_units:
         logger.info("Pupil-size diameter detected.")
-    # If more than 1 recording period, check whether eye being tracked changed.
-    if raw_extras["n_blocks"] > 1:
-        if raw_extras["tracking_mode"] == "monocular":
-            blocks_list = raw_extras["event_lines"]["SAMPLES"]
-            eye_per_block = [block_info[1].lower() for block_info in blocks_list]
-            if not all([this_eye == raw_extras["eye"] for this_eye in eye_per_block]):
-                warn(
-                    "The eye being tracked changed during the"
-                    " recording. The channel names will reflect"
-                    " the eye that was tracked at the start of"
-                    " the recording."
-                )
+
+    if len(set(modes)) > 1:
+        warn(
+            "This recording switched between monocular and binocular tracking. "
+            f"In order of acquisition blocks, tracking modes were {modes}. Data "
+            "for the missing eye during monocular tracking will be filled with NaN."
+        )
+    # Monocular tracking but switched between left/right eye
+    elif len(set(eyes)) > 1:
+        warn(
+            "The eye being tracked changed during the recording. "
+            f"In order of acquisition blocks, they were {eyes}. "
+            "Missing data for each eye will be filled with NaN."
+        )
+    if len(set(sfreqs)) > 1:
+        raise RuntimeError(
+            "The sampling frequency changed during the recording. "
+            f"In order of acquisition blocks, they were {sfreqs}. "
+            "please notify MNE-Python developers"
+        )  # pragma: no cover
+    if len(set(units)) > 1:
+        raise RuntimeError(
+            "The unit of measurement for x/y coordinates changed during the recording. "
+            f"In order of acquisition blocks, they were {units}. "
+            "please notify MNE-Python developers"
+        )  # pragma: no cover
 
 
 def _get_recording_datetime(fname):
@@ -202,23 +255,28 @@ def _get_recording_datetime(fname):
         return
 
 
-def _get_metadata(raw_extras):
-    """Get tracking mode, sfreq, eye tracked, pupil metric, etc.
-
-    Don't call this until after _parse_recording_blocks.
-    """
+def _get_metadata(data_block: dict):
+    """Get tracking mode, sfreq, eye tracked, pupil metric, etc. for one data block."""
     meta_data = dict()
-    meta_data["rec_info"] = raw_extras["event_lines"]["SAMPLES"][0]
-    if ("LEFT" in meta_data["rec_info"]) and ("RIGHT" in meta_data["rec_info"]):
+    rec_info = data_block["events"]["SAMPLES"][0]
+    meta_data["unit"] = rec_info[0]
+
+    # If the file doesn't have pupil data, i'm not sure if there will be any PUPIL info?
+    if not data_block["events"]["PUPIL"]:
+        ps_unit = None
+    else:
+        ps_unit = data_block["events"]["PUPIL"][0][0]
+    meta_data["pupil_unit"] = ps_unit
+    if ("LEFT" in rec_info) and ("RIGHT" in rec_info):
         meta_data["tracking_mode"] = "binocular"
         meta_data["eye"] = "both"
     else:
         meta_data["tracking_mode"] = "monocular"
-        meta_data["eye"] = meta_data["rec_info"][1].lower()
-    meta_data["first_samp"] = float(raw_extras["event_lines"]["START"][0][0])
-    meta_data["sfreq"] = _get_sfreq_from_ascii(meta_data["rec_info"])
-    meta_data["pupil_info"] = raw_extras["event_lines"]["PUPIL"][0]
-    meta_data["n_blocks"] = len(raw_extras["event_lines"]["START"])
+        meta_data["eye"] = rec_info[1].lower()
+    meta_data["first_timestamp"] = float(data_block["events"]["START"][0][0])
+    meta_data["last_timestamp"] = float(data_block["events"]["END"][0][0])
+    meta_data["sfreq"] = _get_sfreq_from_ascii(rec_info)
+    meta_data["rec_info"] = data_block["events"]["SAMPLES"][0]
     return meta_data
 
 
@@ -267,35 +325,66 @@ def _get_sfreq_from_ascii(rec_info):
     return float(rec_info[rec_info.index("RATE") + 1])
 
 
-def _create_dataframes(raw_extras, apply_offsets):
-    """Create pandas.DataFrame for Eyelink samples and events.
+def _create_dataframes(data_blocks, apply_offsets):
+    """Create and process pandas DataFrames for each recording block.
+
+    Processes each block individually with its own column structure,
+    then returns a list of processed block dataframes.
+    """
+    processed_blocks = []
+
+    for block_idx, block in enumerate(data_blocks):
+        # Create dataframes for this block
+        block_dfs = _create_dataframes_for_block(block, apply_offsets)
+
+        # Infer column names for this specific block
+        col_names, ch_names = _infer_col_names_for_block(block)
+
+        # Assign column names and set dtypes for this block
+        block_dfs = _assign_col_names(col_names, block_dfs)
+        block_dfs = _set_df_dtypes(block_dfs)
+
+        processed_blocks.append(
+            {
+                "block_idx": block_idx,
+                "dfs": block_dfs,
+                "ch_names": ch_names,
+                "info": block["info"],
+            }
+        )
+    return processed_blocks
+
+
+def _create_dataframes_for_block(block, apply_offsets):
+    """Create pandas.DataFrame for one recording block's samples and events.
 
     Creates a pandas DataFrame for sample_lines and for each
-    non-empty key in event_lines.
+    non-empty key in event_lines for a single recording block.
+    No column names are assigned at this point.
+    This also returns the MNE channel names needed to represent this block of data.
     """
     pd = _check_pandas_installed()
     df_dict = dict()
 
-    # dataframe for samples
-    df_dict["samples"] = pd.DataFrame(raw_extras["sample_lines"])
-    df_dict["samples"] = _drop_status_col(df_dict["samples"])  # drop STATUS col
+    # dataframe for samples in this block
+    if block["samples"]:
+        df_dict["samples"] = pd.DataFrame(block["samples"])
+        df_dict["samples"] = _drop_status_col(df_dict["samples"])  # drop STATUS col
 
-    # dataframe for each type of occular event
+    # dataframe for each type of ocular event in this block
     for event, label in zip(
         ["EFIX", "ESACC", "EBLINK"], ["fixations", "saccades", "blinks"]
     ):
-        if raw_extras["event_lines"][event]:  # an empty list returns False
-            df_dict[label] = pd.DataFrame(raw_extras["event_lines"][event])
+        if block["events"][event]:  # an empty list returns False
+            df_dict[label] = pd.DataFrame(block["events"][event])
         else:
-            logger.info(
-                f"No {label} were found in this file. "
-                f"Not returning any info on {label}."
-            )
+            # Changed this from info to debug level to avoid spamming the log
+            logger.debug(f"No {label} events found in block")
 
-    # make dataframe for experiment messages
-    if raw_extras["event_lines"]["MSG"]:
+    # make dataframe for experiment messages in this block
+    if block["events"]["MSG"]:
         msgs = []
-        for token in raw_extras["event_lines"]["MSG"]:
+        for token in block["events"]["MSG"]:
             if apply_offsets and len(token) == 2:
                 ts, msg = token
                 offset = np.nan
@@ -313,19 +402,153 @@ def _create_dataframes(raw_extras, apply_offsets):
             msgs.append([ts, offset, msg])
         df_dict["messages"] = pd.DataFrame(msgs)
 
-    # make dataframe for recording block start, end times
-    i = 1
-    blocks = list()
-    for bgn, end in zip(
-        raw_extras["event_lines"]["START"], raw_extras["event_lines"]["END"]
-    ):
-        blocks.append((float(bgn[0]), float(end[0]), i))
-        i += 1
-    cols = ["time", "end_time", "block"]
-    df_dict["recording_blocks"] = pd.DataFrame(blocks, columns=cols)
+    # make dataframes for other button events
+    if block["events"]["BUTTON"]:
+        button_events = block["events"]["BUTTON"]
+        parsed = []
+        for entry in button_events:
+            parsed.append(
+                {
+                    "time": float(entry[0]),  # onset
+                    "button_id": int(entry[1]),
+                    "button_pressed": int(entry[2]),  # 1 = press, 0 = release
+                }
+            )
+        df_dict["buttons"] = pd.DataFrame(parsed)
+        n_button = len(df_dict.get("buttons", []))
+        logger.info(f"Found {n_button} button event(s) in this file.")
+    else:
+        logger.info("No button events found in this file.")
 
-    # TODO: Make dataframes for other eyelink events (Buttons)
     return df_dict
+
+
+def _infer_col_names_for_block(block: dict) -> tuple[dict[str, list], list]:
+    """Build column and channel names for data from one Eyelink recording block.
+
+    Returns the expected column names for the sample lines and event
+    lines for a single recording block. The columns present can vary
+    between blocks if tracking mode changes.
+    """
+    col_names = {}
+    block_info = block["info"]
+
+    # initiate the column names for the sample lines
+    col_names["samples"] = list(EYELINK_COLS["timestamp"])
+    col_names["messages"] = list(EYELINK_COLS["messages"])
+
+    # and for the eye message lines
+    col_names["blinks"] = list(EYELINK_COLS["eye_event"])
+    col_names["fixations"] = list(EYELINK_COLS["eye_event"] + EYELINK_COLS["fixation"])
+    col_names["saccades"] = list(EYELINK_COLS["eye_event"] + EYELINK_COLS["saccade"])
+
+    # Get block-specific tracking info
+    tracking_mode = block_info["tracking_mode"]
+    eye = block_info["eye"]
+    rec_info = block["events"]["SAMPLES"][0]  # SAMPLES line for this block
+
+    # Recording was either binocular or monocular for this block
+    if tracking_mode == "monocular":
+        ch_names = list(EYELINK_COLS["pos"][eye])
+    elif tracking_mode == "binocular":
+        ch_names = list(EYELINK_COLS["pos"]["left"] + EYELINK_COLS["pos"]["right"])
+    col_names["samples"].extend(ch_names)
+
+    # The order of these if statements should not be changed.
+    if "VEL" in rec_info:  # If velocity data are reported
+        if tracking_mode == "monocular":
+            ch_names.extend(EYELINK_COLS["velocity"][eye])
+            col_names["samples"].extend(EYELINK_COLS["velocity"][eye])
+        elif tracking_mode == "binocular":
+            ch_names.extend(
+                EYELINK_COLS["velocity"]["left"] + EYELINK_COLS["velocity"]["right"]
+            )
+            col_names["samples"].extend(
+                EYELINK_COLS["velocity"]["left"] + EYELINK_COLS["velocity"]["right"]
+            )
+    # if resolution data are reported
+    if "RES" in rec_info:
+        ch_names.extend(EYELINK_COLS["resolution"])
+        col_names["samples"].extend(EYELINK_COLS["resolution"])
+        col_names["fixations"].extend(EYELINK_COLS["resolution"])
+        col_names["saccades"].extend(EYELINK_COLS["resolution"])
+    # if digital input port values are reported
+    if "INPUT" in rec_info:
+        ch_names.extend(EYELINK_COLS["input"])
+        col_names["samples"].extend(EYELINK_COLS["input"])
+
+    # if head target info was reported, add its cols
+    if "HTARGET" in rec_info:
+        ch_names.extend(EYELINK_COLS["remote"])
+        col_names["samples"].extend(EYELINK_COLS["remote"])
+
+    return col_names, ch_names
+
+
+def _combine_block_dataframes(processed_blocks: list[dict]):
+    """Combine dataframes across acquisition blocks.
+
+    Handles cases where blocks have different columns/data in them
+    (e.g. binocular vs monocular tracking, or switching between the left and right eye).
+    """
+    pd = _check_pandas_installed()
+
+    # Determine unified column structure by collecting all unique column names
+    # across all acquisition blocks
+    all_ch_names = []
+    all_samples_cols = set()
+    all_df_types = set()
+
+    for block in processed_blocks:
+        # The tests assume a certain order of channel names.
+        # so we can't use a set like we do for the columns.
+        # bc it randomly orders the channel names.
+        for ch_name in block["ch_names"]:
+            if ch_name not in all_ch_names:
+                all_ch_names.append(ch_name)
+        if "samples" in block["dfs"]:
+            all_samples_cols.update(block["dfs"]["samples"].columns)
+        all_df_types.update(block["dfs"].keys())
+
+    # The sets randomly ordered the column names.
+    all_samples_cols = sorted(all_samples_cols)
+
+    # Combine dataframes by type
+    combined_dfs = {}
+
+    for df_type in all_df_types:
+        block_dfs = []
+        for block in processed_blocks:
+            if df_type in block["dfs"]:
+                # We will update the dfs in-place to conserve memory
+                block_df = block["dfs"][df_type]
+
+                # For samples dataframes, ensure all have the same columns
+                if df_type == "samples":
+                    for col in all_samples_cols:
+                        if col not in block_df.columns:
+                            block_df[col] = np.nan
+
+                    # Reorder columns
+                    block_df = block_df[all_samples_cols]
+
+                block_dfs.append(block_df)
+
+        if block_dfs:
+            # Concatenate all blocks for this dataframe type
+            combined_dfs[df_type] = pd.concat(block_dfs, ignore_index=True)
+
+    # Create recording blocks dataframe from block info
+    blocks_data = []
+    for i, block in enumerate(processed_blocks):
+        start_time = block["info"]["first_timestamp"]
+        end_time = block["info"]["last_timestamp"]
+        blocks_data.append((start_time, end_time, i + 1))
+    combined_dfs["recording_blocks"] = pd.DataFrame(
+        blocks_data, columns=["time", "end_time", "block"]
+    )
+
+    return combined_dfs, all_ch_names
 
 
 def _drop_status_col(samples_df):
@@ -338,68 +561,28 @@ def _drop_status_col(samples_df):
     status_cols = []
     # we know the first 3 columns will be the time, xpos, ypos
     for col in samples_df.columns[3:]:
-        if samples_df[col][0][0].isnumeric():
-            # if the value is numeric, it's not a status column
-            continue
-        if len(samples_df[col][0]) in [3, 5, 13, 17]:
+        # use first valid index and value to ignore leading empty values
+        # see https://github.com/mne-tools/mne-python/issues/13567
+        first_valid_index = samples_df[col].first_valid_index()
+        if first_valid_index is None:
+            # The entire column is NaN, so we can drop it
             status_cols.append(col)
+            continue
+        first_value = samples_df.loc[first_valid_index, col]
+        try:
+            float(first_value)
+            continue  # if the value is numeric, it's not a status column
+        except (ValueError, TypeError):
+            # cannot convert to float, so it might be a status column
+            # further check the length of the string value
+            if len(first_value) in [3, 5, 13, 17]:
+                status_cols.append(col)
+            else:
+                warn(
+                    f"Unexpected non-numeric value {repr(first_value)} in "
+                    "status column. Please contact mne-python developers"
+                )
     return samples_df.drop(columns=status_cols)
-
-
-def _infer_col_names(raw_extras):
-    """Build column and channel names for data from Eyelink ASCII file.
-
-    Returns the expected column names for the sample lines and event
-    lines, to be passed into pd.DataFrame. The columns present in an eyelink ASCII
-    file can vary. The order that col_names are built below should NOT change.
-    """
-    col_names = {}
-    # initiate the column names for the sample lines
-    col_names["samples"] = list(EYELINK_COLS["timestamp"])
-
-    # and for the eye message lines
-    col_names["blinks"] = list(EYELINK_COLS["eye_event"])
-    col_names["fixations"] = list(EYELINK_COLS["eye_event"] + EYELINK_COLS["fixation"])
-    col_names["saccades"] = list(EYELINK_COLS["eye_event"] + EYELINK_COLS["saccade"])
-
-    # Recording was either binocular or monocular
-    # If monocular, find out which eye was tracked and append to ch_name
-    if raw_extras["tracking_mode"] == "monocular":
-        eye = raw_extras["eye"]
-        ch_names = list(EYELINK_COLS["pos"][eye])
-    elif raw_extras["tracking_mode"] == "binocular":
-        ch_names = list(EYELINK_COLS["pos"]["left"] + EYELINK_COLS["pos"]["right"])
-    col_names["samples"].extend(ch_names)
-
-    # The order of these if statements should not be changed.
-    if "VEL" in raw_extras["rec_info"]:  # If velocity data are reported
-        if raw_extras["tracking_mode"] == "monocular":
-            ch_names.extend(EYELINK_COLS["velocity"][eye])
-            col_names["samples"].extend(EYELINK_COLS["velocity"][eye])
-        elif raw_extras["tracking_mode"] == "binocular":
-            ch_names.extend(
-                EYELINK_COLS["velocity"]["left"] + EYELINK_COLS["velocity"]["right"]
-            )
-            col_names["samples"].extend(
-                EYELINK_COLS["velocity"]["left"] + EYELINK_COLS["velocity"]["right"]
-            )
-    # if resolution data are reported
-    if "RES" in raw_extras["rec_info"]:
-        ch_names.extend(EYELINK_COLS["resolution"])
-        col_names["samples"].extend(EYELINK_COLS["resolution"])
-        col_names["fixations"].extend(EYELINK_COLS["resolution"])
-        col_names["saccades"].extend(EYELINK_COLS["resolution"])
-    # if digital input port values are reported
-    if "INPUT" in raw_extras["rec_info"]:
-        ch_names.extend(EYELINK_COLS["input"])
-        col_names["samples"].extend(EYELINK_COLS["input"])
-
-    # if head target info was reported, add its cols
-    if "HTARGET" in raw_extras["rec_info"]:
-        ch_names.extend(EYELINK_COLS["remote"])
-        col_names["samples"].extend(EYELINK_COLS["remote"])
-
-    return col_names, ch_names
 
 
 def _assign_col_names(col_names, df_dict):
@@ -407,15 +590,38 @@ def _assign_col_names(col_names, df_dict):
 
     Parameters
     ----------
-    col_names : dict
+    col_names : dict of str to list
         Dictionary of column names for each dataframe.
+    df_dict : dict of str to pandas.DataFrame
+        Dictionary of dataframes to assign column names to.
     """
+    skipped_types = []
     for key, df in df_dict.items():
-        if key in ("samples", "blinks", "fixations", "saccades"):
-            df.columns = col_names[key]
-        elif key == "messages":
-            cols = ["time", "offset", "event_msg"]
-            df.columns = cols
+        if key in ("samples", "blinks", "fixations", "saccades", "messages"):
+            cols = col_names[key]
+        else:
+            skipped_types.append(key)
+            continue
+        max_cols = len(cols)
+        if len(df.columns) != len(cols):
+            if key in ("saccades", "fixations") and len(df.columns) >= 4:
+                # see https://github.com/mne-tools/mne-python/pull/13357
+                logger.debug(
+                    f"{key} events have more columns ({len(df.columns)}) than  "
+                    f"expected ({len(cols)}). Using first 4 (eye, time, end_time, "
+                    "duration)."
+                )
+                max_cols = 4
+            else:
+                raise ValueError(
+                    f"Expected the {key} data in this file to have {len(cols)} columns "
+                    f"of data, but got {len(df.columns)}. Expected columns: {cols}."
+                )
+        new_col_names = {
+            old: new for old, new in zip(df.columns[:max_cols], cols[:max_cols])
+        }
+        df_dict[key] = df.rename(columns=new_col_names)
+    logger.debug(f"Skipped assigning column names to {skipped_types} dataframes.")
     return df_dict
 
 
@@ -447,12 +653,11 @@ def _set_missing_values(df, columns):
 
 
 def _sort_by_time(df, col="time"):
-    df.sort_values(col, ascending=True, inplace=True)
-    df.reset_index(drop=True, inplace=True)
+    return df.sort_values(col, ascending=True).reset_index(drop=True)
 
 
 def _convert_times(df, first_samp, col="time"):
-    """Set initial time to 0, converts from ms to seconds in place.
+    """Set initial time to 0, converts from ms to seconds.
 
     Parameters
     ----------
@@ -472,12 +677,12 @@ def _convert_times(df, first_samp, col="time"):
     The "first" sample is inferred to be the first sample of
     the first recording block, i.e. the first "START" line.
     """
-    _sort_by_time(df, col)
+    df = _sort_by_time(df, col)
     for col in df.columns:
-        if col.endswith("time"):  # 'time' and 'end_time' cols
+        if str(col).endswith("time"):  # 'time' and 'end_time' cols
             df[col] -= first_samp
             df[col] /= 1000
-        if col in ["duration", "offset"]:
+        if str(col) in ["duration", "offset"]:
             df[col] /= 1000
     return df
 
@@ -498,7 +703,7 @@ def _adjust_times(
     sfreq : int | float:
         sampling frequency of the data
 
-    time_col : str (default 'time'):
+    time_col : str
         name of column with the timestamps (e.g. 9511881, 9511882, ...)
 
     Returns
@@ -509,7 +714,7 @@ def _adjust_times(
     -----
     After _parse_recording_blocks, Files with multiple recording blocks will
     have missing timestamps for the duration of the period between the blocks.
-    This would cause the occular annotations (i.e. blinks) to not line up with
+    This would cause the ocular annotations (i.e. blinks) to not line up with
     the signal.
     """
     pd = _check_pandas_installed()
@@ -535,8 +740,8 @@ def _find_overlaps(df, max_time=0.05):
     Parameters
     ----------
     df : pandas.DataFrame
-        Pandas DataFrame with occular events (fixations, saccades, blinks)
-    max_time : float (default 0.05)
+        Pandas DataFrame with ocular events (fixations, saccades, blinks)
+    max_time : float
         Time in seconds. Defaults to .05 (50 ms)
 
     Returns
@@ -558,7 +763,8 @@ def _find_overlaps(df, max_time=0.05):
 
     if not len(df):
         return
-    df["overlap_start"] = df.sort_values("time")["time"].diff().lt(max_time)
+    df = df.sort_values("time")
+    df["overlap_start"] = df["time"].diff().lt(max_time)
 
     df["overlap_end"] = df["end_time"].diff().abs().lt(max_time)
 
@@ -603,7 +809,7 @@ def _href_to_radian(opposite, f=15_000):
     ----------
     opposite : int
         The x or y coordinate in an HREF gaze sample.
-    f : int (default 15_000)
+    f : int
         distance of plane from the eye. Defaults to 15,000 units, which was taken
         from the Eyelink 1000 plus user manual.
 
@@ -657,7 +863,7 @@ def _create_info(ch_names, raw_extras):
                 f"leaving index 4 of loc array as"
                 f" {ch_dict['loc'][4]} for {ch_dict['ch_name']}"
             )
-        if "HREF" in raw_extras["rec_info"]:
+        if raw_extras["pos_unit"] == "HREF":
             if ch_dict["ch_name"].startswith(("xpos", "ypos")):
                 ch_dict["unit"] = FIFF.FIFF_UNIT_RAD
     return info
@@ -677,7 +883,7 @@ def _make_eyelink_annots(df_dict, create_annots, apply_offsets):
             "pupil_right",
         ),
     }
-    valid_descs = ["blinks", "saccades", "fixations", "messages"]
+    valid_descs = ["blinks", "saccades", "fixations", "buttons", "messages"]
     msg = (
         "create_annotations must be True or a list containing one or"
         f" more of {valid_descs}."
@@ -703,6 +909,7 @@ def _make_eyelink_annots(df_dict, create_annots, apply_offsets):
             descriptions = key[:-1]  # i.e "blink", "fixation", "saccade"
             if key == "blinks":
                 descriptions = "BAD_" + descriptions
+
             ch_names = df["eye"].map(eye_ch_map).tolist()
             this_annot = Annotations(
                 onset=onsets,
@@ -721,8 +928,24 @@ def _make_eyelink_annots(df_dict, create_annots, apply_offsets):
             this_annot = Annotations(
                 onset=onsets, duration=durations, description=descriptions
             )
+        elif (key == "buttons") and (key in descs):
+            required_cols = {"time", "button_id", "button_pressed"}
+            if not required_cols.issubset(df.columns):
+                raise ValueError(f"Missing column: {required_cols - set(df.columns)}")
+            # Give user a hint
+            n_presses = df["button_pressed"].sum()
+            logger.info("Found %d button press events.", n_presses)
+
+            df = df.sort_values("time")
+            onsets = df["time"]
+            durations = np.zeros_like(onsets)
+            descriptions = df.apply(_get_button_description, axis=1)
+
+            this_annot = Annotations(
+                onset=onsets, duration=durations, description=descriptions
+            )
         else:
-            continue  # TODO make df and annotations for Buttons
+            continue
         if not annots:
             annots = this_annot
         elif annots:
@@ -730,7 +953,14 @@ def _make_eyelink_annots(df_dict, create_annots, apply_offsets):
     if not annots:
         warn(f"Annotations for {descs} were requested but none could be made.")
         return
+
     return annots
+
+
+def _get_button_description(row):
+    button_id = int(row["button_id"])
+    action = "press" if row["button_pressed"] == 1 else "release"
+    return f"button_{button_id}_{action}"
 
 
 def _make_gap_annots(raw_extras, key="recording_blocks"):
@@ -818,19 +1048,28 @@ def _parse_calibration(
             avg_error = float(line.split("avg.")[0].split()[-1])  # e.g. 0.3
             max_error = float(line.split("max")[0].split()[-1])  # e.g. 0.9
 
-            n_points = int(regex.search(model).group())  # e.g. 13
+            match = regex.search(model)
+            assert match is not None
+            n_points = int(match.group())  # e.g. 13
             n_points *= 2 if "LR" in line else 1  # one point per eye if "LR"
+
             # The next n_point lines contain the validation data
             points = []
-            for validation_index in range(n_points):
-                subline = lines[line_number + validation_index + 1]
-                if "!CAL VALIDATION" in subline:
+            line_idx = line_number + 1
+            read_points = 0
+            while read_points < n_points and line_idx < len(lines):
+                subline = lines[line_idx].strip()
+                line_idx += 1
+
+                if not subline or "!CAL VALIDATION" in subline:
                     continue  # for bino mode, skip the second eye's validation summary
+
                 subline_eye = subline.split("at")[0].split()[-1].lower()  # e.g. 'left'
                 if subline_eye != this_eye:
                     continue  # skip the validation lines for the other eye
                 point_info = _parse_validation_line(subline)
                 points.append(point_info)
+                read_points += 1
             # Convert the list of validation data into a numpy array
             positions = np.array([point[:2] for point in points])
             offsets = np.array([point[2] for point in points])

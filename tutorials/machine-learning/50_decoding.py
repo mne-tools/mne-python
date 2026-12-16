@@ -14,10 +14,9 @@ Decoding (MVPA)
 Design philosophy
 =================
 Decoding (a.k.a. MVPA) in MNE largely follows the machine learning API of the
-scikit-learn package.
-Each estimator implements ``fit``, ``transform``, ``fit_transform``, and
-(optionally) ``inverse_transform`` methods. For more details on this design,
-visit scikit-learn_. For additional theoretical insights into the decoding
+scikit-learn package. Each estimator implements ``fit``, ``transform``,
+``fit_transform``, and (optionally) ``inverse_transform`` methods. For more details on
+this design, visit scikit-learn_. For additional theoretical insights into the decoding
 framework in MNE :footcite:`KingEtAl2018`.
 
 For ease of comprehension, we will denote instantiations of the class using
@@ -47,6 +46,7 @@ from mne.decoding import (
     Vectorizer,
     cross_val_multiscore,
     get_coef,
+    get_spatial_filter_from_estimator,
 )
 
 data_path = sample.data_path()
@@ -141,7 +141,7 @@ y = epochs.events[:, 2]  # target: auditory left vs visual left
 clf = make_pipeline(
     Scaler(epochs.info),
     Vectorizer(),
-    LogisticRegression(solver="liblinear"),  # liblinear is faster than lbfgs
+    LogisticRegression(random_state=31),
 )
 
 scores = cross_val_multiscore(clf, X, y, cv=5, n_jobs=None)
@@ -225,7 +225,7 @@ print(f"Spatio-temporal: {100 * score:0.1f}%")
 # We can use CSP with these data with:
 
 csp = CSP(n_components=3, norm_trace=False)
-clf_csp = make_pipeline(csp, LinearModel(LogisticRegression(solver="liblinear")))
+clf_csp = make_pipeline(csp, LinearModel(LogisticRegression(random_state=37)))
 scores = cross_val_multiscore(clf_csp, X, y, cv=5, n_jobs=None)
 print(f"CSP: {100 * scores.mean():0.1f}%")
 
@@ -285,12 +285,16 @@ print(f"CSP: {100 * scores.mean():0.1f}%")
 # This is also called the mixing matrix. The example :ref:`ex-linear-patterns`
 # discusses the difference between patterns and filters.
 #
-# These can be plotted with:
+# These can be plotted for every spatial filter including CSP, XdawnTransformer,
+# SSD and SPoC:
 
-# Fit CSP on full data and plot
+# Fit CSP on full data, plot eigenvalues sorted based on mutual information,
+# and plot patterns and filters for the three components largest components.
 csp.fit(X, y)
-csp.plot_patterns(epochs.info)
-csp.plot_filters(epochs.info, scalings=1e-9)
+spf = get_spatial_filter_from_estimator(csp, info=epochs.info)
+spf.plot_scree()
+spf.plot_patterns(components=[0, 1, 2])
+spf.plot_filters(components=[0, 1, 2], scalings=1e-9)
 
 # %%
 # Decoding over time
@@ -320,7 +324,7 @@ csp.plot_filters(epochs.info, scalings=1e-9)
 
 # We will train the classifier on all left visual vs auditory trials on MEG
 
-clf = make_pipeline(StandardScaler(), LogisticRegression(solver="liblinear"))
+clf = make_pipeline(StandardScaler(), LogisticRegression(random_state=41))
 
 time_decod = SlidingEstimator(clf, n_jobs=None, scoring="roc_auc", verbose=True)
 # here we use cv=3 just for speed
@@ -343,7 +347,8 @@ ax.set_title("Sensor space decoding")
 # You can retrieve the spatial filters and spatial patterns if you explicitly
 # use a LinearModel
 clf = make_pipeline(
-    StandardScaler(), LinearModel(LogisticRegression(solver="liblinear"))
+    StandardScaler(),
+    LinearModel(LogisticRegression(random_state=43)),
 )
 time_decod = SlidingEstimator(clf, n_jobs=None, scoring="roc_auc", verbose=True)
 time_decod.fit(X, y)

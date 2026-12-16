@@ -3,8 +3,9 @@
 # Copyright the MNE-Python contributors.
 
 from copy import deepcopy
+from typing import Any, Final
 
-DEFAULTS = dict(
+DEFAULTS: dict[str, Any] = dict(
     color=dict(
         mag="darkblue",
         grad="b",
@@ -32,6 +33,10 @@ DEFAULTS = dict(
         fnirs_fd_ac_amplitude="k",
         fnirs_fd_phase="k",
         fnirs_od="k",
+        fnirs_td_gated_amplitude="k",
+        fnirs_td_moments_intensity="k",
+        fnirs_td_moments_mean="k",
+        fnirs_td_moments_variance="k",
         csd="k",
         whitened="k",
         gsr="#666633",
@@ -59,7 +64,11 @@ DEFAULTS = dict(
         fnirs_cw_amplitude="V",
         fnirs_fd_ac_amplitude="V",
         fnirs_fd_phase="rad",
-        fnirs_od="V",
+        fnirs_od="AU",
+        fnirs_td_gated_amplitude="AU",  # counts
+        fnirs_td_moments_intensity="AU",  # counts
+        fnirs_td_moments_mean="s",
+        fnirs_td_moments_variance="s²",
         csd="V/m²",
         whitened="Z",
         gsr="S",
@@ -87,15 +96,19 @@ DEFAULTS = dict(
         fnirs_cw_amplitude="V",
         fnirs_fd_ac_amplitude="V",
         fnirs_fd_phase="rad",
-        fnirs_od="V",
+        fnirs_od="AU",
+        fnirs_td_gated_amplitude="AU",
+        fnirs_td_moments_intensity="AU",
+        fnirs_td_moments_mean="ps",
+        fnirs_td_moments_variance="ps²",
         csd="mV/m²",
         whitened="Z",
         gsr="S",
         temperature="C",
         eyegaze="rad",
-        pupil="µm",
+        pupil="mm",
     ),
-    # scalings for the units
+    # scalings for the "units" above (must match!)
     scalings=dict(
         mag=1e15,
         grad=1e13,
@@ -117,12 +130,16 @@ DEFAULTS = dict(
         fnirs_fd_ac_amplitude=1.0,
         fnirs_fd_phase=1.0,
         fnirs_od=1.0,
+        fnirs_td_gated_amplitude=1.0,
+        fnirs_td_moments_intensity=1.0,
+        fnirs_td_moments_mean=1e12,
+        fnirs_td_moments_variance=1e24,
         csd=1e3,
         whitened=1.0,
         gsr=1.0,
         temperature=1.0,
         eyegaze=1.0,
-        pupil=1e6,
+        pupil=1e3,
     ),
     # rough guess for a good plot
     scalings_plot_raw=dict(
@@ -151,6 +168,10 @@ DEFAULTS = dict(
         fnirs_fd_ac_amplitude=2e-2,
         fnirs_fd_phase=2e-1,
         fnirs_od=2e-2,
+        fnirs_td_gated_amplitude=1.0,
+        fnirs_td_moments_intensity=1.0,
+        fnirs_td_moments_mean=1e-10,
+        fnirs_td_moments_variance=1e-20,
         csd=200e-4,
         dipole=1e-7,
         gof=1e2,
@@ -206,6 +227,10 @@ DEFAULTS = dict(
         fnirs_fd_phase="fNIRS (FD phase)",
         fnirs_od="fNIRS (OD)",
         hbr="Deoxyhemoglobin",
+        fnirs_td_gated_amplitude="fNIRS (TD amplitude)",
+        fnirs_td_moments_intensity="fNIRS (TD moment intensity)",
+        fnirs_td_moments_mean="fNIRS (TD moment mean)",
+        fnirs_td_moments_variance="fNIRS (TD moment variance)",
         gof="Goodness of fit",
         csd="Current source density",
         stim="Stimulus",
@@ -227,6 +252,10 @@ DEFAULTS = dict(
         linewidth=0,
         markeredgewidth=1,
         markersize=4,
+    ),
+    mask_label_params=dict(
+        fontsize="medium",  # respects theme
+        fontweight="bold",
     ),
     coreg=dict(
         mri_fid_opacity=1.0,
@@ -267,7 +296,7 @@ DEFAULTS = dict(
     ),
     report_coreg=dict(dig=True, meg=("helmet", "sensors"), show_axes=True),
     noise_std=dict(grad=5e-13, mag=20e-15, eeg=0.2e-6),
-    eloreta_options=dict(eps=1e-6, max_iter=20, force_equal=False),
+    eloreta_options=dict(eps=1e-6, max_iter=20, force_equal=None),
     depth_mne=dict(
         exp=0.8,
         limit=10.0,
@@ -292,6 +321,7 @@ DEFAULTS = dict(
         blending="mip",
         silhouette_alpha=None,
         silhouette_linewidth=2.0,
+        interpolation="linear",
     ),
     prefixes={
         "k": 1e-3,
@@ -375,6 +405,9 @@ def _handle_default(k, v=None):
 
 
 HEAD_SIZE_DEFAULT = 0.095  # in [m]
-_BORDER_DEFAULT = "mean"
-_INTERPOLATION_DEFAULT = "cubic"
-_EXTRAPOLATE_DEFAULT = "auto"
+# default clipping for Raw.plot; it lives here rather than in mne.viz.raw so
+# that mne.io.base can use it as a default argument without importing mne.viz
+_RAW_CLIP_DEF: Final = 3
+_BORDER_DEFAULT: Final = "mean"
+_INTERPOLATION_DEFAULT: Final = "cubic"
+_EXTRAPOLATE_DEFAULT: Final = "auto"

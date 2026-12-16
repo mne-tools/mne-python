@@ -3,7 +3,6 @@
 # Copyright the MNE-Python contributors.
 
 import numpy as np
-from scipy import sparse
 
 from ..utils import _check_option, _validate_type
 from ..utils.check import int_like
@@ -45,18 +44,20 @@ def combine_adjacency(*structure):
     dimension by passing a matrix of zeros. For example:
 
     >>> import numpy as np
-    >>> from scipy.sparse import diags
+    >>> from scipy.sparse import diags_array
     >>> from mne.stats import combine_adjacency
     >>> n_times, n_freqs, n_chans = (50, 7, 16)
-    >>> chan_adj = diags([1., 1.], offsets=(-1, 1), shape=(n_chans, n_chans))
+    >>> chan_adj = diags_array([1., 1.], offsets=(-1, 1), shape=(n_chans, n_chans))
     >>> combine_adjacency(
     ...     n_times,  # regular lattice adjacency for times
     ...     np.zeros((n_freqs, n_freqs)),  # no adjacency between freq. bins
     ...     chan_adj,  # custom matrix, or use mne.channels.find_ch_adjacency
     ...     )  # doctest: +SKIP
-    <5600x5600 sparse array of type '<class 'numpy.float64'>'
-            with 27076 stored elements in COOrdinate format>
+    <COOrdinate sparse array of dtype 'float64'
+            with 27076 stored elements and shape (5600, 5600)>
     """
+    from scipy import sparse
+
     structure = list(structure)
     for di, dim in enumerate(structure):
         name = f"structure[{di}]"
@@ -71,10 +72,8 @@ def combine_adjacency(*structure):
             _check_option(f"{name}.ndim", dim.ndim, [2])
             if dim.shape[0] != dim.shape[1]:
                 raise ValueError(f"{name} must be square, got shape {dim.shape}")
-            if not isinstance(dim, sparse.coo_array):
-                dim = sparse.coo_array(dim)
-            else:
-                dim = dim.copy()
+            # copy=True because coo_array(csr) shares csr.data, which we modify below
+            dim = sparse.coo_array(dim, copy=True)
         dim.data[dim.row == dim.col] = 0.0  # remove diagonal, will add later
         dim.eliminate_zeros()
         if not (dim.data == 1).all():

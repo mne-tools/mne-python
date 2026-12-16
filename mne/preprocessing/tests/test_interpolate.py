@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from numpy.testing import assert_array_equal
 
 from mne import Epochs, create_info, io, pick_types, read_events
 from mne.channels import make_standard_montage
@@ -76,77 +77,87 @@ def test_equalize_bads(interp_thresh, inst_type):
         assert set(inst.info["bads"]) == set(bads_ok)
 
 
-def test_interpolate_bridged_electrodes():
-    """Test interpolate_bridged_electrodes function."""
+@pytest.mark.parametrize("kind", ["raw", "epochs", "evoked"])
+@pytest.mark.parametrize(
+    "bridged", [("EEG 001", "EEG 002"), ("EEG 001", "EEG 002", "EEG 003")]
+)
+def test_interpolate_bridged_electrodes(kind, bridged):
+    """Bridged groups are interpolated for all data types."""
     raw, epochs, evoked = _load_data()
-    for inst in (raw, epochs, evoked):
-        idx0 = inst.ch_names.index("EEG 001")
-        idx1 = inst.ch_names.index("EEG 002")
-        ch_names_orig = inst.ch_names.copy()
-        bads_orig = inst.info["bads"].copy()
-        inst2 = inst.copy()
-        inst2.info["bads"] = ["EEG 001", "EEG 002"]
-        inst2.interpolate_bads()
-        data_interp_reg = inst2.get_data(picks=["EEG 001", "EEG 002"])
-        inst = interpolate_bridged_electrodes(inst, [(idx0, idx1)])
-        data_interp = inst.get_data(picks=["EEG 001", "EEG 002"])
-        assert not any(["virtual" in ch for ch in inst.ch_names])
-        assert inst.ch_names == ch_names_orig
-        assert inst.info["bads"] == bads_orig
-        # check closer to regular interpolation than original data
-        assert 1e-6 < np.mean(np.abs(data_interp - data_interp_reg)) < 5.4e-5
+    inst = dict(raw=raw, epochs=epochs, evoked=evoked)[kind]
+    ch_names, bads = inst.ch_names.copy(), inst.info["bads"].copy()
+    picks = list(bridged)
+    # all pairs within the group, so a 3-channel group must be merged into one
+    idx = [inst.ch_names.index(ch) for ch in bridged]
+    pairs = list(itertools.combinations(idx, 2))
 
-    for inst in (raw, epochs, evoked):
-        idx0 = inst.ch_names.index("EEG 001")
-        idx1 = inst.ch_names.index("EEG 002")
-        idx2 = inst.ch_names.index("EEG 003")
-        ch_names_orig = inst.ch_names.copy()
-        bads_orig = inst.info["bads"].copy()
-        inst2 = inst.copy()
-        inst2.info["bads"] = ["EEG 001", "EEG 002", "EEG 003"]
-        inst2.interpolate_bads()
-        data_interp_reg = inst2.get_data(picks=["EEG 001", "EEG 002", "EEG 003"])
-        inst = interpolate_bridged_electrodes(
-            inst, [(idx0, idx1), (idx0, idx2), (idx1, idx2)]
-        )
-        data_interp = inst.get_data(picks=["EEG 001", "EEG 002", "EEG 003"])
-        assert not any(["virtual" in ch for ch in inst.ch_names])
-        assert inst.ch_names == ch_names_orig
-        assert inst.info["bads"] == bads_orig
-        # check closer to regular interpolation than original data
-        assert 1e-6 < np.mean(np.abs(data_interp - data_interp_reg)) < 5.4e-5
+    reference = inst.copy()
+    reference.info["bads"] = picks
+    reference.interpolate_bads()
 
-    # test bad_limit
-    montage = make_standard_montage("standard_1020")
+    inst = interpolate_bridged_electrodes(inst, pairs)
+    assert inst.ch_names == ch_names  # virtual channel removed, order kept
+    assert inst.info["bads"] == bads
+    # close to, but not identical with, regular interpolation
+    diff = np.abs(inst.get_data(picks=picks) - reference.get_data(picks=picks))
+    assert 1e-6 < diff.mean() < 5.4e-5
+
+
+def test_interpolate_bridged_electrodes_bads():
+    """Pre-existing bads are preserved; bridged bads retained."""
+    raw = _load_data()[0]
+    bridged = ["EEG 001", "EEG 002"]
+    pairs = [tuple(raw.ch_names.index(ch) for ch in bridged)]
+    raw.info["bads"] = ["EEG 001", "EEG 003"]  # bridged+bad, and bad only
+    clean = interpolate_bridged_electrodes(raw.copy(), pairs)
+
+    # a non-bridged bad must be ignored as a source and left untouched
+    raw.apply_function(lambda x: np.full_like(x, 1.0), picks="EEG 003")
+    out = interpolate_bridged_electrodes(raw.copy(), pairs)
+    assert_array_equal(out.get_data(picks=bridged), clean.get_data(picks=bridged))
+    assert_array_equal(out.get_data(picks="EEG 003"), 1.0)
+    assert out.info["bads"] == ["EEG 001", "EEG 003"]
+
+    # a bridged bad is *not* excluded from the virtual channel, so marking a
+    # bridged channel as bad must not change the result
+    raw.apply_function(lambda x: np.full_like(x, 1.0), picks="EEG 001")
+    out_bad = interpolate_bridged_electrodes(raw.copy(), pairs)
+    raw_good = raw.copy()
+    raw_good.info["bads"] = ["EEG 003"]  # same data, EEG 001 no longer marked bad
+    out_good = interpolate_bridged_electrodes(raw_good, pairs)
+    assert_array_equal(
+        out_bad.get_data(picks=bridged), out_good.get_data(picks=bridged)
+    )
+    # original bads are preserved
+    assert out_bad.info["bads"] == ["EEG 001", "EEG 003"]
+
+
+def test_interpolate_bridged_electrodes_bad_limit():
+    """Groups larger than bad_limit raise, and bad_limit is validated."""
+    montage = make_standard_montage("spherical_1005")
+    # drop old/new alias names (e.g. T3/T7) that share positions
     ch_names = [
-        ch
-        for ch in montage.ch_names
-        if ch not in ["P7", "P8", "T3", "T4", "T5", "T4", "T6"]
+        ch for ch in montage.ch_names if ch not in ("P7", "P8", "T3", "T4", "T5", "T6")
     ]
-    info = create_info(ch_names, sfreq=1024, ch_types="eeg")
-    data = np.random.randn(len(ch_names), 1024)
-    data[:5, :] = np.ones((5, 1024))
-    raw = io.RawArray(data, info)
-    raw.set_montage("standard_1020")
-    bridged_idx = list(itertools.combinations(range(5), 2))
-    with pytest.raises(
-        RuntimeError,
-        match="The channels Fp1, Fpz, Fp2, AF9, AF7 are bridged "
-        "together and form a large area of bridged electrodes.",
-    ):
-        interpolate_bridged_electrodes(raw, bridged_idx, bad_limit=4)
-    # increase the limit to prevent raising
-    interpolate_bridged_electrodes(raw, bridged_idx, bad_limit=5)
-    # invalid argument
-    with pytest.raises(
-        ValueError, match="Argument 'bad_limit' should be a strictly positive integer."
-    ):
-        interpolate_bridged_electrodes(raw, bridged_idx, bad_limit=-4)
+    info = create_info(ch_names, sfreq=100, ch_types="eeg")
+    data = np.random.default_rng(0).standard_normal((len(ch_names), 100)) * 1e-5
+    data[:5] = 1e-5  # first five channels identical -> one bridged group of 5
+    raw = io.RawArray(data, info).set_montage(montage)
+    raw.info["bads"] = [ch_names[10]]
+    pairs = list(itertools.combinations(range(5), 2))
+
+    with pytest.raises(RuntimeError, match="form a large area of bridged"):
+        interpolate_bridged_electrodes(raw, pairs, bad_limit=4)
+    assert raw.info["bads"] == [ch_names[10]]  # bads restored after the error
+    interpolate_bridged_electrodes(raw, pairs, bad_limit=5)  # at the limit: fine
+    for bad_limit in (0, -4):
+        with pytest.raises(ValueError, match="strictly positive integer"):
+            interpolate_bridged_electrodes(raw, pairs, bad_limit=bad_limit)
 
 
 def test_find_centroid():
     """Test that the centroid is correct."""
-    montage = make_standard_montage("standard_1020")
+    montage = make_standard_montage("spherical_1005")
     ch_names = [
         ch
         for ch in montage.ch_names
@@ -172,7 +183,7 @@ def test_find_centroid():
         ("Fpz", "AFz"),
         ("AF7", "F7"),
         ("O1", "O2"),
-        ("M2", "A2"),
+        ("TP9", "TP9h"),
         ("P5", "P9"),
     ]
     for ch_names in pairs:

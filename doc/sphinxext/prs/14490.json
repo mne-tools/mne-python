@@ -1,0 +1,40 @@
+{
+  "merge_commit_sha": "7c1f9326dc2b0cd6f2b8410234d1e4c86f4f83d6",
+  "authors": [
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com",
+      "l": "larsoner"
+    }
+  ],
+  "changes": {
+    "mne/_fiff/pick.py": {
+      "a": 17,
+      "d": 10
+    },
+    "mne/_fiff/tests/test_pick.py": {
+      "a": 3,
+      "d": 0
+    },
+    "mne/channels/channels.py": {
+      "a": 7,
+      "d": 5
+    },
+    "mne/channels/interpolation.py": {
+      "a": 11,
+      "d": 2
+    },
+    "mne/channels/tests/test_interpolation.py": {
+      "a": 16,
+      "d": 2
+    },
+    "mne/forward/_field_interpolation.py": {
+      "a": 28,
+      "d": 19
+    },
+    "mne/forward/tests/test_field_interpolation.py": {
+      "a": 15,
+      "d": 4
+    }
+  }
+}

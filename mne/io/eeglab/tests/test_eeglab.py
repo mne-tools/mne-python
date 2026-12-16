@@ -4,7 +4,9 @@
 
 import os
 import shutil
+import sys
 from copy import deepcopy
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -15,6 +17,7 @@ from numpy.testing import (
     assert_equal,
 )
 from scipy import io
+from scipy.io.matlab import MatlabOpaque
 
 import mne
 from mne import read_epochs_eeglab, write_events
@@ -22,7 +25,7 @@ from mne.annotations import events_from_annotations, read_annotations
 from mne.channels import read_custom_montage
 from mne.datasets import testing
 from mne.io import read_raw_eeglab
-from mne.io.eeglab._eeglab import _readmat
+from mne.io.eeglab._eeglab import _check_for_scipy_mat_struct, _readmat
 from mne.io.eeglab.eeglab import _dol_to_lod, _get_montage_information
 from mne.io.tests.test_raw import _test_raw_reader
 from mne.utils import Bunch, _check_pymatreader_installed, _record_warnings
@@ -44,6 +47,16 @@ epochs_h5_fnames = [epochs_fname_h5, epochs_fname_onefile_h5]
 montage_path = base_dir / "test_chans.locs"
 
 
+@pytest.fixture(params=["pymatreader", "scipy"])
+def mat_reader(request, monkeypatch):
+    """Read .mat files with pymatreader or with the scipy fallback."""
+    if request.param == "scipy":
+        monkeypatch.setitem(sys.modules, "pymatreader", None)
+    elif not _check_pymatreader_installed(strict=False):
+        pytest.skip("pymatreader not installed")
+    return request.param
+
+
 @testing.requires_testing_data
 @pytest.mark.parametrize(
     "fname",
@@ -62,8 +75,12 @@ montage_path = base_dir / "test_chans.locs"
     ],
     ids=os.path.basename,
 )
-def test_io_set_raw(fname):
+def test_io_set_raw(fname, mat_reader):
     """Test importing EEGLAB .set files."""
+    if "_h5" in fname.name and mat_reader == "scipy":
+        with pytest.raises(NotImplementedError, match="HDF reader"):
+            read_raw_eeglab(fname)
+        return
     montage = read_custom_montage(montage_path)
     montage.ch_names = [f"EEG {ii:03d}" for ii in range(len(montage.ch_names))]
 
@@ -103,6 +120,27 @@ def test_io_set_raw(fname):
         assert len(raw0.annotations) == 154
         assert set(raw0.annotations.description) == {"rt", "square"}
         assert_array_equal(raw0.annotations.duration, 0.0)
+
+
+@testing.requires_testing_data
+def test_io_set_preload_false_uses_lazy_loading():
+    """Ensure reading .set files without preload keeps data out of memory."""
+    raw_preloaded = read_raw_eeglab(raw_fname_mat, preload=True)
+    raw_not_preloaded = read_raw_eeglab(raw_fname_mat, preload=False)
+
+    assert not raw_not_preloaded.preload
+    assert getattr(raw_not_preloaded, "_data", None) is None
+    assert raw_not_preloaded.n_times == raw_preloaded.n_times
+    assert raw_not_preloaded.info["nchan"] == raw_preloaded.info["nchan"]
+
+    lazy_slice = raw_not_preloaded[:2, :10][0]
+    assert lazy_slice.shape == (2, 10)
+
+    # on-demand reads must not flip the preload flag or populate _data
+    assert not raw_not_preloaded.preload
+    assert getattr(raw_not_preloaded, "_data", None) is None
+
+    assert raw_preloaded._size > raw_not_preloaded._size
 
 
 @testing.requires_testing_data
@@ -257,6 +295,7 @@ def test_io_set_raw_more(tmp_path):
 
     # test reading file with one channel
     one_chan_fname = tmp_path / "test_one_channel.set"
+    rng = np.random.default_rng(0)
     io.savemat(
         one_chan_fname,
         {
@@ -264,7 +303,7 @@ def test_io_set_raw_more(tmp_path):
                 "trials": eeg.trials,
                 "srate": eeg.srate,
                 "nbchan": 1,
-                "data": np.random.random((1, 3)),
+                "data": rng.random((1, 3)),
                 "epoch": eeg.epoch,
                 "event": eeg.epoch,
                 "chanlocs": {"labels": "E1", "Y": -6.6069, "X": 6.3023, "Z": -2.9423},
@@ -304,7 +343,7 @@ def test_io_set_raw_more(tmp_path):
                 "trials": eeg.trials,
                 "srate": eeg.srate,
                 "nbchan": 3,
-                "data": np.random.random((3, 2)),
+                "data": rng.random((3, 2)),
                 "epoch": eeg.epoch,
                 "event": eeg.epoch,
                 "chanlocs": nopos_chanlocs,
@@ -344,8 +383,12 @@ def test_io_set_raw_more(tmp_path):
         ),
     ],
 )
-def test_io_set_epochs(fnames):
+def test_io_set_epochs(fnames, mat_reader):
     """Test importing EEGLAB .set epochs files."""
+    if "_h5" in fnames[0].name and mat_reader == "scipy":
+        with pytest.raises(NotImplementedError, match="HDF reader"):
+            read_epochs_eeglab(fnames[0])
+        return
     epochs_fname, epochs_fname_onefile = fnames
     with _record_warnings(), pytest.warns(RuntimeWarning, match="multiple events"):
         epochs = read_epochs_eeglab(epochs_fname)
@@ -370,6 +413,45 @@ def test_io_set_epochs_events(tmp_path):
     epochs = read_epochs_eeglab(epochs_fname_mat, out_fname, event_id)
     pytest.raises(ValueError, read_epochs_eeglab, epochs_fname_mat, None, event_id)
     pytest.raises(ValueError, read_epochs_eeglab, epochs_fname_mat, epochs.events, None)
+
+
+@pytest.mark.parametrize("include_event_fields", (True, False))
+def test_io_set_epochs_without_events(tmp_path, include_event_fields):
+    """Read epoched EEGLAB files that have no event information."""
+    n_epochs, n_channels, n_times = 3, 2, 20
+    data = np.arange(n_channels * n_times * n_epochs, dtype=float).reshape(
+        n_channels, n_times, n_epochs
+    )
+    fname = tmp_path / "no-events.set"
+    eeg = {
+        "trials": n_epochs,
+        "nbchan": n_channels,
+        "pnts": n_times,
+        "srate": 100.0,
+        "xmin": -0.1,
+        "xmax": 0.09,
+        "data": data,
+        "chanlocs": np.array(
+            [{"labels": "EEG 001"}, {"labels": "EEG 002"}], dtype=object
+        ),
+    }
+    if include_event_fields:
+        eeg.update(epoch=np.array([], dtype=object), event=np.array([], dtype=object))
+    io.savemat(fname, {"EEG": eeg}, appendmat=False)
+
+    with pytest.warns(RuntimeWarning, match="contains no event information"):
+        epochs = read_epochs_eeglab(fname)
+
+    expected_events = np.column_stack(
+        (
+            np.arange(n_epochs),
+            np.zeros(n_epochs, dtype=int),
+            np.ones(n_epochs, dtype=int),
+        )
+    )
+    assert epochs.event_id == {"unknown": 1}
+    assert_array_equal(epochs.events, expected_events)
+    assert_allclose(epochs.get_data(copy=False), data.transpose(2, 0, 1) * 1e-6)
 
 
 @testing.requires_testing_data
@@ -436,7 +518,7 @@ def test_eeglab_annotations(fname):
 
 
 @testing.requires_testing_data
-def test_eeglab_read_annotations():
+def test_eeglab_read_annotations(monkeypatch):
     """Test annotations onsets are timestamps (+ validate some)."""
     annotations = read_annotations(raw_fname_mat)
     validation_samples = [0, 1, 2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31]
@@ -463,9 +545,12 @@ def test_eeglab_read_annotations():
     )
 
     # test if event durations are imported correctly
+    check_load_mat = Mock(wraps=mne.io.eeglab.eeglab._check_load_mat)
+    monkeypatch.setattr(mne.io.eeglab.eeglab, "_check_load_mat", check_load_mat)
     raw = read_raw_eeglab(raw_fname_event_duration, preload=True, montage_units="dm")
     # file contains 3 annotations with 0.5 s (64 samples) duration each
     assert_allclose(raw.annotations.duration, np.ones(3) * 0.5)
+    assert check_load_mat.call_count == 1
 
 
 @testing.requires_testing_data
@@ -641,9 +726,23 @@ def test_io_set_raw_2021():
     _test_raw_reader(
         reader=read_raw_eeglab,
         input_fname=raw_fname_2021,
-        test_preloading=False,
-        preload=True,
     )
+
+
+@pytest.mark.parametrize("cls", ("string", "datetime"))
+@pytest.mark.parametrize("scipy_118", (False, True))
+def test_scipy_mcos(cls, scipy_118):
+    """Test MATLAB MCOS objects (e.g., string, datetime) with the scipy reader."""
+    # We don't have any test files with these objects, but users do
+    # (e.g. gh-14292), so let's construct a synthetic case to catch it
+    meta = np.array((1, 2), dtype=[("a", "O"), ("b", "O")])
+    if scipy_118:  # scipy/scipy#23481
+        row = dict(_TypeSystem="MCOS", _Class=cls, _ObjectMetadata=meta)
+    else:
+        row = dict(s0="x", s1=b"MCOS", s2=cls.encode(), arr=meta)
+    data = MatlabOpaque(np.array([tuple(row.values())], [(k, "O") for k in row]))
+    out = _check_for_scipy_mat_struct(dict(x=data))["x"]
+    assert (out is None) == (cls == "string")
 
 
 @testing.requires_testing_data
@@ -690,9 +789,11 @@ def test_fidsposition_information(monkeypatch, has_type):
     """Test reading file with 3 fiducial locations."""
     if not has_type:
 
-        def get_bad_information(eeg, get_pos, *, montage_units):
+        def get_bad_information(eeg, get_pos, *, montage_units, **kwargs):
             del eeg.chaninfo["nodatchans"]["type"]
-            return _get_montage_information(eeg, get_pos, montage_units=montage_units)
+            return _get_montage_information(
+                eeg, get_pos, montage_units=montage_units, **kwargs
+            )
 
         monkeypatch.setattr(
             mne.io.eeglab.eeglab, "_get_montage_information", get_bad_information
@@ -727,7 +828,7 @@ def test_eeglab_drop_nan_annotations(tmp_path):
     sfreq = raw.info["sfreq"]
     ch_names = raw.ch_names
     anno = [
-        raw.annotations.description,
+        raw.annotations.description.tolist(),
         raw.annotations.onset,
         raw.annotations.duration,
     ]
@@ -746,3 +847,135 @@ def test_eeglab_drop_nan_annotations(tmp_path):
 
     with pytest.warns(RuntimeWarning, match="1 .* have an onset that is NaN.*"):
         raw = read_raw_eeglab(file_path, preload=True)
+
+
+@testing.requires_testing_data
+def test_lazy_vs_preload_integrity():
+    """Test that lazy loading produces identical data to preload."""
+    raw_lazy = read_raw_eeglab(raw_fname_onefile_mat, preload=False)
+    raw_preload = read_raw_eeglab(raw_fname_onefile_mat, preload=True)
+
+    # Get data from both modes
+    data_lazy = raw_lazy.get_data()
+    data_preload = raw_preload.get_data()
+
+    # Data should be identical
+    assert_array_almost_equal(data_lazy, data_preload, decimal=5)
+
+    # Verify shape consistency
+    assert data_lazy.shape == data_preload.shape
+    assert raw_lazy.n_times == raw_preload.n_times
+    assert len(raw_lazy.ch_names) == len(raw_preload.ch_names)
+
+    # Verify no NaN/Inf and data is not all zeros
+    assert np.isfinite(data_lazy).all()
+    assert not np.all(data_lazy == 0)
+
+
+@testing.requires_testing_data
+def test_lazy_loading_segment_reads():
+    """Test that lazy loading correctly reads data segments."""
+    raw_lazy = read_raw_eeglab(raw_fname_onefile_mat, preload=False)
+    raw_preload = read_raw_eeglab(raw_fname_onefile_mat, preload=True)
+
+    # Test beginning, middle, and end segments
+    segments = [
+        (0, 100),
+        (100, 200),
+        (raw_lazy.n_times - 100, raw_lazy.n_times),
+    ]
+
+    for start, stop in segments:
+        data_lazy = raw_lazy[:, start:stop][0]
+        data_preload = raw_preload[:, start:stop][0]
+
+        # Segments should be identical
+        assert_array_almost_equal(data_lazy, data_preload, decimal=5)
+
+        # Data should not be all zeros
+        assert not np.all(data_lazy == 0)
+
+
+@testing.requires_testing_data
+def test_lazy_loading_data_consistency():
+    """Test that lazy loading maintains consistency across multiple reads."""
+    raw_lazy = read_raw_eeglab(raw_fname_onefile_mat, preload=False)
+    raw_preload = read_raw_eeglab(raw_fname_onefile_mat, preload=True)
+
+    # Get data multiple times from lazy-loaded raw
+    reads = [raw_lazy.get_data().copy() for _ in range(3)]
+
+    # All reads should be identical
+    for i in range(1, len(reads)):
+        assert_array_equal(reads[0], reads[i])
+
+    # Should match preloaded data
+    data_preload = raw_preload.get_data()
+    assert_array_almost_equal(reads[0], data_preload, decimal=5)
+
+    # Check numerical stability
+    lazy_mean = np.mean(reads[0])
+    lazy_std = np.std(reads[0])
+    preload_mean = np.mean(data_preload)
+    preload_std = np.std(data_preload)
+
+    assert_allclose(lazy_mean, preload_mean, rtol=1e-10)
+    assert_allclose(lazy_std, preload_std, rtol=1e-10)
+
+
+@testing.requires_testing_data
+@pytest.mark.parametrize("fname", [raw_fname_onefile_mat, raw_fname_mat])
+def test_lazy_vs_preload_all_formats(fname):
+    """Test lazy loading vs preload for both embedded and separate formats."""
+    raw_lazy = read_raw_eeglab(fname, preload=False)
+    raw_preload = read_raw_eeglab(fname, preload=True)
+
+    # Verify identical data
+    data_lazy = raw_lazy.get_data()
+    data_preload = raw_preload.get_data()
+    assert_array_almost_equal(data_lazy, data_preload, decimal=5)
+
+    # Verify metadata is identical
+    assert raw_lazy.n_times == raw_preload.n_times
+    assert raw_lazy.info["sfreq"] == raw_preload.info["sfreq"]
+    assert len(raw_lazy.ch_names) == len(raw_preload.ch_names)
+
+    # Verify annotations are present
+    assert len(raw_lazy.annotations) == len(raw_preload.annotations)
+
+
+@testing.requires_testing_data
+@pytest.mark.filterwarnings("ignore:At least one epoch has multiple events")
+@pytest.mark.filterwarnings("ignore:The data contains 'boundary' events")
+@pytest.mark.parametrize(
+    "reader, fname, eog, eog_names, eeg_name",
+    [
+        (
+            read_raw_eeglab,
+            raw_fname_chanloc,
+            ["Fp1", "Fp2"],
+            ["Fp1", "Fp2"],
+            "F7",
+        ),
+        (
+            read_epochs_eeglab,
+            epochs_fname_mat,
+            ["FP1"],
+            ["FP1"],
+            "Fz",
+        ),
+    ],
+)
+def test_eeglab_eog_montage(reader, fname, eog, eog_names, eeg_name):
+    """Test reading EEGLAB files with EOG channels and montage locations."""
+    inst = reader(fname, eog=eog)
+
+    for ch_name in eog_names:
+        assert inst.get_channel_types([ch_name])[0] == "eog"
+    assert inst.get_channel_types([eeg_name])[0] == "eeg"
+
+    mon = inst.get_montage()
+    assert mon is not None
+    for ch_name in eog_names:
+        assert ch_name not in mon.ch_names
+    assert eeg_name in mon.ch_names

@@ -7,7 +7,6 @@ from math import sqrt
 
 import numpy as np
 from scipy import linalg
-from scipy.stats import chi2
 
 from .._fiff.constants import FIFF
 from .._fiff.matrix import (
@@ -53,16 +52,16 @@ from ..html_templates import _get_html_template
 from ..io import BaseRaw
 from ..source_estimate import _get_src_type, _make_stc
 from ..source_space._source_space import (
+    _fill_hemi_ids,
     _get_src_nn,
     _get_vertno,
     _read_source_spaces_from_tree,
     _write_source_spaces_to_fid,
-    find_source_space_hemi,
     label_src_vertno_sel,
 )
 from ..surface import _normal_orth
 from ..time_frequency.tfr import _check_tfr_complex
-from ..transforms import _ensure_trans, transform_surface_to
+from ..transforms import _ensure_trans
 from ..utils import (
     _check_compensation_grade,
     _check_depth,
@@ -70,11 +69,13 @@ from ..utils import (
     _check_option,
     _check_src_normal,
     _validate_type,
+    _verbose_control,
     _verbose_safe_false,
     check_fname,
+    fill_doc_static,
     logger,
     repr_html,
-    verbose,
+    verbose_static,
     warn,
 )
 from ._eloreta import _compute_eloreta
@@ -86,8 +87,38 @@ class InverseOperator(dict):
     """InverseOperator class to represent info from inverse operator."""
 
     def copy(self):
-        """Return a copy of the InverseOperator."""
+        """Return a copy of the InverseOperator.
+
+        Returns
+        -------
+        inv : instance of InverseOperator
+            The copied inverse operator.
+        """
         return InverseOperator(deepcopy(self))
+
+    @verbose_static("overwrite")
+    def save(self, fname, *, overwrite=False, verbose=None):
+        """Save the inverse operator to a FIF file.
+
+        Parameters
+        ----------
+        fname : path-like
+            The name of the FIF file, which ends with ``-inv.fif`` or
+            ``-inv.fif.gz``.
+        overwrite : bool
+            If True (default False), overwrite the destination file if it
+            exists.
+        verbose : bool | str | int | None
+            Control verbosity of the logging output. If ``None``, use the default
+            verbosity level. See the :ref:`logging documentation <tut-logging>` and
+            :func:`mne.verbose` for details. Should only be passed as a keyword
+            argument.
+
+        Notes
+        -----
+        .. versionadded:: 1.14
+        """
+        write_inverse_operator(fname, self, overwrite=overwrite)
 
     @property
     def _is_surf_ori(self):
@@ -172,7 +203,7 @@ def _pick_channels_inverse_operator(ch_names, inv):
     return sel
 
 
-@verbose
+@verbose_static()
 def read_inverse_operator(fname, *, verbose=None):
     """Read the inverse operator decomposition from a FIF file.
 
@@ -181,7 +212,11 @@ def read_inverse_operator(fname, *, verbose=None):
     fname : path-like
         The name of the FIF file, which ends with ``-inv.fif`` or
         ``-inv.fif.gz``.
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -334,9 +369,7 @@ def read_inverse_operator(fname, *, verbose=None):
         #   Read the source spaces
         #
         inv["src"] = _read_source_spaces_from_tree(fid, tree, patch_stats=False)
-
-        for s in inv["src"]:
-            s["id"] = find_source_space_hemi(s)
+        _fill_hemi_ids(inv["src"])
 
         #
         #   Get the MRI <-> head coordinate transformation
@@ -381,16 +414,7 @@ def read_inverse_operator(fname, *, verbose=None):
         inv["reginv"] = []
         inv["noisenorm"] = []  # These are the noise-normalization factors
         #
-        nuse = 0
-        for k in range(len(inv["src"])):
-            try:
-                inv["src"][k] = transform_surface_to(
-                    inv["src"][k], inv["coord_frame"], mri_head_t
-                )
-            except Exception as inst:
-                raise Exception(f"Could not transform source space ({inst})")
-
-            nuse += inv["src"][k]["nuse"]
+        inv["src"]._transform_to(inv["coord_frame"], mri_head_t)
 
         logger.info(
             "    Source spaces transformed to the inverse solution coordinate frame"
@@ -402,7 +426,7 @@ def read_inverse_operator(fname, *, verbose=None):
     return InverseOperator(inv)
 
 
-@verbose
+@verbose_static("overwrite")
 def write_inverse_operator(fname, inv, *, overwrite=False, verbose=None):
     """Write an inverse operator to a FIF file.
 
@@ -413,10 +437,16 @@ def write_inverse_operator(fname, inv, *, overwrite=False, verbose=None):
         ``-inv.fif.gz``.
     inv : dict
         The inverse operator.
-    %(overwrite)s
+    overwrite : bool
+        If True (default False), overwrite the destination file if it
+        exists.
 
         .. versionadded:: 1.0
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     See Also
     --------
@@ -602,7 +632,7 @@ def _check_or_prepare(inv, nave, lambda2, method, method_params, prepared, copy=
     return inv
 
 
-@verbose
+@verbose_static()
 def prepare_inverse_operator(
     orig, nave, lambda2, method="dSPM", method_params=None, copy=True, verbose=None
 ):
@@ -628,7 +658,11 @@ def prepare_inverse_operator(
         is not modified and can be large in memory.
 
         .. versionadded:: 0.21
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -761,7 +795,8 @@ def prepare_inverse_operator(
     return InverseOperator(inv)
 
 
-@verbose
+@_verbose_control
+@fill_doc_static("use_cps_restricted")
 def _assemble_kernel(inv, label, method, pick_ori, use_cps=True, verbose=None):
     """Assemble the kernel.
 
@@ -781,7 +816,12 @@ def _assemble_kernel(inv, label, method, pick_ori, use_cps=True, verbose=None):
         Use minimum norm, dSPM, sLORETA, or eLORETA.
     pick_ori : None | "normal" | "vector"
         Which orientation to pick (only matters in the case of 'normal').
-    %(use_cps_restricted)s
+    use_cps : bool
+        Whether to use cortical patch statistics to define normal orientations for
+        surfaces (default True).
+
+        Only used when the inverse is free orientation (``loose=1.``),
+        not in surface orientation, and ``pick_ori='normal'``.
 
     Returns
     -------
@@ -799,7 +839,7 @@ def _assemble_kernel(inv, label, method, pick_ori, use_cps=True, verbose=None):
     source_nn : array, shape (3 * n_vertices, 3)
         The direction in cartesian coordicates of the direction of the source
         dipoles.
-    """  # noqa: E501
+    """
     eigen_leads = inv["eigen_leads"]["data"]
     source_cov = inv["source_cov"]["data"]
     if method in ("dSPM", "sLORETA"):
@@ -844,8 +884,8 @@ def _assemble_kernel(inv, label, method, pick_ori, use_cps=True, verbose=None):
             # No need to rotate source_cov because it should be uniform
             # (loose=1., and depth weighting is uniform across columns)
             offset = sl.stop
-        eigen_leads.shape = (-1, eigen_leads.shape[2])
-        source_nn.shape = (-1, 3)
+        eigen_leads = eigen_leads.reshape((-1, eigen_leads.shape[2]), copy=False)
+        source_nn = source_nn.reshape((-1, 3), copy=False)
 
     if pick_ori == "normal":
         if not inv["source_ori"] == FIFF.FIFFV_MNE_FREE_ORI:
@@ -900,7 +940,8 @@ def _check_reference(inst, ch_names=None):
         picks = [
             ci for ci, ch_name in enumerate(info["ch_names"]) if ch_name in ch_names
         ]
-        info = pick_info(info, sel=picks)
+        with info._skip_checks():  # info is already consistent
+            info = pick_info(info, sel=picks)
     if _needs_eeg_average_ref_proj(info):
         raise ValueError(
             "EEG average reference (using a projector) is mandatory for "
@@ -915,7 +956,7 @@ def _subject_from_inverse(inverse_operator):
     return inverse_operator["src"]._subject
 
 
-@verbose
+@verbose_static("pick_ori", "use_cps_restricted")
 def apply_inverse(
     evoked,
     inverse_operator,
@@ -943,8 +984,23 @@ def apply_inverse(
         Use minimum norm :footcite:`HamalainenIlmoniemi1994`,
         dSPM (default) :footcite:`DaleEtAl2000`,
         sLORETA :footcite:`Pascual-Marqui2002`, or
-        eLORETA :footcite:`Pascual-Marqui2011`.
-    %(pick_ori)s
+        eLORETA :footcite:`Pascual-Marqui2007,Pascual-Marqui2011`.
+    pick_ori : None | "normal" | "vector"
+
+        Options:
+
+        - ``None``
+            Pooling is performed by taking the norm of loose/free
+            orientations. In case of a fixed source space no norm is computed
+            leading to signed source activity.
+        - ``"normal"``
+            Only the normal to the cortical surface is kept. This is only
+            implemented when working with loose orientations.
+
+        - ``"vector"``
+            No pooling of the orientations is done, and the vector result
+            will be returned in the form of a :class:`mne.VectorSourceEstimate`
+            object.
     prepared : bool
         If True, do not call :func:`prepare_inverse_operator`.
     label : Label | None
@@ -959,10 +1015,19 @@ def apply_inverse(
         Cannot be used with ``method=='eLORETA'``.
 
         .. versionadded:: 0.17
-    %(use_cps_restricted)s
+    use_cps : bool
+        Whether to use cortical patch statistics to define normal orientations for
+        surfaces (default True).
+
+        Only used when the inverse is free orientation (``loose=1.``),
+        not in surface orientation, and ``pick_ori='normal'``.
 
         .. versionadded:: 0.20
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -991,31 +1056,17 @@ def apply_inverse(
             The maximum number of iterations (default 20).
             If less regularization is applied, more iterations may be
             necessary.
-        'force_equal' : bool
-            Force all eLORETA weights for each direction for a given
-            location equal. The default is None, which means ``True`` for
-            loose-orientation inverses and ``False`` for free- and
-            fixed-orientation inverses. See below.
+        'force_equal' : None
+            Deprecated and has no effect, will be removed in 1.15.
 
-    The eLORETA paper :footcite:`Pascual-Marqui2011` defines how to compute
-    inverses for fixed- and
-    free-orientation inverses. In the free orientation case, the X/Y/Z
-    orientation triplet for each location is effectively multiplied by a
-    3x3 weight matrix. This is the behavior obtained with
-    ``force_equal=False`` parameter.
-
-    However, other noise normalization methods (dSPM, sLORETA) multiply all
-    orientations for a given location by a single value.
-    Using ``force_equal=True`` mimics this behavior by modifying the iterative
-    algorithm to choose uniform weights (equivalent to a 3x3 diagonal matrix
-    with equal entries).
-
-    It is necessary to use ``force_equal=True``
-    with loose orientation inverses (e.g., ``loose=0.2``), otherwise the
-    solution resembles a free-orientation inverse (``loose=1.0``).
-    It is thus recommended to use ``force_equal=True`` for loose orientation
-    and ``force_equal=False`` for free orientation inverses. This is the
-    behavior used when the parameter ``force_equal=None`` (default behavior).
+    The eLORETA papers :footcite:`Pascual-Marqui2007,Pascual-Marqui2011`
+    define how to compute inverses for fixed- and free-orientation inverses.
+    In the free orientation case, the X/Y/Z orientation triplet for each
+    location is effectively multiplied by a 3x3 weight matrix. For
+    loose-orientation inverses (e.g., ``loose=0.2``), the eLORETA weights are
+    fit to the gain matrix with each orientation's columns scaled by its
+    orientation prior, so the solution varies smoothly from fixed
+    (``loose=0``) to free (``loose=1``) orientation.
 
     References
     ----------
@@ -1037,11 +1088,20 @@ def apply_inverse(
     return out
 
 
-def _log_exp_var(data, est, prefix="    "):
+@_verbose_control
+def _log_exp_var(data, est, prefix="    ", axis=None, verbose=None):
+    # Callers pass whitened data, as in MNE-C's fit_dipoles.c: fits are noise-weighted
+    # least squares, so the goodness of fit is calculated in that space, which is
+    # standard for generalized least squares (n.b. whitening also puts MEG/EEG on a
+    # common scale, see MNE-C manual 2.7.3, section 7.15.2). See also statsmodels GLS:
+    # https://github.com/statsmodels/statsmodels/blob/40e6a84d26ac74623c6b94b718f0987ef0351c53/statsmodels/regression/linear_model.py#L1719-L1784
     res = data - est
-    var_exp = 1 - ((res * res.conj()).sum().real / (data * data.conj()).sum().real)
-    var_exp *= 100
-    logger.info(f"{prefix}Explained {var_exp:5.1f}% variance")
+    norm = (data * data.conj()).sum(axis).real
+    res_norm = (res * res.conj()).sum(axis).real
+    ratio = np.divide(res_norm, norm, out=np.ones_like(norm), where=norm > 0)
+    var_exp = 100 * (1 - ratio)
+    if var_exp.ndim == 0:
+        logger.info("%sExplained %5.1f%% variance", prefix, var_exp)
     return var_exp
 
 
@@ -1124,12 +1184,14 @@ def _apply_inverse(
         vector=(pick_ori == "vector"),
         source_nn=source_nn,
         src_type=src_type,
+        method=method,
+        is_magnitude=is_free_ori and pick_ori != "vector",
     )
 
     return (stc, residual) if return_residual else stc
 
 
-@verbose
+@verbose_static("pick_ori", "use_cps_restricted")
 def apply_inverse_raw(
     raw,
     inverse_operator,
@@ -1171,7 +1233,22 @@ def apply_inverse_raw(
         Set to 1 on raw data.
     time_func : callable
         Linear function applied to sensor space time series.
-    %(pick_ori)s
+    pick_ori : None | "normal" | "vector"
+
+        Options:
+
+        - ``None``
+            Pooling is performed by taking the norm of loose/free
+            orientations. In case of a fixed source space no norm is computed
+            leading to signed source activity.
+        - ``"normal"``
+            Only the normal to the cortical surface is kept. This is only
+            implemented when working with loose orientations.
+
+        - ``"vector"``
+            No pooling of the orientations is done, and the vector result
+            will be returned in the form of a :class:`mne.VectorSourceEstimate`
+            object.
     buffer_size : int (or None)
         If not None, the computation of the inverse and the combination of the
         current components is performed in segments of length buffer_size
@@ -1186,10 +1263,19 @@ def apply_inverse_raw(
         Additional options for eLORETA. See Notes of :func:`apply_inverse`.
 
         .. versionadded:: 0.16
-    %(use_cps_restricted)s
+    use_cps : bool
+        Whether to use cortical patch statistics to define normal orientations for
+        surfaces (default True).
+
+        Only used when the inverse is free orientation (``loose=1.``),
+        not in surface orientation, and ``pick_ori='normal'``.
 
         .. versionadded:: 0.20
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -1283,6 +1369,8 @@ def apply_inverse_raw(
         vector=(pick_ori == "vector"),
         source_nn=source_nn,
         src_type=src_type,
+        method=method,
+        is_magnitude=is_free_ori and pick_ori != "vector",
     )
     logger.info("[done]")
 
@@ -1372,6 +1460,8 @@ def _apply_inverse_epochs_gen(
             vector=(pick_ori == "vector"),
             source_nn=source_nn,
             src_type=src_type,
+            method=method,
+            is_magnitude=is_free_ori and pick_ori != "vector",
         )
 
         yield stc
@@ -1379,7 +1469,7 @@ def _apply_inverse_epochs_gen(
     logger.info("[done]")
 
 
-@verbose
+@verbose_static("pick_ori", "use_cps_restricted")
 def apply_inverse_epochs(
     epochs,
     inverse_operator,
@@ -1412,7 +1502,22 @@ def apply_inverse_epochs(
     nave : int
         Number of averages used to regularize the solution.
         Set to 1 on single Epoch by default.
-    %(pick_ori)s
+    pick_ori : None | "normal" | "vector"
+
+        Options:
+
+        - ``None``
+            Pooling is performed by taking the norm of loose/free
+            orientations. In case of a fixed source space no norm is computed
+            leading to signed source activity.
+        - ``"normal"``
+            Only the normal to the cortical surface is kept. This is only
+            implemented when working with loose orientations.
+
+        - ``"vector"``
+            No pooling of the orientations is done, and the vector result
+            will be returned in the form of a :class:`mne.VectorSourceEstimate`
+            object.
     return_generator : bool
         Return a generator object instead of a list. This allows iterating
         over the stcs without having to keep them all in memory.
@@ -1422,10 +1527,19 @@ def apply_inverse_epochs(
         Additional options for eLORETA. See Notes of :func:`apply_inverse`.
 
         .. versionadded:: 0.16
-    %(use_cps_restricted)s
+    use_cps : bool
+        Whether to use cortical patch statistics to define normal orientations for
+        surfaces (default True).
+
+        Only used when the inverse is free orientation (``loose=1.``),
+        not in surface orientation, and ``pick_ori='normal'``.
 
         .. versionadded:: 0.20
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -1499,7 +1613,7 @@ def _apply_inverse_tfr_epochs_gen(
         yield stcs
 
 
-@verbose
+@verbose_static("pick_ori", "use_cps_restricted")
 def apply_inverse_tfr_epochs(
     epochs_tfr,
     inverse_operator,
@@ -1533,7 +1647,22 @@ def apply_inverse_tfr_epochs(
     nave : int
         Number of averages used to regularize the solution.
         Set to 1 on single Epoch by default.
-    %(pick_ori)s
+    pick_ori : None | "normal" | "vector"
+
+        Options:
+
+        - ``None``
+            Pooling is performed by taking the norm of loose/free
+            orientations. In case of a fixed source space no norm is computed
+            leading to signed source activity.
+        - ``"normal"``
+            Only the normal to the cortical surface is kept. This is only
+            implemented when working with loose orientations.
+
+        - ``"vector"``
+            No pooling of the orientations is done, and the vector result
+            will be returned in the form of a :class:`mne.VectorSourceEstimate`
+            object.
     return_generator : bool
         Return a generator object instead of a list. This allows iterating
         over the stcs without having to keep them all in memory.
@@ -1541,8 +1670,17 @@ def apply_inverse_tfr_epochs(
         If True, do not call :func:`prepare_inverse_operator`.
     method_params : dict | None
         Additional options for eLORETA. See Notes of :func:`apply_inverse`.
-    %(use_cps_restricted)s
-    %(verbose)s
+    use_cps : bool
+        Whether to use cortical patch statistics to define normal orientations for
+        surfaces (default True).
+
+        Only used when the inverse is free orientation (``loose=1.``),
+        not in surface orientation, and ``pick_ori='normal'``.
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -1583,7 +1721,7 @@ def apply_inverse_tfr_epochs(
     return stcs
 
 
-@verbose
+@verbose_static("info_not_none", "pick_ori_novec", "use_cps")
 def apply_inverse_cov(
     cov,
     info,
@@ -1605,7 +1743,10 @@ def apply_inverse_cov(
     cov : instance of Covariance
         Covariance data, computed on the time segment for which to compute
         source power.
-    %(info_not_none)s Used specify the channels to include.
+    info : mne.Info
+        The :class:`mne.Info` object with information about the
+        sensors and methods of measurement.
+        Used specify the channels to include.
     inverse_operator : instance of InverseOperator
         Inverse operator.
     nave : int
@@ -1614,7 +1755,17 @@ def apply_inverse_cov(
         The regularization parameter.
     method : "MNE" | "dSPM" | "sLORETA" | "eLORETA"
         Use minimum norm, dSPM (default), sLORETA, or eLORETA.
-    %(pick_ori_novec)s
+    pick_ori : None | "normal"
+
+        Options:
+
+        - ``None``
+            Pooling is performed by taking the norm of loose/free
+            orientations. In case of a fixed source space no norm is computed
+            leading to signed source activity.
+        - ``"normal"``
+            Only the normal to the cortical surface is kept. This is only
+            implemented when working with loose orientations.
     prepared : bool
         If True, do not call :func:`prepare_inverse_operator`.
     label : Label | None
@@ -1622,8 +1773,14 @@ def apply_inverse_cov(
         source estimates will be computed for the entire source space.
     method_params : dict | None
         Additional options for eLORETA. See Notes for details.
-    %(use_cps)s
-    %(verbose)s
+    use_cps : bool
+        Whether to use cortical patch statistics to define normal orientations for
+        surfaces (default True).
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -1653,7 +1810,8 @@ def apply_inverse_cov(
     _validate_type(inverse_operator, InverseOperator, "inverse_operator")
     sel = _pick_channels_inverse_operator(cov["names"], inverse_operator)
     use_names = [cov["names"][idx] for idx in sel]
-    info = pick_info(info, pick_channels(info["ch_names"], use_names, ordered=True))
+    with info._skip_checks():  # info is already consistent
+        info = pick_info(info, pick_channels(info["ch_names"], use_names, ordered=True))
     evoked = EvokedArray(np.eye(len(info["ch_names"])), info, nave=nave, comment="cov")
     is_free_ori = inverse_operator["source_ori"] == FIFF.FIFFV_MNE_FREE_ORI
     _check_option("pick_ori", pick_ori, (None, "normal"))
@@ -1682,8 +1840,16 @@ def apply_inverse_cov(
     sol = cov.data[sel][:, sel] @ K.T
     sol = np.sum(K * sol.T, axis=1, keepdims=True)
     # Reshape back to (n_src, ..., 1)
-    sol.shape = stc.data.shape[:-1] + (1,)
-    stc = stc.__class__(sol, stc.vertices, stc.tmin, stc.tstep, stc.subject)
+    sol = sol.reshape(stc.data.shape[:-1] + (1,), copy=False)
+    stc = stc.__class__(
+        sol,
+        stc.vertices,
+        stc.tmin,
+        stc.tstep,
+        stc.subject,
+        method=method,
+        is_magnitude=True,
+    )
     if combine:  # combine the three directions
         logger.info("    Combining the current components...")
         np.sqrt(stc.data, out=stc.data)
@@ -1711,6 +1877,7 @@ def _prepare_forward(
     combine_xyz,
     allow_fixed_depth,
     limit,
+    source_cov=None,
 ):
     """Prepare a gain matrix and noise covariance for localization."""
     # Steps (according to MNE-C, we change the order of various steps
@@ -1848,6 +2015,18 @@ def _prepare_forward(
 
     logger.info("Creating the source covariance matrix")
     source_std = np.ones(gain.shape[1], dtype=gain.dtype)
+    if source_cov is not None:
+        source_cov = np.asarray(source_cov, dtype=np.float64)
+        n_sources = forward["nsource"]
+        if source_cov.shape != (n_sources,):
+            raise ValueError(
+                f"source_cov must have shape ({n_sources},), got {source_cov.shape}"
+            )
+        if not (np.isfinite(source_cov).all() and (source_cov > 0).all()):
+            raise ValueError("source_cov must contain finite, positive variances")
+        logger.info("    Using user-specified source variances")
+        # one variance per source location, applied to all orientations
+        source_std *= np.repeat(source_cov, gain.shape[1] // n_sources)
     if depth_prior is not None:
         source_std *= depth_prior
     if orient_prior is not None:
@@ -1876,7 +2055,7 @@ def _prepare_forward(
     )
 
 
-@verbose
+@verbose_static("info_not_none", "loose", "depth", "rank_none", "use_cps")
 def make_inverse_operator(
     info,
     forward,
@@ -1886,13 +2065,16 @@ def make_inverse_operator(
     fixed="auto",
     rank=None,
     use_cps=True,
+    source_cov=None,
     verbose=None,
 ):
     """Assemble inverse operator.
 
     Parameters
     ----------
-    %(info_not_none)s
+    info : mne.Info
+        The :class:`mne.Info` object with information about the
+        sensors and methods of measurement.
         Specifies the channels to include. Bad channels (in ``info['bads']``)
         are not used.
     forward : instance of Forward
@@ -1901,15 +2083,90 @@ def make_inverse_operator(
         The noise covariance matrix. See :func:`~mne.compute_raw_covariance` and
         :func:`~mne.compute_covariance` to compute the noise covariance matrix on
         :class:`~mne.io.Raw` and :class:`~mne.Epochs` respectively.
-    %(loose)s
-    %(depth)s
+    loose : float | 'auto' | dict
+        Value that weights the source variances of the dipole components
+        that are parallel (tangential) to the cortical surface. Can be:
+
+        - float between 0 and 1 (inclusive)
+            If 0, then the solution is computed with fixed orientation.
+            If 1, it corresponds to free orientations.
+        - ``'auto'`` (default)
+            Uses 0.2 for surface source spaces (unless ``fixed`` is True) and
+            1.0 for other source spaces (volume or mixed).
+        - dict
+            Mapping from the key for a given source space type (surface, volume,
+            discrete) to the loose value. Useful mostly for mixed source spaces.
+    depth : None | float | dict
+        How to weight (or normalize) the forward using a depth prior.
+        If float (default 0.8), it acts as the depth weighting exponent (``exp``)
+        to use. None is equivalent to 0, meaning no depth weighting is performed.
+        It can also be a :class:`dict` containing keyword arguments to pass to
+        :func:`mne.forward.compute_depth_prior` (see docstring for details and
+        defaults).
     fixed : bool | 'auto'
         Use fixed source orientations normal to the cortical mantle. If True,
         the loose parameter must be ``"auto"`` or ``0``. If ``'auto'``, the loose value
         is used.
-    %(rank_none)s
-    %(use_cps)s
-    %(verbose)s
+    rank : None | 'info' | 'full' | dict
+        This controls the rank computation that can be read from the
+        measurement info or estimated from the data. When a noise covariance
+        is used for whitening, this should reflect the rank of that covariance,
+        otherwise amplification of noise components can occur in whitening (e.g.,
+        often during source localization).
+
+        :data:`python:None`
+            The rank will be estimated from the data after proper scaling of
+            different channel types.
+        ``'info'``
+            The rank is inferred from ``info``. If data have been processed
+            with Maxwell filtering, the Maxwell filtering header is used.
+            Otherwise, the channel counts themselves are used.
+            In both cases, the number of projectors is subtracted from
+            the (effective) number of channels in the data.
+            For example, if Maxwell filtering reduces the rank to 68, with
+            two projectors the returned value will be 66.
+        ``'full'``
+            The rank is assumed to be full, i.e. equal to the
+            number of good channels. If a `~mne.Covariance` is passed, this can
+            make sense if it has been (possibly improperly) regularized without
+            taking into account the true data rank.
+        :class:`dict`
+            Calculate the rank only for a subset of channel types, and explicitly
+            specify the rank for the remaining channel types. This can be
+            extremely useful if you already **know** the rank of (part of) your
+            data, for instance in case you have calculated it earlier.
+
+            This parameter must be a dictionary whose **keys** correspond to
+            channel types in the data (e.g. ``'meg'``, ``'mag'``, ``'grad'``,
+            ``'eeg'``), and whose **values** are integers representing the
+            respective ranks. For example, ``{'mag': 90, 'eeg': 45}`` will assume
+            a rank of ``90`` and ``45`` for magnetometer data and EEG data,
+            respectively.
+
+            The ranks for all channel types present in the data, but
+            **not** specified in the dictionary will be estimated empirically.
+            That is, if you passed a dataset containing magnetometer, gradiometer,
+            and EEG data together with the dictionary from the previous example,
+            only the gradiometer rank would be determined, while the specified
+            magnetometer and EEG ranks would be taken for granted.
+
+        The default is ``None``.
+    use_cps : bool
+        Whether to use cortical patch statistics to define normal orientations for
+        surfaces (default True).
+    source_cov : array-like, shape (n_sources,) | None
+        Prior variance of each source location, i.e., the diagonal of a custom
+        source covariance matrix. It is applied to all orientations of a source
+        and multiplied by the depth and orientation priors determined by
+        ``depth``, ``loose``, and ``fixed``. If None (default), all sources get
+        the same prior variance.
+
+        .. versionadded:: 1.14
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -1980,6 +2237,7 @@ def make_inverse_operator(
         rank,
         pca="white",
         use_cps=use_cps,
+        source_cov=source_cov,
         **depth,
     )
     # no need to copy any attributes of forward here because there is
@@ -2134,7 +2392,7 @@ def compute_rank_inverse(inv):
 # SNR Estimation
 
 
-@verbose
+@verbose_static()
 def estimate_snr(evoked, inv, verbose=None):
     r"""Estimate the SNR as a function of time for evoked data.
 
@@ -2144,7 +2402,11 @@ def estimate_snr(evoked, inv, verbose=None):
         Evoked instance.
     inv : instance of InverseOperator
         The inverse operator.
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -2199,7 +2461,9 @@ def estimate_snr(evoked, inv, verbose=None):
     of 0.001.
 
     .. versionadded:: 0.9.0
-    """  # noqa: E501
+    """
+    from scipy.stats import chi2
+
     _check_reference(evoked, inv["info"]["ch_names"])
     _check_ch_names(inv, evoked.info)
     inv = prepare_inverse_operator(inv, evoked.nave, 1.0 / 9.0, "MNE", copy="non-src")
@@ -2233,8 +2497,7 @@ def estimate_snr(evoked, inv, verbose=None):
     val = chi2.isf(1e-3, n_ch_eff)
     for n_iter in range(1000):
         # get_mne_weights (ew=error_weights)
-        # (split newaxis creation here for old numpy)
-        f = sing2 / (sing2 + lambda2_est[np.newaxis][:, remaining])
+        f = sing2 / (sing2 + lambda2_est[np.newaxis, remaining])
         f[inv["sing"] == 0] = 0
         ew = data_white_ef[:, remaining] * (1.0 - f)
         # check condition

@@ -1,4 +1,4 @@
-"""Notebook implementation of _Renderer and GUI."""
+"""ipywidgets GUI shared by the notebook 3D backends (see _trame.py, _lite.py)."""
 
 # Authors: The MNE-Python contributors.
 # License: BSD-3-Clause
@@ -6,8 +6,7 @@
 
 import os
 import os.path as op
-import re
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 
 from ipyevents import Event
 from IPython.display import clear_output, display
@@ -37,7 +36,8 @@ from ipywidgets import (
     link,
 )
 
-from ...utils import _soft_import, check_version
+from ...utils import _soft_import
+from ..utils import _show_help_fig
 from ._abstract import (
     _AbstractAction,
     _AbstractAppWindow,
@@ -74,17 +74,6 @@ from ._abstract import (
     _AbstractWidgetList,
     _AbstractWindow,
 )
-from ._pyvista import (
-    Plotter,
-    _check_3d_figure,  # noqa: F401
-    _close_3d_figure,  # noqa: F401
-    _close_all,  # noqa: F401
-    _PyVistaRenderer,
-    _set_3d_title,  # noqa: F401
-    _set_3d_view,  # noqa: F401
-    _take_3d_screenshot,  # noqa: F401
-)
-from ._utils import _notebook_vtk_works
 from .renderer import _TimeInteraction
 
 # dict values are icon names from: https://fontawesome.com/icons
@@ -110,12 +99,6 @@ _ICON_LUT = dict(
 _BASE_MIN_SIZE = "20px"
 _BASE_KWARGS = dict(layout=Layout(min_width=_BASE_MIN_SIZE, min_height=_BASE_MIN_SIZE))
 
-# TODO: We can drop ipyvtklink once we support PyVista 0.38.1+
-if check_version("pyvista", "0.38.1"):
-    _JUPYTER_BACKEND = "trame"
-else:
-    _JUPYTER_BACKEND = "ipyvtklink"
-
 # %%
 # Widgets
 # -------
@@ -138,10 +121,6 @@ class _Widget(Widget, _AbstractWidget, metaclass=_BaseWidget):
         # issue since each subclass __init__s it's own (e.g. Label)
         # Widget.__init__(self)
 
-    def _set_range(self, rng):
-        self.min = rng[0]
-        self.max = rng[1]
-
     def _show(self):
         self.layout.visibility = "visible"
 
@@ -156,12 +135,6 @@ class _Widget(Widget, _AbstractWidget, metaclass=_BaseWidget):
 
     def _update(self, repaint=True):
         pass
-
-    def _get_tooltip(self):
-        return self.tooltip
-
-    def _set_tooltip(self, tooltip):
-        self.tooltip = tooltip
 
     def _set_style(self, style):
         for key, val in style.items():
@@ -182,9 +155,6 @@ class _Widget(Widget, _AbstractWidget, metaclass=_BaseWidget):
     def _set_focus(self):
         if hasattr(self, "focus"):  # added in ipywidgets 8.0
             self.focus()
-
-    def _set_layout(self, layout):
-        self.children = (layout,)
 
     def _set_theme(self, theme):
         pass
@@ -229,9 +199,6 @@ class _Button(_Widget, _AbstractButton, Button, metaclass=_BaseWidget):
 
     def _click(self):
         self.click()
-
-    def _set_icon(self, icon):
-        self.icon = _ICON_LUT[icon]
 
 
 class _Slider(_Widget, _AbstractSlider, IntSlider, metaclass=_BaseWidget):
@@ -650,9 +617,8 @@ class _BoxLayout:
         return kwargs
 
     def _add_widget(self, widget):
-        # if pyvista plotter, needs to be shown
-        if isinstance(widget, Plotter):
-            widget = widget.show(jupyter_backend=_JUPYTER_BACKEND, return_viewer=True)
+        if not isinstance(widget, Widget):  # a PyVista plotter, which needs showing
+            widget = widget.show(return_viewer=True)
         if hasattr(widget, "layout"):
             widget.layout.width = None  # unlock the fixed layout
             widget.layout.margin = "2px 0px 2px 0px"
@@ -677,12 +643,6 @@ class _HBoxLayout(
             for child in self.children:
                 child.layout.height = f"{int(self._height / len(self.children))}px"
 
-    def _add_stretch(self, amount=1):
-        self.children += (
-            self,
-            _Label(" " * 4),
-        )
-
 
 class _VBoxLayout(
     _AbstractVBoxLayout, _BoxLayout, _Widget, VBox, metaclass=_BaseWidget
@@ -699,12 +659,6 @@ class _VBoxLayout(
         if self._width is not None:
             for child in self.children:
                 child.layout.width = f"{int(self._width / len(self.children))}px"
-
-    def _add_stretch(self, amount=1):
-        self.children += (
-            self,
-            _Label(" " * 4),
-        )
 
 
 class _GridLayout(_AbstractGridLayout, _Widget, GridBox, metaclass=_BaseWidget):
@@ -744,63 +698,19 @@ class _AppWindow(_AbstractAppWindow, _Widget, VBox, metaclass=_BaseWidget):
     def _set_central_layout(self, central_layout):
         self.children = (central_layout,)
 
-    def _close_connect(self, func, *, after=True):
-        pass
-
-    def _close_disconnect(self, after=True):
-        pass
-
     def _clean(self):
         pass
-
-    def _get_dpi(self):
-        return 96
 
     def _get_size(self):
         # CSS objects don't have explicit widths and heights
         # https://github.com/jupyter-widgets/ipywidgets/issues/1639
         return (256, 256)
 
-    def _get_cursor(self):
-        pass
-
-    def _set_cursor(self, cursor):
-        pass
-
-    def _new_cursor(self, name):
-        pass
-
     def _show(self, block=False):
         display(self)
 
     def _close(self):
         clear_output()
-
-
-class _3DRenderer(_PyVistaRenderer):
-    _kind = "notebook"
-
-    def __init__(self, *args, **kwargs):
-        kwargs["notebook"] = True
-        super().__init__(*args, **kwargs)
-        if "show" in kwargs and kwargs["show"]:
-            self.show()
-
-    def _update(self):
-        if _JUPYTER_BACKEND == "ipyvtklink":
-            if self.figure.display is not None:
-                self.figure.display.update_canvas()
-        else:
-            super()._update()
-
-    @contextmanager
-    def _ensure_minimum_sizes(self):
-        yield
-
-    def show(self):
-        viewer = self.plotter.show(jupyter_backend=_JUPYTER_BACKEND, return_viewer=True)
-        viewer.layout.width = None  # unlock the fixed layout
-        display(viewer)
 
 
 # ------------------------------------
@@ -987,6 +897,7 @@ class _IpyLayout(_AbstractLayout):
 
     def _layout_add_widget(self, layout, widget, stretch=0, *, row=None, col=None):
         widget.layout.margin = "2px 0px 2px 0px"
+        widget.layout.max_width = "100%"  # e.g. a slider's 300px default
         if not isinstance(widget, Play):
             widget.layout.min_width = "0px"
         if isinstance(layout, Accordion):
@@ -1032,10 +943,12 @@ class _IpyDock(_AbstractDock, _IpyLayout):
         pass
 
     def _dock_show(self):
-        self._dock_layout.layout.visibility = "visible"
+        for _, layout in self._docks.values():
+            layout.layout.visibility = "visible"
 
     def _dock_hide(self):
-        self._dock_layout.layout.visibility = "hidden"
+        for _, layout in self._docks.values():
+            layout.layout.visibility = "hidden"
 
     def _dock_add_stretch(self, layout=None):
         layout = self._dock_layout if layout is None else layout
@@ -1047,11 +960,21 @@ class _IpyDock(_AbstractDock, _IpyLayout):
     def _dock_add_layout(self, vertical=True):
         return VBox() if vertical else HBox()
 
-    def _dock_add_label(self, value, *, align=False, layout=None, selectable=False):
+    def _dock_add_label(
+        self,
+        value,
+        *,
+        align=False,
+        layout=None,
+        selectable=False,
+        row=None,
+        col=None,
+    ):
         layout = self._dock_layout if layout is None else layout
         widget = HTML(value=value, disabled=True)
         widget.layout.width = "100px"
-        self._layout_add_widget(layout, widget)
+        self._layout_add_widget(layout, widget, row=row, col=col)
+        widget.layout.min_width = "min-content"  # shrink, but not below its text
         return _IpyWidget(widget)
 
     def _dock_add_button(
@@ -1063,6 +986,7 @@ class _IpyDock(_AbstractDock, _IpyLayout):
         icon=None,
         tooltip=None,
         layout=None,
+        shortcut=None,  # no window-wide shortcuts in a notebook
     ):
         layout = self._dock_layout if layout is None else layout
         kwargs = dict()
@@ -1073,7 +997,7 @@ class _IpyDock(_AbstractDock, _IpyLayout):
         widget = Button(**kwargs)
         widget.on_click(lambda x: callback())
         if icon is not None:
-            widget.icon = icon
+            widget.icon = self._icons[icon]
         self._layout_add_widget(layout, widget)
         return _IpyWidget(widget)
 
@@ -1097,6 +1021,8 @@ class _IpyDock(_AbstractDock, _IpyLayout):
         double=False,
         tooltip=None,
         layout=None,
+        row=None,
+        col=None,
     ):
         layout = self._dock_named_layout(name=name, layout=layout, compact=compact)
         klass = FloatSlider if double else IntSlider
@@ -1107,15 +1033,26 @@ class _IpyDock(_AbstractDock, _IpyLayout):
             readout=False,
         )
         widget.observe(_generate_callback(callback), names="value")
-        self._layout_add_widget(layout, widget)
+        self._layout_add_widget(layout, widget, row=row, col=col)
         return _IpyWidget(widget)
 
-    def _dock_add_check_box(self, name, value, callback, *, tooltip=None, layout=None):
+    def _dock_add_check_box(
+        self,
+        name,
+        value,
+        callback,
+        *,
+        tooltip=None,
+        layout=None,
+        row=None,
+        col=None,
+        shortcut=None,  # no window-wide shortcuts in a notebook
+    ):
         layout = self._dock_layout if layout is None else layout
         widget = Checkbox(value=value, description=name, indent=False, disabled=False)
         hbox = HBox([widget])  # fix stretching to the right
         widget.observe(_generate_callback(callback), names="value")
-        self._layout_add_widget(layout, hbox)
+        self._layout_add_widget(layout, hbox, row=row, col=col)
         return _IpyWidget(widget)
 
     def _dock_add_spin_box(
@@ -1323,7 +1260,7 @@ class _IpyStatusBar(_AbstractStatusBar, _IpyLayout):
         self._status_bar = HBox()
         self._layout_initialize(None)
 
-    def _status_bar_add_label(self, value, *, stretch=0):
+    def _status_bar_add_label(self, value, *, stretch=0, on_click=None):
         widget = Text(value=value, disabled=True)
         self._layout_add_widget(self._status_bar, widget)
         return _IpyWidget(widget)
@@ -1344,14 +1281,19 @@ class _IpyPlayback(_AbstractPlayback):
         play.max = rng[1]
         play.value = round(value)
         slider = time_widget._widget
-        jsdlink((play, "value"), (slider, "value"))
+        # a widget too, which holds both ends open
+        self._gui_widgets.append(jsdlink((play, "value"), (slider, "value")))
 
 
 class _IpyMplInterface(_AbstractMplInterface):
     def _mpl_initialize(self):
-        ipympl = _soft_import("ipympl", "Drawing figures into a notebook.", strict=True)
-        self.canvas = ipympl.backend_nbagg.Canvas(self.fig)
-        self.manager = ipympl.backend_nbagg.FigureManager(self.canvas, 0)
+        _soft_import("ipympl", "Drawing figures into a notebook.", strict=True)
+        # the submodule, as `import ipympl` alone does not bring it in
+        from ipympl.backend_nbagg import Canvas, FigureManager
+
+        self.canvas = Canvas(self.fig)
+        self.canvas.header_visible = False  # "Figure 0", as these are not numbered
+        self.manager = FigureManager(self.canvas, 0)
 
 
 class _IpyMplCanvas(_AbstractMplCanvas, _IpyMplInterface):
@@ -1361,10 +1303,16 @@ class _IpyMplCanvas(_AbstractMplCanvas, _IpyMplInterface):
 
 
 class _IpyBrainMplCanvas(_AbstractBrainMplCanvas, _IpyMplInterface):
+    _in_layout = False  # whether _IpyRenderer.show() put it under the scene
+
     def __init__(self, brain, width, height, dpi):
         super().__init__(brain, width, height, dpi)
         self._mpl_initialize()
         self._connect()
+
+    def show(self):
+        if not self._in_layout:
+            super().show()
 
 
 class _IpyWindow(_AbstractWindow):
@@ -1385,6 +1333,7 @@ class _IpyWindow(_AbstractWindow):
             "visibility_on",
             "visibility_off",
             "folder",
+            "information",
         ):  # noqa: E501
             self._icons[key] = _ICON_LUT[key]
         self._icons["play"] = None
@@ -1403,7 +1352,21 @@ class _IpyWindow(_AbstractWindow):
         return self.figure.plotter.window_size
 
     def _window_get_simple_canvas(self, width, height, dpi):
-        return _IpyMplCanvas(width, height, dpi)
+        canvas = _IpyMplCanvas(width, height, dpi)
+        self._gui_widgets.append(canvas.canvas)
+        return canvas
+
+    def _window_get_help_canvas(self, pairs, mouse_pairs=None):
+        text1, text2 = zip(*pairs, *(mouse_pairs or []))
+        canvas = self._window_get_simple_canvas(width=5, height=2, dpi=80)
+        _show_help_fig(
+            col1="\n".join(text1),
+            col2="\n".join(text2),
+            fig_help=canvas.fig,
+            ax=canvas.axes,
+            show=False,
+        )
+        return canvas
 
     def _window_get_mplcanvas(
         self, brain, interactor_fraction, show_traces, separate_canvas
@@ -1413,6 +1376,8 @@ class _IpyWindow(_AbstractWindow):
         self._show_traces = show_traces
         self._separate_canvas = separate_canvas
         self._mplcanvas = _IpyBrainMplCanvas(brain, w, h, self._window_get_dpi())
+        # now, as Brain's mpl_canvas.clear() drops it before the GUI is closed
+        self._gui_widgets.append(self._mplcanvas.canvas)
         return self._mplcanvas
 
     def _window_adjust_mplcanvas_layout(self):
@@ -1492,11 +1457,17 @@ class _IpyWidget(_AbstractWdgt):
     def hide(self):
         self._widget.layout.visibility = "hidden"
 
+    def remove(self):
+        self._widget.close()
+
     def set_enabled(self, state):
         self._widget.disabled = not state
 
     def is_enabled(self):
         return not self._widget.disabled
+
+    def is_visible(self):
+        return self._widget.layout.visibility != "hidden"
 
     def update(self, repaint=True):
         pass
@@ -1513,6 +1484,9 @@ class _IpyWidget(_AbstractWdgt):
         for key, val in style.items():
             setattr(self._widget.layout, key, val)
 
+    def set_items(self, items):
+        self._widget.options = tuple(items)
+
 
 class _IpyAction(_AbstractAction):
     def trigger(self):
@@ -1528,8 +1502,7 @@ class _IpyAction(_AbstractAction):
         pass
 
 
-class _Renderer(
-    _PyVistaRenderer,
+class _IpyRenderer(
     _IpyDock,
     _IpyToolBar,
     _IpyMenuBar,
@@ -1540,31 +1513,22 @@ class _Renderer(
     _IpyKeyPress,
     _TimeInteraction,
 ):
-    _kind = "notebook"
+    """The ipywidgets GUI the notebook backends put around their drawing renderer.
 
-    def __init__(self, *args, **kwargs):
+    A variant mixes this in *before* its drawing ``_AbstractRenderer``, so that
+    ``show`` here wins over the drawing one, and supplies the widget the scene is
+    drawn into through ``_viewer_widget``. Nothing else here collides, so the
+    drawing renderer is reached by inheritance as usual.
+    """
+
+    def _window_initialize(self, *, window=None, central_layout=None, fullscreen=False):
         self._docks = None
         self._menu_bar = None
         self._tool_bar = None
         self._status_bar = None
         self._file_picker = _FilePckr(rows=10)
-        kwargs["notebook"] = True
-        fullscreen = kwargs.pop("fullscreen", False)
-        if not _notebook_vtk_works():
-            raise RuntimeError(
-                "Using the notebook backend on Linux requires a compatible "
-                "VTK setup. Consider using Xfvb or xvfb-run to set up a "
-                "working virtual display, or install VTK with OSMesa enabled."
-            )
-        super().__init__(*args, **kwargs)
-        self._window_initialize(fullscreen=fullscreen)
-
-    def _update(self):
-        if _JUPYTER_BACKEND == "ipyvtklink":
-            if self.figure.display is not None:
-                self.figure.display.update_canvas()
-        else:
-            super()._update()
+        self._gui_widgets = list()  # the roots _close_widgets closes from
+        super()._window_initialize(fullscreen=fullscreen)
 
     def _display_default_tool_bar(self):
         self._tool_bar_initialize()
@@ -1573,47 +1537,60 @@ class _Renderer(
             desc="Take a screenshot",
             func=self.screenshot,
         )
-        display(self._tool_bar)
+        self._display_widget(self._tool_bar)
 
     def show(self):
         # menu bar
         if self._menu_bar is not None:
-            display(self._menu_bar)
+            self._display_widget(self._menu_bar)
         # tool bar
         if self._tool_bar is not None:
-            display(self._tool_bar)
+            self._display_widget(self._tool_bar)
         else:
             self._display_default_tool_bar()
         # viewer
-        viewer = self.plotter.show(jupyter_backend=_JUPYTER_BACKEND, return_viewer=True)
-        if _JUPYTER_BACKEND == "trame":
-            # Remove scrollbars, see https://github.com/pyvista/pyvista/pull/4847
-            # which adds this to the iframe PyVista creates. Once that's merged, this
-            # workaround just becomes a redundant but is still safe. And in a worst
-            # (realistic) case, this regex will fail to do any substitution and we just
-            # live with the ugly 90's-style borders. We can probably remove once we
-            # require PyVista 0.43 (assuming the above PR is merged).
-            viewer.value = re.sub(
-                r" style=[\"'](.+)[\"']></iframe>",
-                # value taken from matplotlib's widget
-                r" style='\1; border: 1px solid rgb(221,221,221);' scrolling='no'></iframe>",  # noqa: E501
-                viewer.value,
-            )
+        viewer = self._viewer_widget()
+        self.figure.display = viewer
+        mplcanvas = getattr(self, "_mplcanvas", None)
+        if mplcanvas is not None and not self._separate_canvas:
+            # the traces go under the scene, in its column, as in _qt.py
+            mplcanvas._in_layout = True
+            viewer = VBox([viewer, mplcanvas.canvas])
         rendering_row = list()
         if self._docks is not None and "left" in self._docks:
             rendering_row.append(self._docks["left"][0])
         rendering_row.append(viewer)
         if self._docks is not None and "right" in self._docks:
             rendering_row.append(self._docks["right"][0])
-        display(HBox(rendering_row))
-        self.figure.display = viewer
+        self._display_widget(HBox(rendering_row))
         # status bar
         if self._status_bar is not None:
-            display(self._status_bar)
+            self._display_widget(self._status_bar)
         # file picker
         self._file_picker.hide()
-        display(self._file_picker._widget)
+        self._display_widget(self._file_picker._widget)
         return self.scene()
 
+    def _display_widget(self, widget):
+        self._gui_widgets.append(widget)
+        display(widget)
 
-_testing_context = nullcontext
+    def _close_widgets(self):
+        """Close the GUI's widgets, which ipywidgets otherwise keeps alive.
+
+        Their callbacks point back at the figure, so until then it cannot die.
+        """
+        for widget in self._gui_widgets:
+            _close_widget_tree(widget)
+        self._gui_widgets.clear()
+
+
+def _close_widget_tree(widget):
+    # closing a widget leaves open the ones it holds: a box's children, a
+    # widget's layout and style, a link's ends, ipympl's toolbar
+    widget.close()
+    for key in widget.keys:
+        values = getattr(widget, key)
+        for value in values if isinstance(values, tuple) else (values,):
+            if isinstance(value, Widget) and value.comm is not None:
+                _close_widget_tree(value)

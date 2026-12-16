@@ -1,0 +1,32 @@
+{
+  "merge_commit_sha": "d3df814e9067cf8659e9e9169d462ce09a3e8421",
+  "authors": [
+    {
+      "n": "Payam",
+      "e": "payam.sadeghi74@gmail.com",
+      "l": "payamsash"
+    },
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14531.newfeature.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/viz/_brain/_brain.py": {
+      "a": 146,
+      "d": 25
+    },
+    "mne/viz/_brain/_time_viewer.py": {
+      "a": 17,
+      "d": 1
+    },
+    "mne/viz/_brain/tests/test_brain.py": {
+      "a": 27,
+      "d": 1
+    }
+  }
+}

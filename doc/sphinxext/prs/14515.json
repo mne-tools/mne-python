@@ -1,0 +1,20 @@
+{
+  "merge_commit_sha": "e3c5ae8e71286e3bbfecb92757b9380e917c018f",
+  "authors": [
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com",
+      "l": "larsoner"
+    }
+  ],
+  "changes": {
+    "mne/datasets/tests/test_datasets.py": {
+      "a": 4,
+      "d": 1
+    },
+    "pyproject.toml": {
+      "a": 3,
+      "d": 0
+    }
+  }
+}

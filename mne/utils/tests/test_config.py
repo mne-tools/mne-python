@@ -2,16 +2,20 @@
 # License: BSD-3-Clause
 # Copyright the MNE-Python contributors.
 
+import importlib.metadata
 import json
 import os
 import platform
 import random
 import re
 import time
+import tomllib
+import urllib.request
 from functools import partial
 from pathlib import Path
 from urllib.error import URLError
 
+import numpy as np
 import pytest
 
 import mne
@@ -19,6 +23,7 @@ import mne.utils.config
 from mne.utils import (
     ClosingStringIO,
     _get_stim_channel,
+    _record_warnings,
     get_config,
     get_config_path,
     get_subjects_dir,
@@ -105,7 +110,7 @@ def test_config(tmp_path):
     pytest.raises(TypeError, _get_stim_channel, [1], None)
 
 
-def test_sys_info_basic():
+def test_sys_info_basic(monkeypatch):
     """Test info-showing utility."""
     out = ClosingStringIO()
     sys_info(fid=out, check_version=False)
@@ -113,16 +118,50 @@ def test_sys_info_basic():
     assert "numpy" in out
     # replace all in-line whitespace with single space
     out = "\n".join(" ".join(o.split()) for o in out.splitlines())
-    assert "? GiB" not in out
+    assert "?" not in out
     if platform.system() == "Darwin":
         assert "Platform macOS-" in out
     elif platform.system() == "Linux":
         assert "Platform Linux" in out
+    assert isinstance(mne.utils.config._get_runtime_blas_path(), str)
+    # conda's generic libblas interface resolved to its runtime provider
+    blas = dict(name="blas", version="3.9.0")
+    monkeypatch.setattr(
+        np, "show_config", lambda mode: {"Build Dependencies": {"blas": blas}}
+    )
+    for path, want in (
+        ("/x/vecLib.framework/Versions/A/libBLAS.dylib", "Accelerate"),
+        ("", "blas 3.9.0"),
+    ):
+        monkeypatch.setattr(mne.utils.config, "_get_runtime_blas_path", lambda: path)
+        assert mne.utils.config._get_numpy_build_blas().startswith(f"{want}, ")
+
+
+def test_sys_info_windowing_system(monkeypatch):
+    """Test that sys_info reports the windowing system on Linux."""
+    monkeypatch.setattr(platform, "system", lambda: "Linux")
+    for var in ("XDG_SESSION_TYPE", "WAYLAND_DISPLAY", "DISPLAY"):
+        monkeypatch.delenv(var, raising=False)
+
+    out = ClosingStringIO()
+    sys_info(fid=out, check_version=False)
+    line = out.getvalue().splitlines()[0]
+    assert line.startswith("Platform")
+    assert "(" not in line
+
+    monkeypatch.setenv("XDG_SESSION_TYPE", "wayland")
+    out = ClosingStringIO()
+    sys_info(fid=out, check_version=False)
+    assert "(Wayland)" in out.getvalue().splitlines()[0]
+
+    monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
+    out = ClosingStringIO()
+    sys_info(fid=out, check_version=False)
+    assert "(X11)" in out.getvalue().splitlines()[0]
 
 
 def test_sys_info_complete():
     """Test that sys_info is sufficiently complete."""
-    tomllib = pytest.importorskip("tomllib")  # python 3.11+
     pyproject = Path(__file__).parents[3] / "pyproject.toml"
     if not pyproject.is_file():
         pytest.skip("Does not appear to be a dev installation")
@@ -130,10 +169,23 @@ def test_sys_info_complete():
     sys_info(fid=out, check_version=False, dependencies="developer")
     out = out.getvalue()
     pyproject = tomllib.loads(pyproject.read_text("utf-8"))
-    deps = pyproject["project"]["optional-dependencies"]["test_extra"]
+    deps = [
+        dep
+        for dep in (
+            pyproject["dependency-groups"]["test"]
+            + pyproject["dependency-groups"]["test_extra"]
+            + pyproject["dependency-groups"]["test_extra_ft"]
+        )
+        if not isinstance(dep, dict)
+    ]
+    missing = []
     for dep in deps:
-        dep = dep.split("[")[0].split(">")[0].strip()
-        assert f" {dep}" in out, f"Missing in dev config: {dep}"
+        dep = dep.split(";")[0].split("[")[0].split(">")[0].strip()
+        if f" {dep}" not in out:
+            missing.append(dep)
+    if missing:
+        missing_str = "\n".join(missing)
+        raise AssertionError(f"Missing in dev config:\n{missing_str}")
 
 
 def test_sys_info_qt_browser():
@@ -173,12 +225,13 @@ def test_get_subjects_dir(tmp_path, monkeypatch):
         get_subjects_dir(raise_error=True)
 
 
-@pytest.mark.slowtest
+@pytest.mark.flaky(reruns=3)
+@pytest.mark.ultraslowtest  # not ultraslow, just flaky and not changed often
 @requires_good_network
 def test_sys_info_check_outdated(monkeypatch):
     """Test sys info checking."""
     # Old (actually ping GitHub)
-    monkeypatch.setattr(mne, "__version__", "0.1")
+    monkeypatch.setattr(importlib.metadata, "version", lambda name: "0.1.0")
     out = ClosingStringIO()
     sys_info(fid=out, check_version=10)
     out = out.getvalue()
@@ -202,7 +255,7 @@ def test_sys_info_check_other(monkeypatch):
     # SSL error
     out = ClosingStringIO()
     with monkeypatch.context() as m:
-        m.setattr(mne.utils.config, "urlopen", partial(bad_open, msg="SSL: CERT"))
+        m.setattr(urllib.request, "urlopen", partial(bad_open, msg="SSL: CERT"))
         sys_info(fid=out)
     out = out.getvalue()
     assert re.match(".*unable to check.*SSL.*", out, re.DOTALL) is not None
@@ -210,7 +263,7 @@ def test_sys_info_check_other(monkeypatch):
     # Other error
     out = ClosingStringIO()
     with monkeypatch.context() as m:
-        m.setattr(mne.utils.config, "urlopen", partial(bad_open, msg="foo bar"))
+        m.setattr(urllib.request, "urlopen", partial(bad_open, msg="foo bar"))
         sys_info(fid=out)
     out = out.getvalue()
     match = re.match(".*unable to .*unknown error: .*foo bar.*", out, re.DOTALL)
@@ -222,18 +275,18 @@ def test_sys_info_check_other(monkeypatch):
         "_get_latest_version",
         lambda timeout: "1.5.1",
     )
-    monkeypatch.setattr(mne, "__version__", "1.5.1")
+    monkeypatch.setattr(importlib.metadata, "version", lambda name: "1.5.1")
     out = ClosingStringIO()
     sys_info(fid=out)
     out = out.getvalue()
     assert " 1.5.1 (latest release)" in out
 
-    # Devel
-    monkeypatch.setattr(mne, "__version__", "1.6.dev0")
+    # Development version
+    monkeypatch.setattr(importlib.metadata, "version", lambda name: "1.6.0.dev0")
     out = ClosingStringIO()
     sys_info(fid=out)
     out = out.getvalue()
-    assert "devel, " in out
+    assert "development, " in out
     assert "updating.html" not in out
 
 
@@ -263,11 +316,13 @@ def _worker_update_config_loop(home_dir, worker_id, iterations=10):
         new_key = f"worker_{worker_id}_{i}"
         new_value = f"value_{worker_id}_{i}"
         # Update the configuration (our set_config holds the lock over the full cycle)
-        set_config(new_key, new_value, home_dir=home_dir)
-        time.sleep(random.uniform(0, 0.05))
+        with _record_warnings():  # ignore non-standard key warning
+            set_config(new_key, new_value, home_dir=home_dir)
+        time.sleep(random.uniform(0, 0.01))
     return worker_id
 
 
+@pytest.mark.slowtest
 def test_parallel_get_set_config(tmp_path: Path):
     """Test that uses parallel workers to get and set config.
 
@@ -298,11 +353,11 @@ def test_parallel_get_set_config(tmp_path: Path):
     with open(config_file, "w") as f:
         json.dump(initial_config, f)
 
-    n_workers = 50
+    n_workers = 8
     iterations = 10
 
     # Launch multiple workers concurrently using joblib.
-    Parallel(n_jobs=10)(
+    Parallel(n_jobs=4)(
         delayed(_worker_update_config_loop)(home_dir, worker_id, iterations)
         for worker_id in range(n_workers)
     )
@@ -335,3 +390,25 @@ def test_parallel_get_set_config(tmp_path: Path):
             json.load(f)
         except json.JSONDecodeError as e:
             pytest.fail(f"Config file is not valid JSON: {e}")
+
+
+def test_get_config_readonly(tmp_path, monkeypatch):
+    """Test get_config works with read-only config files and directories."""
+    filelock = pytest.importorskip("filelock")
+    config_dir = tmp_path / ".mne"
+    config_dir.mkdir()
+    config_file = config_dir / "mne-python.json"
+    config_file.write_text(json.dumps({"MNE_DATA": "/tmp/mne_data"}))
+
+    monkeypatch.setenv("_MNE_FAKE_HOME_DIR", str(tmp_path))
+    config_file.chmod(0o444)
+    if platform.system() != "Windows":
+        config_dir.chmod(0o555)
+
+    assert get_config("MNE_DATA", use_env=False) == "/tmp/mne_data"
+
+    def _raise_perm(*args, **kwargs):
+        raise PermissionError("Read-only directory")
+
+    monkeypatch.setattr(filelock.FileLock, "acquire", _raise_perm)
+    assert get_config("MNE_DATA", use_env=False) == "/tmp/mne_data"

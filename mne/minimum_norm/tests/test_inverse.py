@@ -23,8 +23,10 @@ from mne import (
     EvokedArray,
     SourceEstimate,
     combine_evoked,
+    compute_rank,
     compute_raw_covariance,
     convert_forward_solution,
+    create_info,
     make_ad_hoc_cov,
     make_forward_solution,
     make_sphere_model,
@@ -34,7 +36,9 @@ from mne import (
     read_cov,
     read_evokeds,
     read_forward_solution,
+    setup_volume_source_space,
 )
+from mne.channels import make_standard_montage
 from mne.datasets import testing
 from mne.epochs import Epochs, EpochsArray, make_fixed_length_epochs
 from mne.event import read_events
@@ -244,6 +248,7 @@ def _compare_io(inv_op, *, out_file_ext=".fif", tmp_path):
     _compare(inv_init, inv_op)
 
 
+@pytest.mark.slowtest
 def test_warn_inverse_operator(evoked, noise_cov):
     """Test MNE inverse warning without average EEG projection."""
     bad_info = evoked.info
@@ -352,7 +357,7 @@ def test_inverse_operator_channel_ordering(evoked, noise_cov):
     # so we don't need to create those from scratch. Just reorder them,
     # then try to apply the original inverse operator
     new_order = np.arange(len(evoked.info["ch_names"]))
-    randomiser = np.random.RandomState(42)
+    randomiser = np.random.default_rng(42)
     randomiser.shuffle(new_order)
     evoked.data = evoked.data[new_order]
     with evoked.info._unlock(update_redundant=True, check_after=True):
@@ -390,12 +395,22 @@ def test_inverse_operator_channel_ordering(evoked, noise_cov):
 @pytest.mark.parametrize(
     "method, lower, upper, depth",
     [
-        ("MNE", 54, 57, dict(limit=None, combine_xyz=False, exp=1.0)),  # DICS def
-        ("MNE", 75, 80, dict(limit_depth_chs=False)),  # ancient MNE default
+        pytest.param(
+            "MNE",
+            54,
+            57,
+            dict(limit=None, combine_xyz=False, exp=1.0),
+            marks=pytest.mark.slowtest,
+        ),  # DICS default
+        pytest.param(
+            "MNE", 75, 80, dict(limit_depth_chs=False), marks=pytest.mark.slowtest
+        ),  # ancient MNE default
         ("MNE", 83, 87, 0.8),  # MNE default
-        ("MNE", 89, 92, dict(limit_depth_chs="whiten")),  # sparse default
-        ("dSPM", 96, 98, 0.8),
-        ("sLORETA", 100, 100, 0.8),
+        pytest.param(
+            "MNE", 89, 92, dict(limit_depth_chs="whiten"), marks=pytest.mark.slowtest
+        ),  # sparse default
+        pytest.param("dSPM", 96, 98, 0.8, marks=pytest.mark.slowtest),
+        pytest.param("sLORETA", 100, 100, 0.8, marks=pytest.mark.slowtest),
         pytest.param("eLORETA", 100, 100, None, marks=pytest.mark.slowtest),
         pytest.param("eLORETA", 100, 100, 0.8, marks=pytest.mark.slowtest),
     ],
@@ -418,14 +433,28 @@ def test_localization_bias_fixed(bias_params_fixed, method, lower, upper, depth)
 @pytest.mark.parametrize(
     "method, lower, upper, depth, loose",
     [
-        ("MNE", 32, 37, dict(limit=None, combine_xyz=False, exp=1.0), 0.2),  # DICS
+        pytest.param(
+            "MNE",
+            32,
+            37,
+            dict(limit=None, combine_xyz=False, exp=1.0),
+            0.2,
+            marks=pytest.mark.slowtest,
+        ),  # DICS
         ("MNE", 78, 81, 0.8, 0.2),  # MNE default
-        ("MNE", 89, 92, dict(limit_depth_chs="whiten"), 0.2),  # sparse default
-        ("dSPM", 85, 87, 0.8, 0.2),
-        ("sLORETA", 100, 100, 0.8, 0.2),
-        pytest.param("eLORETA", 99, 100, None, 0.2, marks=pytest.mark.slowtest),
-        pytest.param("eLORETA", 99, 100, 0.8, 0.2, marks=pytest.mark.slowtest),
-        pytest.param("eLORETA", 99, 100, 0.8, 0.001, marks=pytest.mark.slowtest),
+        pytest.param(
+            "MNE",
+            89,
+            92,
+            dict(limit_depth_chs="whiten"),
+            0.2,
+            marks=pytest.mark.slowtest,
+        ),  # sparse default
+        pytest.param("dSPM", 85, 87, 0.8, 0.2, marks=pytest.mark.slowtest),
+        pytest.param("sLORETA", 100, 100, 0.8, 0.2, marks=pytest.mark.slowtest),
+        pytest.param("eLORETA", 100, 100, None, 0.2, marks=pytest.mark.slowtest),
+        pytest.param("eLORETA", 100, 100, 0.8, 0.2, marks=pytest.mark.slowtest),
+        pytest.param("eLORETA", 100, 100, 0.8, 0.001, marks=pytest.mark.slowtest),
     ],
 )
 @pytest.mark.parametrize("pick_ori", (None, "vector"))
@@ -461,7 +490,7 @@ def test_localization_bias_loose(
 @pytest.mark.parametrize(
     "method, lower, upper, lower_ori, upper_ori, kwargs, depth, loose",
     [
-        (
+        pytest.param(
             "MNE",
             21,
             24,
@@ -470,8 +499,9 @@ def test_localization_bias_loose(
             {},
             dict(limit=None, combine_xyz=False, exp=1.0),
             1,
+            marks=pytest.mark.slowtest,
         ),
-        (
+        pytest.param(
             "MNE",
             35,
             40,
@@ -480,6 +510,7 @@ def test_localization_bias_loose(
             {},
             dict(limit_depth_chs=False),
             1,
+            marks=pytest.mark.slowtest,
         ),  # ancient default
         ("MNE", 45, 55, 0.94, 0.95, {}, 0.8, 1),  # MNE default
         (
@@ -493,17 +524,8 @@ def test_localization_bias_loose(
             1,
         ),  # sparse default
         ("dSPM", 40, 45, 0.96, 0.97, {}, 0.8, 1),
-        ("sLORETA", 93, 95, 0.95, 0.96, {}, 0.8, 1),
         pytest.param(
-            "eLORETA",
-            93,
-            100,
-            0.95,
-            0.96,
-            dict(method_params=dict(force_equal=True)),
-            None,
-            1,
-            marks=pytest.mark.slowtest,
+            "sLORETA", 93, 95, 0.95, 0.96, {}, 0.8, 1, marks=pytest.mark.slowtest
         ),
         pytest.param(
             "eLORETA", 100, 100, 0.98, 0.99, {}, None, 1.0, marks=pytest.mark.slowtest
@@ -543,7 +565,7 @@ def test_apply_inverse_sphere(evoked, tmp_path):
     with evoked.info._unlock():
         evoked.info["projs"] = []
     cov = make_ad_hoc_cov(evoked.info)
-    sphere = make_sphere_model("auto", "auto", evoked.info)
+    sphere = make_sphere_model((0.0, 0.0, 0.04), None)
     fwd = read_forward_solution(fname_fwd)
     vertices = [fwd["src"][0]["vertno"][::5], fwd["src"][1]["vertno"][::5]]
     stc = SourceEstimate(
@@ -565,13 +587,22 @@ def test_apply_inverse_sphere(evoked, tmp_path):
     stc = apply_inverse(evoked, inv, method="eLORETA", method_params=dict(eps=1e-2))
     # assert zero localization bias
     assert_array_equal(np.argmax(stc.data, axis=0), np.repeat(np.arange(101), 3))
+    with pytest.warns(FutureWarning, match="force_equal"):
+        stc_fe = apply_inverse(
+            evoked,
+            inv,
+            method="eLORETA",
+            method_params=dict(eps=1e-2, force_equal=True),
+        )
+    assert_allclose(stc_fe.data, stc.data)
 
 
+@pytest.mark.slowtest
 @pytest.mark.parametrize("loose", [0.0, 0.2, 1.0])
 @pytest.mark.parametrize("lambda2", [1.0 / 9.0, 0.0])
 def test_apply_inverse_eLORETA_MNE_equiv(bias_params_free, loose, lambda2):
     """Test that eLORETA with no iterations is the same as MNE."""
-    method_params = dict(max_iter=0, force_equal=False)
+    method_params = dict(max_iter=0)
     pick_ori = None if loose == 0 else "vector"
     evoked, fwd, noise_cov, _, _ = bias_params_free
     inv = make_inverse_operator(
@@ -692,8 +723,9 @@ def test_apply_inverse_operator(evoked, inv, min_, max_):
 @pytest.mark.parametrize(
     "looses, vmin, vmax, nmin, nmax",
     [
-        ((1.0, 0.8), 0.87, 0.94, 0.9, 1.1),  # almost the same as free
-        ((0.0, 0.2), 0.3, 0.6, 2, 4),  # similar to fixed
+        ((1.0, 0.8), 0.88, 0.92, 0.93, 0.98),  # similar to free
+        ((0.0, 0.2), 0.35, 0.6, 3, 4.5),  # similar to fixed
+        ((0.0, 1e-4), 0.998, 1.0, 3e3, 1e5),  # almost the same as fixed
     ],
 )
 def test_orientation_prior(bias_params_free, method, looses, vmin, vmax, nmin, nmax):
@@ -708,7 +740,7 @@ def test_orientation_prior(bias_params_free, method, looses, vmin, vmax, nmin, n
         else:
             pick_ori = "vector"
         stcs.append(apply_inverse(evoked, inv, method=method, pick_ori=pick_ori))
-        if loose in (1.0, 0.2):
+        if loose in (1.0, 0.2, 1e-4):
             assert vec_stc is None
             vec_stc = apply_inverse(evoked, inv, method=method, pick_ori="vector")
     assert vec_stc is not None
@@ -764,6 +796,7 @@ def assert_var_exp_log(log, lower, upper):
     return exp_var
 
 
+@pytest.mark.slowtest
 @pytest.mark.parametrize("method", INVERSE_METHODS)
 @pytest.mark.parametrize("pick_ori", (None, "vector"))
 def test_inverse_residual(evoked, method, pick_ori):
@@ -844,7 +877,29 @@ def test_make_inverse_operator_fixed(evoked, noise_cov):
     assert "EEG channels: 0" in repr(inv_op)
     assert "MEG channels: 305" in repr(inv_op)
     assert "Fixed" in repr(inv_op)
-    del fwd_fixed
+
+    # uniform source_cov should be equivalent to the default (None)
+    kwargs = dict(depth=0.0, fixed=True, use_cps=False)
+    inv_op_ones = make_inverse_operator(
+        evoked.info, fwd, noise_cov, source_cov=np.ones(fwd["nsource"]), **kwargs
+    )
+    _compare_inverses_approx(inv_op, inv_op_ones, evoked, rtol=1e-5, atol=1e-8)
+    # non-uniform source_cov should scale the final source covariance
+    source_cov = np.ones(fwd["nsource"])
+    source_cov[0] = 4.0
+    inv_op_scaled = make_inverse_operator(
+        evoked.info, fwd, noise_cov, source_cov=source_cov, **kwargs
+    )
+    got = inv_op_scaled["source_cov"]["data"]
+    assert_allclose(got / got[1], source_cov)
+    with pytest.raises(ValueError, match="must have shape"):
+        make_inverse_operator(evoked.info, fwd, noise_cov, source_cov=[1.0], **kwargs)
+    with pytest.raises(ValueError, match="finite, positive"):
+        make_inverse_operator(
+            evoked.info, fwd, noise_cov, source_cov=-source_cov, **kwargs
+        )
+    del fwd_fixed, inv_op_ones, inv_op_scaled, source_cov, kwargs
+
     inverse_operator_nodepth = read_inverse_operator(fname_inv_fixed_nodepth)
     # XXX We should have this but we don't (MNE-C doesn't restrict info):
     # assert 'EEG channels: 0' in repr(inverse_operator_nodepth)
@@ -897,6 +952,25 @@ def test_make_inverse_operator_free(evoked, noise_cov):
         stc_surf = apply_inverse(evoked, inv_surf, pick_ori=pick_ori)
         assert_allclose(stc_surf.data, stc.data, atol=1e-2)
 
+    # uniform source_cov should be equivalent to the default (None)
+    inv_ones = make_inverse_operator(
+        evoked.info,
+        fwd,
+        noise_cov,
+        depth=None,
+        loose=1.0,
+        source_cov=np.ones(fwd["nsource"]),
+    )
+    _compare_inverses_approx(inv, inv_ones, evoked, rtol=1e-5, atol=1e-8)
+    # non-uniform source_cov should scale all three orientations of a source
+    source_cov = np.ones(fwd["nsource"])
+    source_cov[-1] = 5.0
+    inv_scaled = make_inverse_operator(
+        evoked.info, fwd, noise_cov, depth=None, loose=1.0, source_cov=source_cov
+    )
+    got = inv_scaled["source_cov"]["data"]
+    assert_allclose(got / got[0], np.repeat(source_cov, 3))
+
 
 @pytest.mark.slowtest
 def test_make_inverse_operator_vector(evoked, noise_cov):
@@ -936,6 +1010,7 @@ def test_make_inverse_operator_vector(evoked, noise_cov):
     assert_allclose(stc_diff.data, (stc_vec0 - stc_vec1).magnitude().data, atol=1e-20)
 
 
+@pytest.mark.slowtest
 def test_make_inverse_operator_diag(evoked, noise_cov, tmp_path, azure_windows):
     """Test MNE inverse computation with diagonal noise cov."""
     noise_cov = noise_cov.as_diag()
@@ -960,20 +1035,33 @@ def test_make_inverse_operator_diag(evoked, noise_cov, tmp_path, azure_windows):
 
 def test_inverse_operator_noise_cov_rank(evoked, noise_cov):
     """Test MNE inverse operator with a specified noise cov rank."""
-    fwd_op = read_forward_solution_meg(fname_fwd, surf_ori=True)
-    inv = make_inverse_operator(evoked.info, fwd_op, noise_cov, rank=dict(meg=64))
+    fwd_op_meg = read_forward_solution_meg(fname_fwd, surf_ori=True)
+    inv = make_inverse_operator(evoked.info, fwd_op_meg, noise_cov, rank=dict(meg=64))
     assert compute_rank_inverse(inv) == 64
-    inv = make_inverse_operator(evoked.info, fwd_op, noise_cov, rank=dict(meg=64))
+    inv = make_inverse_operator(evoked.info, fwd_op_meg, noise_cov, rank=dict(meg=64))
     assert compute_rank_inverse(inv) == 64
 
     bad_cov = noise_cov.copy()
     bad_cov["data"][0, 0] *= 1e12
     with pytest.warns(RuntimeWarning, match="orders of magnitude"):
-        make_inverse_operator(evoked.info, fwd_op, bad_cov, rank=dict(meg=64))
+        make_inverse_operator(evoked.info, fwd_op_meg, bad_cov, rank=dict(meg=64))
 
-    fwd_op = read_forward_solution_eeg(fname_fwd, surf_ori=True)
-    inv = make_inverse_operator(evoked.info, fwd_op, noise_cov, rank=dict(eeg=20))
+    fwd_op_eeg = read_forward_solution_eeg(fname_fwd, surf_ori=True)
+    inv = make_inverse_operator(evoked.info, fwd_op_eeg, noise_cov, rank=dict(eeg=20))
     assert compute_rank_inverse(inv) == 20
+
+    # with and without rank passed explicitly
+    inv_info = make_inverse_operator(evoked.info, fwd_op_meg, noise_cov, rank="info")
+    info_rank = 302
+    assert compute_rank_inverse(inv_info) == info_rank
+    rank = compute_rank(noise_cov, info=evoked.copy().pick("meg").info, rank="info")
+    assert "meg" in rank
+    assert sum(rank.values()) == info_rank
+    inv_rank = make_inverse_operator(evoked.info, fwd_op_meg, noise_cov, rank=rank)
+    assert compute_rank_inverse(inv_rank) == info_rank
+    evoked_info = apply_inverse(evoked, inv_info, lambda2, "MNE")
+    evoked_rank = apply_inverse(evoked, inv_rank, lambda2, "MNE")
+    assert_allclose(evoked_rank.data, evoked_info.data)
 
 
 def test_inverse_operator_volume(evoked, tmp_path):
@@ -1031,7 +1119,7 @@ def test_io_inverse_operator(tmp_path):
     _compare_io(inverse_operator, out_file_ext=".gz", tmp_path=tmp_path)
 
     # test warnings on bad filenames
-    inv_badname = tmp_path / "test-bad-name.fif.gz"
+    inv_badname = tmp_path / "test-bad-name.fif"
     with pytest.warns(RuntimeWarning, match="-inv.fif"):
         write_inverse_operator(inv_badname, inverse_operator)
     with pytest.warns(RuntimeWarning, match="-inv.fif"):
@@ -1048,6 +1136,9 @@ def test_io_inverse_operator(tmp_path):
     _compare(inv_prep, inv_read_prep)
     inv_prep_prep = prepare_inverse_operator(inv_prep, *args)
     _compare(inv_prep, inv_prep_prep)
+    inv_save_fname = tmp_path / "test-save-inv.fif"
+    inverse_operator.save(inv_save_fname)
+    _compare(inverse_operator, read_inverse_operator(inv_save_fname))
 
 
 # eLORETA is slow and we can trust that it will work because we just route
@@ -1056,6 +1147,7 @@ _fast_methods = list(INVERSE_METHODS)
 _fast_methods.pop(_fast_methods.index("eLORETA"))
 
 
+@pytest.mark.slowtest
 @testing.requires_testing_data
 @pytest.mark.parametrize("method", _fast_methods)
 @pytest.mark.parametrize("pick_ori", ["normal", None])
@@ -1103,6 +1195,10 @@ def test_apply_inverse_cov(method, pick_ori):
         prepared=True,
         lambda2=lambda2,
     )
+    assert stc_raw.method == method
+    assert stc_raw.is_magnitude is False
+    assert stc_cov.method == method
+    assert stc_cov.is_magnitude is True
     n_sources = np.prod(stc_cov.data.shape[:-1])
     raw_data = stc_raw.data.reshape(n_sources, -1)
     exp_res = np.diag(np.cov(raw_data, ddof=1)).copy()
@@ -1118,6 +1214,7 @@ def test_apply_inverse_cov(method, pick_ori):
         )
 
 
+@pytest.mark.slowtest
 @testing.requires_testing_data
 def test_apply_mne_inverse_raw():
     """Test MNE with precomputed inverse operator on Raw."""
@@ -1166,6 +1263,8 @@ def test_apply_mne_inverse_raw():
             assert np.all(stc2.data > 0)
 
         assert stc.subject == "sample"
+        assert stc.method == "dSPM"
+        assert stc.is_magnitude is (pick_ori is None)
         assert stc2.subject == "sample"
         assert_array_almost_equal(stc.times, times)
         assert_array_almost_equal(stc2.times, times)
@@ -1311,6 +1410,8 @@ def test_apply_mne_inverse_epochs():
         assert len(stcs) == 2
         assert 3 < stcs[0].data.max() < 10
         assert stcs[0].subject == "sample"
+        assert stcs[0].method == "dSPM"
+        assert stcs[0].is_magnitude is (pick_ori is None)
     inverse_operator = read_inverse_operator(fname_full)
 
     stcs = apply_inverse_epochs(
@@ -1577,11 +1678,11 @@ def test_inverse_mixed_loose(mixed_fwd_cov_evoked):
     evoked_sim = EvokedArray(data, evoked.info)
     del data
     # dipole
-    sphere = mne.make_sphere_model("auto", "auto", evoked.info)
+    sphere = mne.make_sphere_model((0.0, 0.0, 0.05), 0.1)
     dip, _ = mne.fit_dipole(evoked_sim, cov, sphere)
     assert_allclose(dip.pos, want_pos, atol=1e-2)  # 1 cm
     ang = np.rad2deg(np.arccos(np.sum(dip.ori * want_ori, axis=1)))
-    assert_array_less(ang, 65)  # not great
+    assert_array_less(ang, 70)  # not great
     # MNE
     stc = apply_inverse(evoked_sim, inv_fixed, pick_ori="vector")
     stc, nn = stc.project("pca", fwd["src"])
@@ -1594,9 +1695,10 @@ def test_inverse_mixed_loose(mixed_fwd_cov_evoked):
     )
     got_ori = nn[idx]
     got_pos = fwd["source_rr"][idx]
-    assert_allclose(got_pos, want_pos, atol=1.1e-2)  # 1.1 cm
+    assert_allclose(got_pos, want_pos, atol=3e-2)  # 3 cm
     ang = np.rad2deg(np.arccos(np.sum(got_ori * want_ori, axis=1)))
-    assert_array_less(ang, 40)  # better than ECD + sphere
+    ang = np.minimum(ang, 180 - ang)  # don't care about direction
+    assert_array_less(ang, 50)  # better than ECD + sphere
     # MxNE
     stc = mne.inverse_sparse.mixed_norm(
         evoked,
@@ -1613,7 +1715,7 @@ def test_inverse_mixed_loose(mixed_fwd_cov_evoked):
     assert len(stc.data) == 2
     pos = np.concatenate([fwd["src"][ii]["rr"][v] for ii, v in enumerate(stc.vertices)])
     assert pos.shape == (2, 3)
-    assert_allclose(got_pos, want_pos, atol=1.1e-2)
+    assert_allclose(got_pos, want_pos, atol=3e-2)
 
 
 @testing.requires_testing_data
@@ -1651,7 +1753,7 @@ def _assert_free_ori_match(ori, max_idx, lower_ori, upper_ori):
         assert ori.shape == (ori.shape[0], 3)
         ori = ori[max_idx]
     assert ori.shape == (max_idx.size, 3)
-    ori.shape = (max_idx.size // 3, 3, 3)
+    ori = ori.reshape((max_idx.size // 3, 3, 3), copy=False)
     dots = np.abs(np.diagonal(ori, axis1=1, axis2=2))
     mu = np.mean(dots)
     assert lower_ori <= mu <= upper_ori, mu
@@ -1676,3 +1778,38 @@ def test_allow_mixed_source_spaces(mixed_fwd_cov_evoked):
     inv_op = make_inverse_operator(evoked.info, fwd, cov, loose=0.0)
     stc = apply_inverse(evoked, inv_op, lambda2=1.0 / 9.0)  # normal
     assert (stc.data < 0).any()
+
+
+@testing.requires_testing_data
+def test_make_inverse_no_meg(tmp_path):
+    """Test that we can make and I/O forward solution with no MEG channels."""
+    pos = dict(rr=[[0.05, 0, 0]], nn=[[0, 0, 1.0]])
+    src = setup_volume_source_space(pos=pos)
+    bem = make_sphere_model()
+    trans = None
+    montage = make_standard_montage("spherical_1020")
+    info = create_info(["Cz", "Fz"], 1000.0, "eeg").set_montage(montage)
+    data = np.random.default_rng(0).standard_normal((len(info["ch_names"]), 10))
+    evoked = EvokedArray(data, info)
+    evoked.set_eeg_reference(projection=True)
+    del info, data
+    fwd = make_forward_solution(evoked.info, trans, src, bem)
+    assert fwd["info"]["dev_head_t"] is None
+    cov = make_ad_hoc_cov(evoked.info)
+    # Ensure we maintain backward-compatible behavior with when we *did* save
+    # the forward with an identity dev_head_t
+    fname = tmp_path / "test-inv.fif"
+    invs = list()
+    for dev_head_t in (None, mne.Transform("meg", "head")):
+        fwd["info"]["dev_head_t"] = dev_head_t
+        inv = make_inverse_operator(evoked.info, fwd, cov)
+        assert inv["info"]["dev_head_t"] == dev_head_t
+        stc = apply_inverse(evoked, inv, lambda2=1.0 / 9.0)
+        assert stc.data.shape == (1, 10)
+        write_inverse_operator(fname, inv, overwrite=True)
+        inv_read = read_inverse_operator(fname)
+        assert inv_read["info"]["dev_head_t"] == dev_head_t
+        invs.append(inv)
+    assert invs[1]["info"]["dev_head_t"] is not None
+    invs[1]["info"]["dev_head_t"] = None  # for comparison
+    _compare(invs[0], invs[1])

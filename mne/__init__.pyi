@@ -1,7 +1,10 @@
+__version__: str
+
 __all__ = [
     "AcqParserFIF",
     "Annotations",
     "BaseEpochs",
+    "BaseLabel",
     "BiHemiLabel",
     "Covariance",
     "Dipole",
@@ -11,6 +14,7 @@ __all__ = [
     "Evoked",
     "EvokedArray",
     "Forward",
+    "HEDAnnotations",
     "Info",
     "Label",
     "MixedSourceEstimate",
@@ -22,6 +26,7 @@ __all__ = [
     "SourceSpaces",
     "Transform",
     "VectorSourceEstimate",
+    "VolLabel",
     "VolSourceEstimate",
     "VolVectorSourceEstimate",
     "add_reference_channels",
@@ -31,6 +36,7 @@ __all__ = [
     "apply_forward_raw",
     "average_forward_solutions",
     "beamformer",
+    "bem",
     "channel_indices_by_type",
     "channel_type",
     "channels",
@@ -88,6 +94,7 @@ __all__ = [
     "head_to_mri",
     "inverse_sparse",
     "io",
+    "label_adjacency",
     "label_sign_flip",
     "labels_to_stc",
     "make_ad_hoc_cov",
@@ -147,6 +154,7 @@ __all__ = [
     "read_trans",
     "read_tri",
     "read_vectorview_selection",
+    "read_vol_labels",
     "rename_channels",
     "report",
     "scale_bem",
@@ -162,6 +170,7 @@ __all__ = [
     "set_log_level",
     "set_memmap_min_size",
     "setup_source_space",
+    "setup_subcortical_source_space",
     "setup_volume_source_space",
     "simulation",
     "source_space",
@@ -180,11 +189,13 @@ __all__ = [
     "sys_info",
     "time_frequency",
     "transform_surface_to",
+    "transforms",
     "use_coil_def",
     "use_log_level",
     "verbose",
     "vertex_to_mni",
     "viz",
+    "volume_label_adjacency",
     "what",
     "whiten_evoked",
     "write_bem_solution",
@@ -203,6 +214,7 @@ __all__ = [
 ]
 from . import (
     beamformer,
+    bem,
     channels,
     chpi,
     commands,
@@ -228,6 +240,7 @@ from . import (
     stats,
     surface,
     time_frequency,
+    transforms,
     viz,
 )
 from ._fiff.meas_info import Info, create_info
@@ -260,6 +273,7 @@ from ._freesurfer import (
 )
 from .annotations import (
     Annotations,
+    HEDAnnotations,
     annotations_from_events,
     count_annotations,
     events_from_annotations,
@@ -342,17 +356,22 @@ from .io.base import concatenate_raws, match_channel_orders
 from .io.eeglab import read_epochs_eeglab
 from .io.kit import read_epochs_kit
 from .label import (
+    BaseLabel,
     BiHemiLabel,
     Label,
+    VolLabel,
     grow_labels,
+    label_adjacency,
     label_sign_flip,
     labels_to_stc,
     morph_labels,
     random_parcellation,
     read_label,
     read_labels_from_annot,
+    read_vol_labels,
     split_label,
     stc_to_label,
+    volume_label_adjacency,
     write_label,
     write_labels_to_annot,
 )
@@ -400,6 +419,7 @@ from .source_space._source_space import (
     morph_source_spaces,
     read_source_spaces,
     setup_source_space,
+    setup_subcortical_source_space,
     setup_volume_source_space,
     write_source_spaces,
 )

@@ -2,9 +2,10 @@
 # License: BSD-3-Clause
 # Copyright the MNE-Python contributors.
 
+import json
 import pickle
 import string
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -53,7 +54,7 @@ from mne._fiff.meas_info import (
 )
 from mne._fiff.proj import Projection
 from mne._fiff.tag import _coil_trans_to_loc, _loc_to_coil_trans
-from mne._fiff.write import DATE_NONE, _generate_meas_id
+from mne._fiff.write import DATE_NONE, _generate_meas_id, write_layer_struct
 from mne.channels import (
     equalize_channels,
     make_standard_montage,
@@ -61,7 +62,7 @@ from mne.channels import (
 )
 from mne.datasets import testing
 from mne.event import make_fixed_length_events
-from mne.io import BaseRaw, RawArray, read_raw_ctf, read_raw_fif
+from mne.io import BaseRaw, RawArray, read_raw_ctf, read_raw_edf, read_raw_fif
 from mne.minimum_norm import (
     apply_inverse,
     make_inverse_operator,
@@ -90,7 +91,9 @@ elp_fname = kit_data_dir / "test_elp.txt"
 
 data_path = testing.data_path(download=False)
 sss_path = data_path / "SSS"
+triux_path = data_path / "SSS" / "TRIUX"
 sss_ctc_fname = sss_path / "test_move_anon_crossTalk_raw_sss.fif"
+tri_sss_ctc_cal_fname = triux_path / "triux_bmlhus_erm_ctc_cal_raw_sss.fif"
 ctf_fname = data_path / "CTF" / "testdata_ctf.ds"
 raw_invalid_bday_fname = data_path / "misc" / "sample_invalid_birthday_raw.fif"
 
@@ -134,11 +137,11 @@ def test_get_valid_units():
 
 def test_coil_trans():
     """Test loc<->coil_trans functions."""
-    rng = np.random.RandomState(0)
-    x = rng.randn(4, 4)
+    rng = np.random.default_rng(0)
+    x = rng.standard_normal((4, 4))
     x[3] = [0, 0, 0, 1]
     assert_allclose(_loc_to_coil_trans(_coil_trans_to_loc(x)), x)
-    x = rng.randn(12)
+    x = rng.standard_normal(12)
     assert_allclose(_coil_trans_to_loc(_loc_to_coil_trans(x)), x)
 
 
@@ -278,8 +281,14 @@ def test_info():
     info2 = Info(info_dict)
     assert info == info2
 
+    # a self-referencing entry must terminate and remap to the copy (gh-14260)
+    with info._unlock():
+        info["temp"] = info
+    info2 = info.copy()
+    assert info2["temp"] is info2
 
-def test_read_write_info(tmp_path):
+
+def test_read_write_info(tmp_path, monkeypatch):
     """Test IO of info."""
     info = read_info(raw_fname)
     temp_file = tmp_path / "info.fif"
@@ -302,8 +311,10 @@ def test_read_write_info(tmp_path):
 
     with info._unlock():
         if info["gantry_angle"] is None:  # future testing data may include it
-            info["gantry_angle"] = 0.0  # Elekta supine position
+            info["gantry_angle"] = 0  # Elekta supine position
     gantry_angle = info["gantry_angle"]
+
+    info.set_head_sphere([0.1, 0.2, 0.3, 0.4])
 
     meas_id = info["meas_id"]
     with pytest.raises(FileExistsError, match="Destination file exists"):
@@ -319,6 +330,18 @@ def test_read_write_info(tmp_path):
     for key in ["secs", "usecs", "version"]:
         assert info["meas_id"][key] == meas_id[key]
     assert_array_equal(info["meas_id"]["machid"], meas_id["machid"])
+    assert_allclose(info["head_sphere"], [0.1, 0.2, 0.3, 0.4])
+
+    # a conductor model whose outermost layer is not the scalp is not a head sphere
+    def _write_brain_layer(fid, kind, layers):
+        layers = [dict(layer, id=FIFF.FIFFV_BEM_SURF_ID_BRAIN) for layer in layers]
+        write_layer_struct(fid, kind, layers)
+
+    monkeypatch.setattr(meas_info, "write_layer_struct", _write_brain_layer)
+    write_info(temp_file, info, overwrite=True)
+    assert read_info(temp_file).get("head_sphere") is None
+    monkeypatch.undo()
+    write_info(temp_file, info, overwrite=True)
 
     # Test that writing twice produces the same file
     m1 = _empty_hash()
@@ -347,10 +370,140 @@ def test_read_write_info(tmp_path):
 
     # Check that having a very old date in fine until you try to save it to fif
     with info._unlock(check_after=True):
-        info["meas_date"] = datetime(1800, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+        info["meas_date"] = datetime(1800, 1, 1, 0, 0, 0, tzinfo=UTC)
     fname = tmp_path / "test.fif"
     with pytest.raises(RuntimeError, match="must be between "):
         write_info(fname, info, overwrite=True)
+
+
+@testing.requires_testing_data
+def test_info_serialization_roundtrip(tmp_path):
+    """Test Info JSON serialization with real MEG data."""
+    # Test with real MEG/FIF file
+    raw = read_raw_fif(raw_fname, preload=False, verbose=False)
+    _complete_info(raw.info)
+    info = raw.info.copy()
+
+    # Save to JSON
+    json_path = tmp_path / "info.json"
+    with open(json_path, "w") as f:
+        json.dump(info.to_json_dict(), f)
+
+    # Read back from JSON
+    with open(json_path) as f:
+        info_dict = json.load(f)
+    info_restored = Info.from_json_dict(info_dict)
+
+    # Verify everything is exactly the same
+    assert_object_equal(info, info_restored)
+
+
+def test_info_serialization_edf(tmp_path):
+    """Test Info JSON serialization with EDF data."""
+    edf_path = root_dir / "io" / "edf" / "tests" / "data" / "test.edf"
+    raw = read_raw_edf(edf_path, preload=False, verbose=False)
+    info = raw.info.copy()
+
+    # Save to JSON
+    json_path = tmp_path / "info_edf.json"
+    with open(json_path, "w") as f:
+        json.dump(info.to_json_dict(), f)
+
+    # Read back from JSON
+    with open(json_path) as f:
+        info_dict = json.load(f)
+    info_restored = Info.from_json_dict(info_dict)
+
+    # Verify everything is exactly the same
+    assert_object_equal(info, info_restored)
+
+
+def test_info_serialization_special_types():
+    """Test that special types (NamedInt, dates, etc.) are preserved correctly."""
+    from mne.utils._bunch import NamedInt
+
+    # Create info with various special types
+    info = create_info(ch_names=["EEG1"], sfreq=1000.0, ch_types="eeg")
+
+    # Test meas_date (datetime)
+    meas_date = datetime(2023, 11, 13, 10, 30, 0, tzinfo=UTC)
+    with info._unlock():
+        info["meas_date"] = meas_date
+
+    # Test subject_info with birthday (date)
+    info["subject_info"] = {
+        "id": 1,
+        "his_id": "SUBJ001",
+        "birthday": date(1990, 1, 15),
+        "sex": 1,
+    }
+
+    # Roundtrip through JSON
+    info_dict = info.to_json_dict()
+    json_str = json.dumps(info_dict)
+    info_restored = Info.from_json_dict(json.loads(json_str))
+
+    # Verify special types are preserved
+    assert isinstance(info_restored["meas_date"], datetime)
+    assert info_restored["meas_date"] == meas_date
+    assert isinstance(info_restored["subject_info"]["birthday"], date)
+    assert info_restored["subject_info"]["birthday"] == date(1990, 1, 15)
+    assert isinstance(info_restored["custom_ref_applied"], NamedInt)
+    assert repr(info["custom_ref_applied"]) == repr(info_restored["custom_ref_applied"])
+
+
+@testing.requires_testing_data
+def test_info_serialization_numpy_arrays(tmp_path):
+    """Test that numpy arrays (e.g., compensation matrices) serialize correctly."""
+    # Use CTF data which has compensation matrices
+    raw = read_raw_ctf(ctf_fname, preload=False, verbose=False)
+    info = raw.info.copy()
+
+    # Verify we have compensation data with matrices
+    assert len(info["comps"]) > 0, "CTF data should have compensation matrices"
+
+    # Check the structure of compensation matrices before serialization
+    for comp in info["comps"]:
+        assert "data" in comp
+        assert "data" in comp["data"]
+        comp_matrix = comp["data"]["data"]
+        assert isinstance(comp_matrix, np.ndarray), (
+            "Compensation matrix should be numpy array"
+        )
+        assert comp_matrix.ndim == 2, "Compensation matrix should be 2D"
+        assert comp_matrix.shape[0] > 0 and comp_matrix.shape[1] > 0
+
+    # Save to JSON
+    json_path = tmp_path / "info_with_comps.json"
+    with open(json_path, "w") as f:
+        json.dump(info.to_json_dict(), f)
+
+    # Read back from JSON
+    with open(json_path) as f:
+        info_dict = json.load(f)
+    info_restored = Info.from_json_dict(info_dict)
+
+    # Verify compensation matrices are preserved correctly
+    assert len(info_restored["comps"]) == len(info["comps"])
+
+    for orig_comp, rest_comp in zip(info["comps"], info_restored["comps"]):
+        orig_matrix = orig_comp["data"]["data"]
+        rest_matrix = rest_comp["data"]["data"]
+
+        # Verify it's a numpy array with correct shape
+        assert isinstance(rest_matrix, np.ndarray)
+        assert rest_matrix.shape == orig_matrix.shape
+        assert rest_matrix.ndim == 2
+
+        # Verify the actual values are preserved
+        assert_allclose(rest_matrix, orig_matrix, rtol=1e-10)
+
+        # Verify row and column names are preserved
+        assert orig_comp["data"]["row_names"] == rest_comp["data"]["row_names"]
+        assert orig_comp["data"]["col_names"] == rest_comp["data"]["col_names"]
+
+    # Use assert_object_equal for comprehensive check
+    assert_object_equal(info, info_restored)
 
 
 @testing.requires_testing_data
@@ -586,6 +739,17 @@ def test_check_consistency():
     with pytest.raises(TypeError, match=r'subject_info\["height"\] must be an .*'):
         info2["subject_info"] = {"height": "bad"}
 
+    # bad head sphere
+    info2 = info.copy()
+    with info2._unlock():
+        info2["head_sphere"] = "foo"
+    with pytest.raises(TypeError, match="must be an ndarray"):
+        info2._check_consistency()
+    with info2._unlock():
+        info2["head_sphere"] = np.array([1, 2, 3])
+    with pytest.raises(TypeError, match="with 4 elements"):
+        info2._check_consistency()
+
 
 def _test_anonymize_info(base_info, tmp_path):
     """Test that sensitive information can be anonymized."""
@@ -593,7 +757,7 @@ def _test_anonymize_info(base_info, tmp_path):
     assert isinstance(base_info, Info)
     base_info = base_info.copy()
 
-    default_anon_dos = datetime(2000, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    default_anon_dos = datetime(2000, 1, 1, 0, 0, 0, tzinfo=UTC)
     default_str = "mne_anonymize"
     default_subject_id = 0
     default_desc = "Anonymized using a time shift" + " to preserve age at acquisition"
@@ -606,13 +770,13 @@ def _test_anonymize_info(base_info, tmp_path):
 
     # Fake some additional data
     _complete_info(base_info)
-    meas_date = datetime(2010, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    meas_date = datetime(2010, 1, 1, 0, 0, 0, tzinfo=UTC)
     with base_info._unlock():
         base_info["meas_date"] = meas_date
         base_info["subject_info"].update(
             birthday=date(1987, 4, 8),
             his_id="foobar",
-            sex=0,
+            sex=1,
         )
 
     # generate expected info...
@@ -637,7 +801,7 @@ def _test_anonymize_info(base_info, tmp_path):
         for lev in tp[:-1]:
             this = this[lev]
         this[tp[-1]] = default_str
-    exp_info["proj_id"] = np.array([0])
+    exp_info["proj_id"] = 0
     for key in ("sex", "id", "height", "weight"):
         exp_info["subject_info"][key] = 0
     exp_info["subject_info"]["his_id"] = str(default_subject_id)
@@ -659,13 +823,17 @@ def _test_anonymize_info(base_info, tmp_path):
     delta_t = timedelta(days=3653)
 
     def _adjust_back(e_i, dt):
-        for key in ("file_id", "meas_id"):
-            value = e_i.get(key)
+        id_dicts = [e_i.get("file_id"), e_i.get("meas_id")] + [
+            hm.get(k)
+            for hm in e_i.get("hpi_meas") or ()
+            for k in ("block_id", "parent_id")
+        ]
+        for value in id_dicts:
             if value is not None:
                 assert "msecs" not in value
-                tmp = _add_timedelta_to_stamp((value["secs"], value["usecs"]), -dt)
-                value["secs"] = tmp[0]
-                value["usecs"] = tmp[1]
+                value["secs"], value["usecs"] = _add_timedelta_to_stamp(
+                    (value["secs"], value["usecs"]), -dt
+                )
                 value["machid"][:] = 0
         e_i["helium_info"]["meas_date"] -= dt
         ds = int(round(dt.total_seconds()))
@@ -673,7 +841,10 @@ def _test_anonymize_info(base_info, tmp_path):
             e_i["proc_history"][0]["date"][0] - ds,
             e_i["proc_history"][0]["date"][1],
         )
-        e_i["proc_history"][0]["block_id"]["secs"] -= ds
+        for key in ("block_id", "parent_file_id", "parent_block_id"):
+            value = e_i["proc_history"][0][key]
+            value["secs"] -= ds
+            value["machid"][:] = 0
 
     _adjust_back(exp_info, delta_t)
 
@@ -681,7 +852,7 @@ def _test_anonymize_info(base_info, tmp_path):
     exp_info_2 = exp_info.copy()
     with exp_info_2._unlock():
         exp_info_2["subject_info"]["his_id"] = "foobar"
-        exp_info_2["subject_info"]["sex"] = 0
+        exp_info_2["subject_info"]["sex"] = 1
         exp_info_2["subject_info"]["hand"] = 1
 
     # exp 3 tests is a supplied daysback
@@ -711,12 +882,54 @@ def _test_anonymize_info(base_info, tmp_path):
     new_info = anonymize_info(base_info.copy(), keep_his=True)
     _check_equiv(new_info, exp_info_2, err_msg="anon keep_his mismatch")
 
+    # keep only his_id
+    new_info = anonymize_info(base_info.copy(), keep_his="his_id")
+    assert new_info["subject_info"]["his_id"] == "foobar"
+    assert new_info["subject_info"]["sex"] == 0
+    assert "hand" not in new_info["subject_info"]
+
+    # keep only sex
+    new_info = anonymize_info(base_info.copy(), keep_his="sex")
+    assert new_info["subject_info"]["his_id"] == "0"
+    assert new_info["subject_info"]["sex"] == 1
+    assert "hand" not in new_info["subject_info"]
+
+    # keep only hand
+    new_info = anonymize_info(base_info.copy(), keep_his="hand")
+    assert new_info["subject_info"]["his_id"] == "0"
+    assert new_info["subject_info"]["sex"] == 0
+    assert new_info["subject_info"]["hand"] == 1
+
+    # keep his_id and sex
+    new_info = anonymize_info(base_info.copy(), keep_his=["his_id", "sex"])
+    assert new_info["subject_info"]["his_id"] == "foobar"
+    assert new_info["subject_info"]["sex"] == 1
+    assert "hand" not in new_info["subject_info"]
+
+    # keep only hand
+    new_info = anonymize_info(base_info.copy(), keep_his=["hand"])
+    assert new_info["subject_info"]["his_id"] == "0"
+    assert new_info["subject_info"]["sex"] == 0
+    assert new_info["subject_info"]["hand"] == 1
+
+    # keep his_id and hand
+    new_info = anonymize_info(base_info.copy(), keep_his=("his_id", "hand"))
+    assert new_info["subject_info"]["his_id"] == "foobar"
+    assert new_info["subject_info"]["sex"] == 0
+    assert new_info["subject_info"]["hand"] == 1
+
+    # invalid keep_his values
+    with pytest.raises(ValueError, match="Invalid value"):
+        anonymize_info(base_info.copy(), keep_his="invalid_field")
+
+    with pytest.raises(ValueError, match="Invalid value"):
+        anonymize_info(base_info.copy(), keep_his=["his_id", "invalid"])
+
     new_info = anonymize_info(base_info.copy(), daysback=delta_t_2.days)
     _check_equiv(new_info, exp_info_3, err_msg="anon daysback mismatch")
 
     with pytest.raises(RuntimeError, match="anonymize_info generated"):
         anonymize_info(base_info.copy(), daysback=delta_t_3.days)
-    # assert_object_equal(new_info, exp_info_4)
 
     # test with meas_date = None
     with base_info._unlock():
@@ -727,10 +940,18 @@ def _test_anonymize_info(base_info, tmp_path):
         for var in (
             exp_info_3["file_id"],
             exp_info_3["meas_id"],
-            exp_info_3["proc_history"][0]["block_id"],
+            *(
+                exp_info_3["proc_history"][0][k]
+                for k in ("block_id", "parent_file_id", "parent_block_id")
+            ),
+            *(
+                hm[k]
+                for hm in exp_info_3.get("hpi_meas") or ()
+                for k in ("block_id", "parent_id")
+                if k in hm
+            ),
         ):
-            var["secs"] = DATE_NONE[0]
-            var["usecs"] = DATE_NONE[1]
+            var["secs"], var["usecs"] = DATE_NONE
         exp_info_3["subject_info"].pop("birthday", None)
         exp_info_3["proc_history"][0]["date"] = DATE_NONE
 
@@ -765,12 +986,33 @@ def test_meas_date_convert(stamp, dt):
     meas_datetime = _stamp_to_dt(stamp)
     stamp2 = _dt_to_stamp(meas_datetime)
     assert stamp == stamp2
-    assert meas_datetime == datetime(*dt, tzinfo=timezone.utc)
+    assert meas_datetime == datetime(*dt, tzinfo=UTC)
     # smoke test for info __repr__
     info = create_info(1, 1000.0, "eeg")
     with info._unlock():
         info["meas_date"] = meas_datetime
     assert str(dt[0]) in repr(info)
+
+
+def test_birthday_input():
+    """Test that birthday input is handled correctly."""
+    pd = pytest.importorskip("pandas")
+
+    # Test valid date
+    info = create_info(ch_names=["EEG 001"], sfreq=1000.0, ch_types="eeg")
+    info["subject_info"] = {}
+    info["subject_info"]["birthday"] = date(2000, 1, 1)
+    assert info["subject_info"]["birthday"] == date(2000, 1, 1)
+
+    # pandas Timestamp should convert to datetime date
+    info["subject_info"]["birthday"] = pd.Timestamp("2000-01-01")
+    assert info["subject_info"]["birthday"] == date(2000, 1, 1)
+    # Ensure we've converted it during setting
+    assert not isinstance(info["subject_info"]["birthday"], pd.Timestamp)
+
+    # Test invalid date raises error
+    with pytest.raises(TypeError, match="must be an instance of date"):
+        info["subject_info"]["birthday"] = "not a date"
 
 
 def _complete_info(info):
@@ -792,24 +1034,22 @@ def _complete_info(info):
     info["helium_info"] = dict(
         he_level_raw=np.float32(12.34),
         helium_level=np.float32(45.67),
-        meas_date=datetime(2024, 11, 14, 14, 8, 2, tzinfo=timezone.utc),
+        meas_date=datetime(2024, 11, 14, 14, 8, 2, tzinfo=UTC),
         orig_file_guid="e",
     )
     info["experimenter"] = "f"
     info["description"] = "g"
     with info._unlock():
-        info["proj_id"] = np.ones(1, int)
+        info["proj_id"] = 1
         info["proj_name"] = "h"
-        info["utc_offset"] = "i"
+        info["utc_offset"] = "+01:00"
         d = (1717707794, 2)
+        block_id = dict(version=4, machid=np.ones(2, int), secs=d[0], usecs=d[1])
         info["proc_history"] = [
             dict(
-                block_id=dict(
-                    version=4,
-                    machid=np.ones(2, int),
-                    secs=d[0],
-                    usecs=d[1],
-                ),
+                block_id=block_id,
+                parent_file_id={**block_id, "machid": np.ones(2, int)},
+                parent_block_id={**block_id, "machid": np.ones(2, int)},
                 experimenter="j",
                 max_info=dict(
                     max_st=dict(),
@@ -890,18 +1130,64 @@ def test_anonymize(tmp_path):
 
 
 @pytest.mark.parametrize("daysback", [None, 28826])
-def test_anonymize_with_io(tmp_path, daysback):
+def test_anonymize_with_io(tmp_path, daysback, monkeypatch):
     """Test that IO does not break anonymization and all fields."""
     raw = read_raw_fif(raw_fname).crop(0, 1)
     _complete_info(raw.info)
+    # maxwell_filter writes records whose stamps are the DATE_NONE placeholder;
+    # shifting those overflows the int32 stamp for large daysback (gh-14236)
+    raw.info["proc_history"].insert(
+        0,
+        dict(
+            block_id=_generate_meas_id(),
+            experimenter="m",
+            max_info=dict(
+                max_st=dict(), sss_ctc=dict(), sss_cal=dict(), sss_info=dict(in_order=8)
+            ),
+            date=DATE_NONE,
+        ),
+    )
     temp_path = tmp_path / "tmp_raw.fif"
     raw.save(temp_path)
     raw2 = read_raw_fif(temp_path).load_data()
     raw2.anonymize(daysback=daysback)
+    record = raw2.info["proc_history"][0]
+    assert (record["block_id"]["secs"], record["block_id"]["usecs"]) == DATE_NONE
+    assert record["date"] == DATE_NONE
+    for hpi_meas in raw2.info["hpi_meas"]:
+        for key in ("block_id", "parent_id"):
+            assert_array_equal(hpi_meas[key]["machid"], [0, 0])
+    monkeypatch.setattr("uuid.getnode", lambda: 0x123456789ABC)
     raw2.save(temp_path, overwrite=True)
     raw3 = read_raw_fif(temp_path)
+    assert raw3.info["file_id"]["machid"].astype(">i4").tobytes() == bytes.fromhex(
+        "123456789abc0000"
+    )
     d = object_diff(raw2.info, raw3.info)
     assert d == "['file_id']['machid'] array mismatch\n"
+
+
+def test_anonymize_nested_id_overflow():
+    """Test that nested IDs that would overflow become DATE_NONE."""
+    info = read_info(raw_fname)
+    _complete_info(info)
+    i4_min = np.iinfo(">i4").min
+    nested = [
+        *(info["proc_history"][0][k] for k in ("block_id", "parent_block_id")),
+        *(hm["block_id"] for hm in info["hpi_meas"]),
+    ]
+    assert len(nested) > 2
+    for value in nested:
+        value["secs"] = i4_min + 10
+    file_secs = info["file_id"]["secs"]
+    anonymize_info(info, daysback=1)
+    for value in nested:
+        assert (value["secs"], value["usecs"]) == DATE_NONE
+    assert info["file_id"]["secs"] == file_secs - 86400
+    # top-level IDs still raise
+    info["file_id"]["secs"] = i4_min + 10
+    with pytest.raises(RuntimeError, match="daysback parameter was too large"):
+        anonymize_info(info, daysback=1)
 
 
 @testing.requires_testing_data
@@ -914,8 +1200,11 @@ def test_csr_csc(tmp_path):
     # CSC
     assert isinstance(ct, sparse.csc_array)
     fname = tmp_path / "test.fif"
-    write_info(fname, info)
-    info_read = read_info(fname)
+    write_info(fname, info, verbose="debug")
+    info_read = read_info(fname, verbose="debug")
+    assert "max_info" in info_read["proc_history"][0]
+    assert "sss_ctc" in info_read["proc_history"][0]["max_info"]
+    assert "decoupler" in info_read["proc_history"][0]["max_info"]["sss_ctc"]
     ct_read = info_read["proc_history"][0]["max_info"]["sss_ctc"]["decoupler"]
     assert isinstance(ct_read, sparse.csc_array)
     assert_array_equal(ct_read.toarray(), ct.toarray())
@@ -932,6 +1221,7 @@ def test_csr_csc(tmp_path):
     assert_array_equal(ct_read.toarray(), ct.toarray())
 
 
+@pytest.mark.slowtest
 @testing.requires_testing_data
 def test_check_compensation_consistency():
     """Test check picks compensation."""
@@ -980,6 +1270,19 @@ def test_field_round_trip(tmp_path):
     assert_object_equal(info, info_read)
     with pytest.raises(TypeError, match="datetime"):
         info["helium_info"]["meas_date"] = (1, 2)
+    # should allow it to be None, though (checking gh-13154)
+    info["helium_info"]["meas_date"] = None
+    info.save(fname, overwrite=True)
+    info_read = read_info(fname)
+    assert_object_equal(info, info_read)
+    assert info_read["helium_info"]["meas_date"] is None
+    # not 100% sure how someone could end up with it deleted, but should still be
+    # writeable
+    del info["helium_info"]["meas_date"]
+    info.save(fname, overwrite=True)
+    info_read = read_info(fname)
+    info["helium_info"]["meas_date"] = None  # we always set it (which is reasonable)
+    assert_object_equal(info, info_read)
 
 
 def test_equalize_channels():
@@ -1033,6 +1336,82 @@ def test_invalid_subject_birthday():
     assert "birthday" not in raw.info["subject_info"]
 
 
+def test_invalid_set_meas_date():
+    """Test set_meas_date catches invalid str input."""
+    info = create_info(1, 1000, "eeg")
+    with pytest.raises(TypeError, match=r"meas_date must be an instance of"):
+        info.set_meas_date("2025-01-01 00:00:00.000000")
+
+
+def test_set_meas_date_timezone(tmp_path, monkeypatch):
+    """Test set_meas_date with timezone-aware datetime and utc_offset (#9953)."""
+    from datetime import datetime, timedelta, timezone
+
+    info = create_info(1, 1000, "eeg")
+
+    # Timezone-naive datetime should raise ValueError
+    naive_dt = datetime(2021, 11, 4, 11, 50, 49)
+    with pytest.raises(ValueError, match="timezone-aware"):
+        info.set_meas_date(naive_dt)
+
+    # Positive UTC offset (e.g. Europe/Berlin +02:00)
+    tz_plus2 = timezone(timedelta(hours=2))
+    dt_plus2 = datetime(2021, 11, 4, 11, 50, 49, 123456, tzinfo=tz_plus2)
+    info.set_meas_date(dt_plus2)
+    assert info["utc_offset"] == "+02:00"
+    expected_utc = datetime(2021, 11, 4, 9, 50, 49, 123456, tzinfo=UTC)
+    assert info["meas_date"] == expected_utc
+
+    # Negative UTC offset (e.g. America/New_York -05:00)
+    tz_minus5 = timezone(timedelta(hours=-5))
+    dt_minus5 = datetime(2021, 11, 4, 6, 30, 0, tzinfo=tz_minus5)
+    info.set_meas_date(dt_minus5)
+    assert info["utc_offset"] == "-05:00"
+    with info._unlock():
+        info["utc_offset"] = "-0500"
+    with pytest.raises(RuntimeError, match="sHH:MM"):
+        info._check_consistency()
+    assert info["meas_date"] == datetime(2021, 11, 4, 11, 30, 0, tzinfo=UTC)
+
+    # UTC datetime should clear / not set utc_offset
+    dt_utc = datetime(2021, 11, 4, 11, 50, 49, tzinfo=UTC)
+    info.set_meas_date(dt_utc)
+    assert info["utc_offset"] is None
+    assert info["meas_date"] == dt_utc
+
+    # None should clear both
+    info.set_meas_date(None)
+    assert info["meas_date"] is None
+    assert info["utc_offset"] is None
+
+    # Test RawArray set_meas_date and FIFF I/O round-trip
+    from ...io import RawArray, read_raw_fif
+
+    raw = RawArray(np.zeros((1, 100)), create_info(1, 1000, "eeg"))
+    raw.set_meas_date(dt_plus2)
+    assert raw.info["utc_offset"] == "+02:00"
+    assert raw.info["meas_date"] == expected_utc
+
+    fname = tmp_path / "test_raw.fif"
+    raw.save(fname, overwrite=True)
+    raw_loaded = read_raw_fif(fname)
+    assert raw_loaded.info["utc_offset"] == "+02:00"
+    assert raw_loaded.info["meas_date"] == expected_utc
+
+    # Legacy sHHMM offsets written by MNE < 1.14 are converted on read
+    with raw.info._unlock():
+        raw.info["utc_offset"] = "+0200"
+    with monkeypatch.context() as m:
+        m.setattr(Info, "_check_consistency", lambda *args, **kwargs: None)
+        raw.save(fname, overwrite=True)
+    assert read_raw_fif(fname).info["utc_offset"] == "+02:00"
+
+    # Anonymization should clear utc_offset
+    raw_loaded.anonymize()
+    assert raw_loaded.info["utc_offset"] is None
+
+
+@pytest.mark.slowtest
 @pytest.mark.parametrize(
     "fname",
     [
@@ -1206,7 +1585,7 @@ def test_pickle(fname_info, unlocked, protocol):
     assert_object_equal(info, info_un)
     assert info_un._unlocked == unlocked
     assert isinstance(info_un["bads"], MNEBadsList)
-    assert info_un["bads"]._mne_info is info_un
+    assert info_un["bads"]._mne_info() is info_un  # weakref back to its Info
 
 
 def test_info_bad():
@@ -1217,6 +1596,7 @@ def test_info_bad():
     info["line_freq"] = 50.0
     info["bads"] = info["ch_names"][:1]
     info["temp"] = ("whatever", 1.0)
+
     with pytest.raises(RuntimeError, match=r"info\['temp'\]"):
         info["bad_key"] = 1.0
     for key, match in [("sfreq", r"inst\.resample"), ("chs", r"inst\.add_channels")]:
@@ -1251,11 +1631,11 @@ def test_info_bad():
 
 def test_get_montage():
     """Test ContainsMixin.get_montage()."""
-    ch_names = make_standard_montage("standard_1020").ch_names
+    ch_names = make_standard_montage("spherical_1005").ch_names
     sfreq = 512
     data = np.zeros((len(ch_names), sfreq * 2))
     raw = RawArray(data, create_info(ch_names, sfreq, "eeg"))
-    raw.set_montage("standard_1020")
+    raw.set_montage("spherical_1005")
 
     assert len(raw.get_montage().ch_names) == len(ch_names)
     raw.info["bads"] = [ch_names[0]]
@@ -1263,7 +1643,7 @@ def test_get_montage():
 
     # test info
     raw = RawArray(data, create_info(ch_names, sfreq, "eeg"))
-    raw.set_montage("standard_1020")
+    raw.set_montage("spherical_1005")
 
     assert len(raw.info.get_montage().ch_names) == len(ch_names)
     raw.info["bads"] = [ch_names[0]]
@@ -1277,3 +1657,44 @@ def test_tag_consistency():
     assert call_set == call_names, "Mismatch between _call_dict and _call_dict_names"
     # TODO: This was inspired by FIFF_DIG_STRING gh-13083, we should ideally add a test
     # that those dig points can actually be read in correctly at some point.
+
+
+def test_proj_id_entries():
+    """Test that proj_id entries are the right type."""
+    info = create_info(5, 1000.0, "eeg")
+    info["proj_id"] = 123
+    # Boolean should be cast into an int
+    info["proj_id"] = True
+    with pytest.raises(TypeError, match="must be an instance"):
+        info["proj_id"] = "bad"
+    with pytest.raises(TypeError, match="must be an instance"):
+        info["proj_id"] = np.array([123])
+
+
+@testing.requires_testing_data
+def test_ct_fc_infd(tmp_path):
+    """Test that cross-talk and fine calibration info are read correctly."""
+    raw = read_raw_fif(raw_fname)
+    raw_sss = read_raw_fif(tri_sss_ctc_cal_fname)
+    with raw.info._unlock():
+        for key_to, key_from in (
+            ("cross_talk", "sss_ctc"),
+            ("fine_calibration", "sss_cal"),
+        ):
+            raw.info[key_to] = raw_sss.info["proc_history"][0]["max_info"][key_from]
+        raw.info["cross_talk"]["parent_block_id"] = dict(
+            version=4,
+            machid=np.ones(2, int),
+            secs=1,
+            usecs=2,
+        )
+    del raw_sss
+    raw.info._check_consistency()
+    # all entries present
+    assert len(raw.info["cross_talk"]) == 6
+    assert len(raw.info["fine_calibration"]) == 2
+    fname = tmp_path / "test-raw.fif"
+    raw.save(fname)
+    raw_read = read_raw_fif(fname)
+    assert_object_equal(raw.info["cross_talk"], raw_read.info["cross_talk"])
+    assert_object_equal(raw.info["fine_calibration"], raw_read.info["fine_calibration"])

@@ -46,12 +46,13 @@ subjects_dir = data_path / "subjects"
 # You may also use the :meth:`~mne.Report.parse_folder` method to select
 # particular files to include in the report. But more on that later.
 #
-# .. sidebar: Viewing the report
+# .. sidebar:: Viewing the report
 #
 #    On successful creation of the report, the :meth:`~mne.Report.save` method
 #    will open the HTML in a new tab in your browser. To disable this, use the
 #    ``open_browser=False`` parameter of :meth:`~mne.Report.save`.
-#
+
+# %%
 # Adding `~mne.io.Raw` data
 # ^^^^^^^^^^^^^^^^^^^^^^^^^
 #
@@ -126,10 +127,9 @@ report.save("report_epochs.html", overwrite=True)
 # specify custom titles via the ``titles`` parameter. Again, this method
 # also accepts the path to an evoked file stored on disk; in the following
 # example, however, we load the evokeds manually first, since we only want to
-# add a subset of them to the report. The evokeds are not baseline-corrected,
-# so we apply baseline correction, too. Lastly, by providing an (optional)
-# noise covariance, we can add plots evokeds that were "whitened" using this
-# covariance matrix.
+# add a subset of them to the report. The evokeds are not baseline-corrected, so we
+# apply baseline correction, too. Lastly, by providing an (optional) noise covariance,
+# we can add plots evokeds that were "whitened" using this covariance matrix.
 #
 # By default, this method will produce topographic plots at 21 equally-spaced time
 # points (or fewer, if the data contains fewer time points). We can adjust this
@@ -156,11 +156,10 @@ report.save("report_evoked.html", overwrite=True)
 # Adding `~mne.Covariance`
 # ^^^^^^^^^^^^^^^^^^^^^^^^
 #
-# (Noise) covariance objects can be added via
-# :meth:`mne.Report.add_covariance`. The method accepts `~mne.Covariance`
-# objects and the path to a file on disk. It also expects us to pass an
-# `~mne.Info` object or the path to a file to read the measurement info from,
-# as well as a title.
+# (Noise) covariance objects can be added via :meth:`mne.Report.add_covariance`. The
+# method accepts `~mne.Covariance` objects and the path to a file on disk. It also
+# expects us to pass an `~mne.Info` object or the path to a file to read the measurement
+# info from, as well as a title.
 
 cov_path = sample_dir / "sample_audvis-cov.fif"
 
@@ -193,6 +192,7 @@ ecg_evoked = mne.Epochs(
     tmin=-0.5,
     tmax=0.5,
     baseline=(None, None),
+    on_outside="ignore",
 ).average()
 report.img_max_width = None  # do not constrain image width
 report.add_projs(
@@ -232,6 +232,13 @@ del raw_full, events, ecg_evoked
 #
 # Lastly, by passing ``n_jobs``, you may largely speed up the generation of
 # the properties plots by enabling parallel execution.
+# To additionally include ICA source time-courses in the report, pass
+# ``plot_sources=True`` (which requires ``inst`` to be provided). When
+# ``inst`` is a :class:`~mne.io.Raw` object, you can also pass
+# ``source_segments`` and ``source_duration`` to sample multiple evenly-spaced
+# time windows across the recording as an interactive slider, and
+# ``n_components`` to control how many components are shown per figure or
+# slider before paginating into additional cards.
 #
 # .. warning::
 #    In the following example, we request a small number of ICA components
@@ -243,6 +250,7 @@ del raw_full, events, ecg_evoked
 ica = mne.preprocessing.ICA(
     n_components=5,  # fit 5 ICA components
     fit_params=dict(tol=0.01),  # assume very early on that ICA has converged
+    rng=97,
 )
 
 ica.fit(inst=raw)
@@ -263,6 +271,9 @@ report.add_ica(
     title="ICA cleaning",
     picks=ica.exclude,  # plot the excluded EOG components
     inst=raw,
+    plot_sources=True,
+    source_segments=3,
+    source_duration=5.0,
     eog_evoked=eog_epochs.average(),
     eog_scores=eog_scores,
     n_jobs=None,  # could be increased!
@@ -320,12 +331,14 @@ report.save("report_coregistration.html", overwrite=True)
 #
 # Forward solutions ("leadfields") can be added by passing a `~mne.Forward`
 # object or the path to a forward solution stored on disk to
-# meth:`mne.Report.add_forward`.
+# :meth:`mne.Report.add_forward`.
 
 fwd_path = sample_dir / "sample_audvis-meg-oct-6-fwd.fif"
 
 report = mne.Report(title="Forward solution example")
-report.add_forward(forward=fwd_path, title="Forward solution")
+report.add_forward(
+    forward=fwd_path, title="Forward solution", plot=True, subjects_dir=subjects_dir
+)
 report.save("report_forward_sol.html", overwrite=True)
 
 # %%
@@ -339,7 +352,12 @@ report.save("report_forward_sol.html", overwrite=True)
 inverse_op_path = sample_dir / "sample_audvis-meg-oct-6-meg-inv.fif"
 
 report = mne.Report(title="Inverse operator example")
-report.add_inverse_operator(inverse_operator=inverse_op_path, title="Inverse operator")
+report.add_inverse_operator(
+    inverse_operator=inverse_op_path,
+    title="Inverse operator",
+    plot=True,
+    subjects_dir=subjects_dir,
+)
 report.save("report_inverse_op.html", overwrite=True)
 
 # %%

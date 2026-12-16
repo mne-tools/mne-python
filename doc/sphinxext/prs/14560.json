@@ -1,0 +1,28 @@
+{
+  "merge_commit_sha": "e145acf72f952cc97414b67e9a72f02e1576f543",
+  "authors": [
+    {
+      "n": "kalomak",
+      "e": "31903287+kalomak@users.noreply.github.com",
+      "l": "kalomak"
+    },
+    {
+      "n": "autofix-ci[bot]",
+      "e": "114827586+autofix-ci[bot]@users.noreply.github.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14560.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/preprocessing/nirs/nirs.py": {
+      "a": 7,
+      "d": 4
+    },
+    "mne/preprocessing/nirs/tests/test_nirs.py": {
+      "a": 5,
+      "d": 0
+    }
+  }
+}

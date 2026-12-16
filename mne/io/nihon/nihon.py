@@ -3,15 +3,22 @@
 # Copyright the MNE-Python contributors.
 
 from collections import OrderedDict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
 from ..._fiff.meas_info import create_info
 from ..._fiff.utils import _mult_cal_one
 from ...annotations import Annotations
-from ...utils import _check_fname, fill_doc, logger, verbose, warn
+from ...utils import (
+    _check_fname,
+    _verbose_control,
+    fill_doc_static,
+    logger,
+    warn,
+)
 from ..base import BaseRaw
 
 
@@ -22,8 +29,14 @@ def _ensure_path(fname):
     return out
 
 
-@fill_doc
-def read_raw_nihon(fname, preload=False, verbose=None) -> "RawNihon":
+@fill_doc_static("encoding_nihon", "verbose")
+def read_raw_nihon(
+    fname: Path | str,
+    preload: bool = False,
+    *,
+    encoding: str = "utf-8",
+    verbose: bool | str | int | None = None,
+) -> "RawNihon":
     """Reader for an Nihon Kohden EEG file.
 
     Parameters
@@ -32,7 +45,15 @@ def read_raw_nihon(fname, preload=False, verbose=None) -> "RawNihon":
         Path to the Nihon Kohden data file (``.EEG``).
     preload : bool
         If True, all data are loaded at initialization.
-    %(verbose)s
+    encoding : str
+        Text encoding of Nihon Kohden annotations. See :ref:`standard-encodings`.
+
+        .. versionadded:: 1.11
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -44,7 +65,7 @@ def read_raw_nihon(fname, preload=False, verbose=None) -> "RawNihon":
     --------
     mne.io.Raw : Documentation of attributes and methods of RawNihon.
     """
-    return RawNihon(fname, preload, verbose)
+    return RawNihon(fname, preload, encoding=encoding, verbose=verbose)
 
 
 _valid_headers = [
@@ -57,7 +78,7 @@ _valid_headers = [
     "EEG-2100  V02.00",
     "DAE-2100D V01.30",
     "DAE-2100D V02.00",
-    # 'EEG-1200A V01.00',  # Not working for the moment.
+    "EEG-1200A V01.00",
 ]
 
 
@@ -66,8 +87,10 @@ def _read_nihon_metadata(fname):
     fname = _ensure_path(fname)
     pnt_fname = fname.with_suffix(".PNT")
     if not pnt_fname.exists():
-        warn("No PNT file exists. Metadata will be blank")
-        return metadata
+        pnt_fname = fname.with_suffix(".pnt")
+        if not pnt_fname.exists():
+            warn("No PNT file exists. Metadata will be blank")
+            return metadata
     logger.info("Found PNT file, reading metadata.")
     with open(pnt_fname) as fid:
         version = np.fromfile(fid, "|S16", 1).astype("U16")[0]
@@ -79,7 +102,7 @@ def _read_nihon_metadata(fname):
         fid.seek(0x40)
         meas_str = np.fromfile(fid, "|S14", 1).astype("U14")[0]
         meas_date = datetime.strptime(meas_str, "%Y%m%d%H%M%S")
-        meas_date = meas_date.replace(tzinfo=timezone.utc)
+        meas_date = meas_date.replace(tzinfo=UTC)
         metadata["meas_date"] = meas_date
 
     return metadata
@@ -155,18 +178,113 @@ def _read_21e_file(fname):
                 break
         else:
             warn(
-                f"Could not decode 21E file as one of {_encodings}; "
+                f"Could not decode {e_fname} as one of {_encodings}; "
                 f"Default channel names are chosen."
             )
+    else:
+        warn(
+            f"Could not find {e_fname} containing channel definitions; "
+            f"Default channel names are chosen."
+        )
 
     return _chan_labels
+
+
+def _read_legacy_controlblocks(fid, chan_labels):
+    """Read the control and data blocks of single-layout files."""
+    fid.seek(0x0091)
+    n_ctlblocks = np.fromfile(fid, np.uint8, 1)[0]
+    controlblocks = []
+    for i_ctl_block in range(n_ctlblocks):
+        t_controlblock = {}
+        fid.seek(0x0092 + i_ctl_block * 20)
+        t_ctl_address = np.fromfile(fid, np.uint32, 1)[0]
+        t_controlblock["address"] = t_ctl_address
+        fid.seek(t_ctl_address + 17)
+        n_datablocks = np.fromfile(fid, np.uint8, 1)[0]
+        t_controlblock["n_datablocks"] = n_datablocks
+        t_controlblock["datablocks"] = []
+        for i_data_block in range(n_datablocks):
+            t_datablock = {}
+            fid.seek(t_ctl_address + i_data_block * 20 + 18)
+            t_data_address = np.fromfile(fid, np.uint32, 1)[0]
+            t_datablock["address"] = t_data_address
+
+            fid.seek(t_data_address + 0x26)
+            t_n_channels = np.fromfile(fid, np.uint8, 1)[0].astype(np.int64)
+            t_datablock["n_channels"] = t_n_channels
+
+            t_channels = []
+            for i_ch in range(t_n_channels):
+                fid.seek(t_data_address + 0x27 + (i_ch * 10))
+                t_idx = np.fromfile(fid, np.uint8, 1)[0]
+                t_channels.append(chan_labels[t_idx])
+
+            t_datablock["channels"] = t_channels
+
+            fid.seek(t_data_address + 0x1C)
+            t_record_duration = np.fromfile(fid, np.uint32, 1)[0].astype(np.int64)
+            t_datablock["duration"] = t_record_duration
+
+            fid.seek(t_data_address + 0x1A)
+            sfreq = np.fromfile(fid, np.uint16, 1)[0] & 0x3FFF
+            t_datablock["sfreq"] = sfreq.astype(np.int64)
+
+            t_datablock["n_samples"] = np.int64(t_record_duration * sfreq // 10)
+            t_datablock["data_offset"] = int(t_data_address + 0x27 + t_n_channels * 10)
+            t_controlblock["datablocks"].append(t_datablock)
+        controlblocks.append(t_controlblock)
+    return n_ctlblocks, controlblocks
+
+
+def _read_extended_controlblocks(fid, address, chan_labels):
+    """Read the extended block chain of high-density files (e.g. EEG-1200A).
+
+    Same structure as the legacy blocks, but entries are 24 bytes (a 64-bit
+    address followed by a 16-byte label) and the data block headers hold a
+    32-bit sampling frequency, a 16-bit channel count and 16-bit channel indices.
+    """
+    fid.seek(address + 0x11)
+    n_ctlblocks = np.fromfile(fid, np.uint8, 1)[0]
+    controlblocks = []
+    for i_ctl_block in range(n_ctlblocks):
+        fid.seek(address + 0x12 + i_ctl_block * 24)
+        ctl_address = int(np.fromfile(fid, np.uint64, 1)[0])
+        fid.seek(ctl_address + 0x11)
+        n_datablocks = np.fromfile(fid, np.uint8, 1)[0]
+        datablocks = []
+        for i_data_block in range(n_datablocks):
+            fid.seek(ctl_address + 0x14 + i_data_block * 24)
+            data_address = int(np.fromfile(fid, np.uint64, 1)[0])
+            fid.seek(data_address + 0x28)
+            sfreq, duration = np.fromfile(fid, np.uint32, 2).astype(np.int64)
+            fid.seek(data_address + 0x44)
+            n_channels = int(np.fromfile(fid, np.uint16, 1)[0])
+            # 10-byte records, the first two bytes index into the 21E labels
+            fid.seek(data_address + 0x48)
+            records = np.fromfile(fid, [("idx", "<u2"), ("rest", "V8")], n_channels)
+            datablocks.append(
+                dict(
+                    address=data_address,
+                    n_channels=n_channels,
+                    channels=[chan_labels[idx] for idx in records["idx"]],
+                    duration=duration,
+                    sfreq=sfreq,
+                    n_samples=duration * sfreq // 10,
+                    data_offset=data_address + 0x48 + n_channels * 10,
+                )
+            )
+        controlblocks.append(
+            dict(address=ctl_address, n_datablocks=n_datablocks, datablocks=datablocks)
+        )
+    return n_ctlblocks, controlblocks
 
 
 def _read_nihon_header(fname):
     # Read the Nihon Kohden EEG file header
     fname = _ensure_path(fname)
     _chan_labels = _read_21e_file(fname)
-    header = {}
+    header: dict[str, Any] = {}
     logger.info(f"Reading header from {fname}")
     with open(fname) as fid:
         version = np.fromfile(fid, "|S16", 1).astype("U16")[0]
@@ -186,48 +304,16 @@ def _read_nihon_header(fname):
             raise ValueError("Not a valid Nihon Kohden EEG file (waveform block)")
         header["version"] = version
 
-        fid.seek(0x0091)
-        n_ctlblocks = np.fromfile(fid, np.uint8, 1)[0]
+        # high-density files (e.g. EEG-1200A); their legacy blocks hold only 1 channel
+        fid.seek(0x03EE)
+        ext_address = np.fromfile(fid, np.uint32, 1)[0]
+        if ext_address:
+            n_ctlblocks, controlblocks = _read_extended_controlblocks(
+                fid, ext_address, _chan_labels
+            )
+        else:
+            n_ctlblocks, controlblocks = _read_legacy_controlblocks(fid, _chan_labels)
         header["n_ctlblocks"] = n_ctlblocks
-        controlblocks = []
-        for i_ctl_block in range(n_ctlblocks):
-            t_controlblock = {}
-            fid.seek(0x0092 + i_ctl_block * 20)
-            t_ctl_address = np.fromfile(fid, np.uint32, 1)[0]
-            t_controlblock["address"] = t_ctl_address
-            fid.seek(t_ctl_address + 17)
-            n_datablocks = np.fromfile(fid, np.uint8, 1)[0]
-            t_controlblock["n_datablocks"] = n_datablocks
-            t_controlblock["datablocks"] = []
-            for i_data_block in range(n_datablocks):
-                t_datablock = {}
-                fid.seek(t_ctl_address + i_data_block * 20 + 18)
-                t_data_address = np.fromfile(fid, np.uint32, 1)[0]
-                t_datablock["address"] = t_data_address
-
-                fid.seek(t_data_address + 0x26)
-                t_n_channels = np.fromfile(fid, np.uint8, 1)[0].astype(np.int64)
-                t_datablock["n_channels"] = t_n_channels
-
-                t_channels = []
-                for i_ch in range(t_n_channels):
-                    fid.seek(t_data_address + 0x27 + (i_ch * 10))
-                    t_idx = np.fromfile(fid, np.uint8, 1)[0]
-                    t_channels.append(_chan_labels[t_idx])
-
-                t_datablock["channels"] = t_channels
-
-                fid.seek(t_data_address + 0x1C)
-                t_record_duration = np.fromfile(fid, np.uint32, 1)[0].astype(np.int64)
-                t_datablock["duration"] = t_record_duration
-
-                fid.seek(t_data_address + 0x1A)
-                sfreq = np.fromfile(fid, np.uint16, 1)[0] & 0x3FFF
-                t_datablock["sfreq"] = sfreq.astype(np.int64)
-
-                t_datablock["n_samples"] = np.int64(t_record_duration * sfreq // 10)
-                t_controlblock["datablocks"].append(t_datablock)
-            controlblocks.append(t_controlblock)
         header["controlblocks"] = controlblocks
 
     # Now check that every data block has the same channels and sfreq
@@ -273,10 +359,51 @@ def _read_nihon_header(fname):
                     "Cannot read NK file with different sfreq in each datablock"
                 )
 
-    return header
+    return header, _chan_labels
 
 
-def _read_nihon_annotations(fname):
+def _read_event_log_block(fid, t_block, version):
+    empty_logs = np.empty(0, dtype="|S45")
+
+    fid.seek(0x92 + t_block * 20)
+    data = np.fromfile(fid, np.uint32, 1)
+    if data.size == 0 or data[0] == 0:
+        return empty_logs
+    t_blk_address = data[0]
+
+    fid.seek(t_blk_address + 0x1)
+    data = np.fromfile(fid, "|S16", 1).astype("U16")
+    if data.size == 0 or data[0] != version:
+        warn(f"Event log version mismatch: expected '{version}', got '{data}'")
+
+    fid.seek(t_blk_address + 0x12)
+    data = np.fromfile(fid, np.uint8, 1)
+    if data.size == 0:
+        return empty_logs
+    n_logs = data[0]
+
+    fid.seek(t_blk_address + 0x14)
+    return np.fromfile(fid, "|S45", n_logs)
+
+
+def _parse_event_log(event_log):
+    t_desc = event_log[:20]
+    hour, minute, second = (
+        int(event_log[20:22]),
+        int(event_log[22:24]),
+        int(event_log[24:26]),
+    )
+    t_onset = hour * 3600 + minute * 60 + second
+    return t_desc, t_onset
+
+
+def _parse_sub_event_log(sub_event_log):
+    t_sub_desc = sub_event_log[:20]
+    t_sub_onset = int(sub_event_log[24:30]) / 1e6
+    return t_sub_desc, t_sub_onset
+
+
+def _read_nihon_annotations(fname, encoding="utf-8"):
     fname = _ensure_path(fname)
     log_fname = fname.with_suffix(".LOG")
     if not log_fname.exists():
@@ -292,27 +419,27 @@ def _read_nihon_annotations(fname):
         n_logblocks = np.fromfile(fid, np.uint8, 1)[0]
         all_onsets = []
         all_descriptions = []
+        may_have_sub_blocks = n_logblocks <= 21
         for t_block in range(n_logblocks):
-            fid.seek(0x92 + t_block * 20)
-            t_blk_address = np.fromfile(fid, np.uint32, 1)[0]
-            fid.seek(t_blk_address + 0x12)
-            n_logs = np.fromfile(fid, np.uint8, 1)[0]
-            fid.seek(t_blk_address + 0x14)
-            t_logs = np.fromfile(fid, "|S45", n_logs)
-            for t_log in t_logs:
-                for enc in _encodings:
-                    try:
-                        t_log = t_log.decode(enc)
-                    except UnicodeDecodeError:
-                        pass
-                    else:
-                        break
-                else:
-                    warn(f"Could not decode log as one of {_encodings}")
+            t_logs = _read_event_log_block(fid, t_block, version)
+            t_sub_logs = None
+            if may_have_sub_blocks:
+                t_sub_logs = _read_event_log_block(fid, t_block + 22, version)
+
+            for li, t_log in enumerate(t_logs):
+                t_desc, t_onset = _parse_event_log(t_log)
+                if t_sub_logs is not None and t_sub_logs.size == t_logs.size:
+                    t_sub_desc, t_sub_onset = _parse_sub_event_log(t_sub_logs[li])
+                    t_desc += t_sub_desc
+                    t_onset += t_sub_onset
+
+                t_desc = t_desc.rstrip(b"\x00")
+                try:
+                    t_desc = t_desc.decode(encoding)
+                except UnicodeDecodeError:
+                    warn(f"Could not decode log as {encoding}")
                     continue
-                t_desc = t_log[:20].strip("\x00")
-                t_onset = datetime.strptime(t_log[20:26], "%H%M%S")
-                t_onset = t_onset.hour * 3600 + t_onset.minute * 60 + t_onset.second
+
                 all_onsets.append(t_onset)
                 all_descriptions.append(t_desc)
 
@@ -334,13 +461,13 @@ def _map_ch_to_type(ch_name):
     return "eeg"
 
 
-def _map_ch_to_specs(ch_name):
+def _map_ch_to_specs(ch_name, chan_labels_upper):
     unit_mult = 1e-3
     phys_min = -12002.9
     phys_max = 12002.56
     dig_min = -32768
-    if ch_name.upper() in _default_chan_labels:
-        idx = _default_chan_labels.index(ch_name.upper())
+    if ch_name.upper() in chan_labels_upper:
+        idx = chan_labels_upper.index(ch_name.upper())
         if (idx < 42 or idx > 73) and idx not in [76, 77]:
             unit_mult = 1e-6
             phys_min = -3200
@@ -360,7 +487,7 @@ def _map_ch_to_specs(ch_name):
     return out
 
 
-@fill_doc
+@fill_doc_static("encoding_nihon", "verbose")
 class RawNihon(BaseRaw):
     """Raw object from a Nihon Kohden EEG file.
 
@@ -370,20 +497,30 @@ class RawNihon(BaseRaw):
         Path to the Nihon Kohden data ``.eeg`` file.
     preload : bool
         If True, all data are loaded at initialization.
-    %(verbose)s
+    encoding : str
+        Text encoding of Nihon Kohden annotations. See :ref:`standard-encodings`.
+
+        .. versionadded:: 1.11
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     See Also
     --------
     mne.io.Raw : Documentation of attributes and methods.
     """
 
-    @verbose
-    def __init__(self, fname, preload=False, verbose=None):
+    @_verbose_control
+    def __init__(self, fname, preload=False, *, encoding="utf-8", verbose=None):
         fname = _check_fname(fname, "read", True, "fname")
         data_name = fname.name
         logger.info(f"Loading {data_name}")
 
-        header = _read_nihon_header(fname)
+        # chan_labels are electrode codes defined in the .21E file.
+        # It is not the same as header["ch_names"].
+        header, chan_labels = _read_nihon_header(fname)
         metadata = _read_nihon_metadata(fname)
 
         # n_chan = len(header['ch_names']) + 1
@@ -398,8 +535,9 @@ class RawNihon(BaseRaw):
         if "meas_date" in metadata:
             with info._unlock():
                 info["meas_date"] = metadata["meas_date"]
-        chs = {x: _map_ch_to_specs(x) for x in info["ch_names"]}
 
+        chan_labels_upper = [x.upper() for x in chan_labels]
+        chs = {x: _map_ch_to_specs(x, chan_labels_upper) for x in info["ch_names"]}
         cal = np.array([chs[x]["cal"] for x in info["ch_names"]], float)[:, np.newaxis]
         offsets = np.array([chs[x]["offset"] for x in info["ch_names"]], float)[
             :, np.newaxis
@@ -409,6 +547,11 @@ class RawNihon(BaseRaw):
         ]
 
         raw_extras = dict(cal=cal, offsets=offsets, gains=gains, header=header)
+        # Cache-sized blocks are 1.8x faster on a 106 MB file.
+        for datablock in header["controlblocks"][0]["datablocks"]:
+            datablock["max_block_samples"] = max(
+                1, 1024**2 // 2 // (datablock["n_channels"] + 1)
+            )
         for i_ch, ch_name in enumerate(info["ch_names"]):
             t_range = chs[ch_name]["phys_max"] - chs[ch_name]["phys_min"]
             info["chs"][i_ch]["range"] = t_range
@@ -424,7 +567,7 @@ class RawNihon(BaseRaw):
         )
 
         # Get annotations from LOG file
-        annots = _read_nihon_annotations(fname)
+        annots = _read_nihon_annotations(fname, encoding)
 
         # Annotate acquisition skips
         controlblock = header["controlblocks"][0]
@@ -467,13 +610,12 @@ class RawNihon(BaseRaw):
             new_start = start
             sample_start = 0
             for t_block_idx in range(start_block, stop_block + 1):
-                t_block = datablocks[t_block_idx]
-                if t_block == stop_block:
+                if t_block_idx == stop_block:
                     # If its the last block, we stop on the last sample to read
                     new_stop = stop
                 else:
                     # Otherwise, stop on the last sample of the block
-                    new_stop = t_block["n_samples"] + new_start
+                    new_stop = ends[t_block_idx]
                 samples_to_read = new_stop - new_start
                 sample_stop = sample_start + samples_to_read
 
@@ -494,7 +636,7 @@ class RawNihon(BaseRaw):
             datablock = datablocks[start_block]
 
             n_channels = datablock["n_channels"] + 1
-            datastart = datablock["address"] + 0x27 + (datablock["n_channels"] * 10)
+            datastart = datablock["data_offset"]
 
             # Compute start offset based on the beginning of the block
             rel_start = start
@@ -502,13 +644,20 @@ class RawNihon(BaseRaw):
                 rel_start = start - ends[start_block - 1]
             start_offset = datastart + rel_start * n_channels * 2
 
+            # Decode a few MB at a time: each step below builds a temporary the
+            # size of the block, so reading the whole request at once pushes
+            # them all out of cache.
+            n_times = stop - start
+            n_block = datablock["max_block_samples"]
             with open(self.filenames[fi], "rb") as fid:
-                to_read = (stop - start) * n_channels
                 fid.seek(start_offset)
-                block_data = np.fromfile(fid, "<u2", to_read) + 0x8000
-                block_data = block_data.astype(np.int16)
-                block_data = block_data.reshape(n_channels, -1, order="F")
-                block_data = block_data[:-1] * cal  # cast to float64
-                block_data += offsets
-                block_data *= gains
-                _mult_cal_one(data, block_data, idx, cals, mult)
+                for sample_start in range(0, n_times, n_block):
+                    n_read = min(n_block, n_times - sample_start)
+                    block_data = np.fromfile(fid, "<u2", n_read * n_channels) + 0x8000
+                    block_data = block_data.astype(np.int16)
+                    block_data = block_data.reshape(n_channels, -1, order="F")
+                    block_data = block_data[:-1] * cal  # cast to float64
+                    block_data += offsets
+                    block_data *= gains
+                    data_view = data[:, sample_start : sample_start + n_read]
+                    _mult_cal_one(data_view, block_data, idx, cals, mult)

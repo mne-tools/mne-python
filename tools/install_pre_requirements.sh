@@ -2,89 +2,91 @@
 
 set -eo pipefail
 
-SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 PLATFORM=$(python -c 'import platform; print(platform.system())')
 
 echo "Installing pip-pre dependencies on ${PLATFORM}"
-STD_ARGS="--progress-bar off --upgrade --pre"
-QT_BINDING="PyQt6"
+# uv rather than pip: it downloads in parallel and caches the wheels it builds
+# for the git/archive deps below by resolved commit, so a warm UV_CACHE_DIR
+# skips those builds entirely (~180 s -> ~1 s for the "Everything else" set).
+python -m pip install --progress-bar off --upgrade "uv>=0.9"
+export UV_SYSTEM_PYTHON=1  # CI gives us a bare interpreter, not a venv
+export UV_NO_PROGRESS=1
+# Many deps below are pulled from GitHub/GitLab archives (codeload.github.com),
+# which intermittently stalls mid-download and yields a fatal read timeout.
+export UV_HTTP_TIMEOUT=60
+STD_ARGS="--upgrade --prerelease=allow"
+if [[ "$MNE_QT_BACKEND" == "" ]]; then
+	MNE_QT_BACKEND="PySide6"
+fi
 
 # Dependencies of scientific-python-nightly-wheels are installed here so that
 # we can use strict --index-url (instead of --extra-index-url) below
-echo "PyQt6 and scientific-python-nightly-wheels dependencies"
-python -m pip install $STD_ARGS pip setuptools packaging \
+set -x
+echo "::group::Prerequisites"
+uv pip install $STD_ARGS pip setuptools packaging \
 	threadpoolctl cycler fonttools kiwisolver pyparsing pillow python-dateutil \
-	patsy pytz tzdata nibabel tqdm trx-python joblib numexpr "$QT_BINDING" \
+	patsy pytz tzdata nibabel tqdm trx-python joblib numexpr \
+	"$MNE_QT_BACKEND!=6.9.1" \
 	py-cpuinfo blosc2 hatchling "formulaic>=1.1.0" \
-	"h5py>=3.12.1"  # TODO move h5py back to nightlies when possible
-echo "NumPy/SciPy/pandas etc."
-python -m pip uninstall -yq numpy
-python -m pip install $STD_ARGS --only-binary ":all:" --default-timeout=60 \
+	scikit-learn tables
+uv pip uninstall numpy
+echo "::endgroup::"
+echo "::group::Scientific Python Nightly Wheels"
+uv pip install $STD_ARGS --only-binary ":all:" \
 	--index-url "https://pypi.anaconda.org/scientific-python-nightly-wheels/simple" \
-	"numpy>=2.1.0.dev0" "scikit-learn>=1.6.dev0" "scipy>=1.15.0.dev0" \
+	"numpy>=2.5.0.dev0" \
+	"scipy>=1.18.0.dev0" \
+	"pandas>=3.1.0.dev0" \
+	"dipy>=1.12.0.dev0" \
+	"pyarrow>=22.0.0.dev0" \
 	"matplotlib>=3.11.0.dev0" \
-	"pandas>=3.0.0.dev0" \
-	"dipy>=1.10.0.dev0" \
-	"pyarrow>=20.0.0.dev0" \
-	"tables>=3.10.3.dev0" \
+	"statsmodels>=0.15.0.dev0" \
 	"h5py>=3.13.0"
-# TODO: should have above: "statsmodels>=0.15.0.dev0"
-# https://github.com/statsmodels/statsmodels/issues/9572
-
+# https://github.com/scikit-learn/scikit-learn/issues/34458
+#	"scikit-learn>=1.9.dev0" \
+# https://github.com/PyTables/PyTables/issues/1338
+#	"tables>=3.10.3.dev0" \
+echo "::endgroup::"
 # No Numba because it forces an old NumPy version
 
-echo "pymatreader"
-pip install https://gitlab.com/obob/pymatreader/-/archive/master/pymatreader-master.zip
-
-echo "OpenMEEG"
-python -m pip install $STD_ARGS --only-binary ":all:" --extra-index-url "https://test.pypi.org/simple" "openmeeg>=2.6.0.dev4"
-
-echo "nilearn"
-python -m pip install $STD_ARGS "git+https://github.com/nilearn/nilearn"
-
-echo "VTK"
-python -m pip install $STD_ARGS --only-binary ":all:" --extra-index-url "https://wheels.vtk.org" vtk
+echo "::group::VTK"
+# unsafe-best-match because uv's default stops at the first index carrying vtk (PyPI).
+# wheels.vtk.org goes down now and then; rather than block every PR on it, fall
+# back to the PyPI release and say so in the log.
+if ! uv pip install $STD_ARGS --only-binary ":all:" --index-strategy unsafe-best-match --extra-index-url "https://wheels.vtk.org" "vtk>=9.6.20260517.dev0,!=9.6.20260601,!=9.6.20260618"; then
+	echo "::warning::Could not install the VTK nightly from wheels.vtk.org, using the PyPI release instead"
+	uv pip install $STD_ARGS --only-binary ":all:" vtk
+fi
 python -c "import vtk"
+echo "::endgroup::"
 
-echo "PyVista"
-python -m pip install $STD_ARGS "git+https://github.com/pyvista/pyvista" trame trame-vtk trame-vuetify jupyter ipyevents ipympl
+echo "::group::Everything else"
+uv pip install $STD_ARGS \
+	"pyvista @ https://github.com/pyvista/pyvista/archive/refs/heads/main.zip" \
+	"pyvistaqt @ https://github.com/pyvista/pyvistaqt/archive/refs/heads/main.zip" \
+	"nilearn @ https://github.com/nilearn/nilearn/archive/refs/heads/main.zip" \
+	"edfio @ https://github.com/the-siesta-group/edfio/archive/refs/heads/main.zip" \
+	"eeglabio @ https://github.com/jackz314/eeglabio/archive/refs/heads/main.zip" \
+	"python-picard @ https://github.com/pierreablin/picard/archive/refs/heads/master.zip" \
+	"pymatreader @ https://gitlab.com/obob/pymatreader/-/archive/master/pymatreader-master.zip" \
+	"pyqtgraph @ https://github.com/pyqtgraph/pyqtgraph/archive/refs/heads/master.zip" \
+	"mne-qt-browser @ https://github.com/mne-tools/mne-qt-browser/archive/refs/heads/main.zip" \
+	"mne-bids @ https://github.com/mne-tools/mne-bids/archive/refs/heads/main.zip" \
+	"nibabel @ https://github.com/nipy/nibabel/archive/refs/heads/master.zip" \
+	"nitime @ https://github.com/nipy/nitime/archive/refs/heads/master.zip" \
+	"joblib @ https://github.com/joblib/joblib/archive/refs/heads/main.zip" \
+	"h5io @ https://github.com/h5io/h5io/archive/refs/heads/main.zip" \
+	"snirf @ https://github.com/BUNPC/pysnirf2/archive/refs/heads/main.zip" \
+	"trame-pyvista[jupyter] @ https://github.com/pyvista/trame-pyvista/archive/refs/heads/main.zip" \
+	"trame<4" trame-vtk "trame-vuetify!=3.2.3" nest-asyncio2 jupyter ipyevents ipympl \
+	openmeeg imageio-ffmpeg xlrd mffpy traitlets pybv defusedxml antio curryreader \
+	jamica filelock
+echo "::endgroup::"
 
-echo "picard"
-python -m pip install $STD_ARGS git+https://github.com/pierreablin/picard
-
-echo "pyvistaqt"
-pip install $STD_ARGS git+https://github.com/pyvista/pyvistaqt
-
-echo "imageio-ffmpeg, xlrd, mffpy"
-pip install $STD_ARGS imageio-ffmpeg xlrd mffpy traitlets pybv eeglabio defusedxml antio
-
-echo "mne-qt-browser"
-pip install $STD_ARGS git+https://github.com/mne-tools/mne-qt-browser
-
-echo "mne-bids"
-pip install $STD_ARGS git+https://github.com/mne-tools/mne-bids
-
-echo "nibabel"
-pip install $STD_ARGS git+https://github.com/nipy/nibabel
-
-echo "joblib"
-pip install $STD_ARGS git+https://github.com/joblib/joblib
-
-echo "edfio"
-# Disable protection for Azure, see
-# https://github.com/mne-tools/mne-python/pull/12609#issuecomment-2115639369
-GIT_CLONE_PROTECTION_ACTIVE=false pip install $STD_ARGS git+https://github.com/the-siesta-group/edfio
-
-echo "h5io"
-pip install $STD_ARGS git+https://github.com/h5io/h5io
-
-echo "pysnirf2"
-pip install $STD_ARGS git+https://github.com/BUNPC/pysnirf2
-
-# Make sure we're on a NumPy 2.0 variant
-echo "Checking NumPy version"
+echo "::group::Make sure we're on a NumPy 2.0 variant"
 python -c "import numpy as np; assert np.__version__[0] == '2', np.__version__"
+echo "::endgroup::"
 
-# And that Qt works
-echo "Checking Qt"
-${SCRIPT_DIR}/check_qt_import.sh "$QT_BINDING"
+echo "::group::Check Qt import"
+curl -fsSL https://raw.githubusercontent.com/mne-tools/mne-tools/main/tools/check_qt_import.sh | bash -s -- "$MNE_QT_BACKEND"
+echo "::endgroup::"

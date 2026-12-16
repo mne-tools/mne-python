@@ -2,13 +2,17 @@
 # License: BSD-3-Clause
 # Copyright the MNE-Python contributors.
 
-import inspect
 import os
 import os.path as op
 
 import numpy as np
 
-from ...utils import _check_pandas_installed, _on_missing, _TempDir, verbose
+from ...utils import (
+    _check_pandas_installed,
+    _on_missing,
+    _TempDir,
+    verbose_static,
+)
 from ..utils import _downloader_params, _get_path
 
 AGE_SLEEP_RECORDS = op.join(op.dirname(__file__), "age_records.csv")
@@ -48,7 +52,7 @@ def _fetch_one(fname, hashsum, path, force_update, base_url):
     return destination, True
 
 
-@verbose
+@verbose_static()
 def _data_path(path=None, verbose=None):
     """Get path to local copy of EEG Physionet age Polysomnography dataset URL.
 
@@ -64,7 +68,11 @@ def _data_path(path=None, verbose=None):
         ``PHYSIONET_SLEEP_PATH`` is used. If it doesn't exist, the "~/mne_data"
         directory is used. If the dataset is not found under the given path,
         the data will be automatically downloaded to the specified folder.
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -75,7 +83,7 @@ def _data_path(path=None, verbose=None):
     References
     ----------
     .. footbibliography::
-    """  # noqa: E501
+    """
     key = "PHYSIONET_SLEEP_PATH"
     name = "PHYSIONET_SLEEP"
     path = _get_path(path, key, name)
@@ -115,16 +123,13 @@ def _update_sleep_temazepam_records(fname=TEMAZEPAM_SLEEP_RECORDS):
     data = data.set_index(("Subject - age - sex", "Nr"))
     data.index.name = "subject"
     data.columns.names = [None, None]
-    kwargs = dict()
-    # TODO VERSION can be removed once we require Pandas 2.1
-    if "future_stack" in inspect.getfullargspec(pd.DataFrame.stack).args:
-        kwargs["future_stack"] = True
     data = (
         data.set_index(
             [("Subject - age - sex", "Age"), ("Subject - age - sex", "M1/F2")],
             append=True,
         )
-        .stack(level=0, **kwargs)
+        # TODO VERSION future_stack goes away w/ Pandas 3.0
+        .stack(level=0, future_stack=True)
         .reset_index()
     )
 

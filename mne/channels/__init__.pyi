@@ -1,11 +1,13 @@
 __all__ = [
     "DigMontage",
+    "InterpolationData",
     "Layout",
     "_EEG_SELECTIONS",
     "_SELECTIONS",
     "_divide_to_regions",
     "combine_channels",
     "compute_dev_head_t",
+    "compute_interpolation_data",
     "compute_native_head_t",
     "equalize_channels",
     "find_ch_adjacency",
@@ -22,6 +24,7 @@ __all__ = [
     "read_ch_adjacency",
     "read_custom_montage",
     "read_dig_captrak",
+    "read_dig_curry",
     "read_dig_dat",
     "read_dig_egi",
     "read_dig_fif",
@@ -29,6 +32,7 @@ __all__ = [
     "read_dig_localite",
     "read_dig_polhemus_isotrak",
     "read_layout",
+    "read_meg_canonical_info",
     "read_polhemus_fastscan",
     "read_vectorview_selection",
     "rename_channels",
@@ -50,6 +54,10 @@ from .channels import (
     rename_channels,
     unify_bad_channels,
 )
+from .interpolation import (
+    InterpolationData,
+    compute_interpolation_data,
+)
 from .layout import (
     Layout,
     find_layout,
@@ -67,12 +75,14 @@ from .montage import (
     make_standard_montage,
     read_custom_montage,
     read_dig_captrak,
+    read_dig_curry,
     read_dig_dat,
     read_dig_egi,
     read_dig_fif,
     read_dig_hpts,
     read_dig_localite,
     read_dig_polhemus_isotrak,
+    read_meg_canonical_info,
     read_polhemus_fastscan,
     transform_to_head,
 )

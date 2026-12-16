@@ -1,0 +1,1 @@
+Fix loss of sub-microsecond timing precision during :meth:`mne.Annotations.crop` and :meth:`mne.io.Raw.set_annotations`, by `Vivin Anitha Thambidurai`_.
