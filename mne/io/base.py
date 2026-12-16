@@ -2703,6 +2703,7 @@ class BaseRaw(
         splash: bool = True,
         verbose: bool | str | int | None = None,
         figure_class: type | None = None,
+        overlay: "BaseRaw | None" = None,
     ) -> "Figure | MNEQtBrowser":
         """Plot raw data.
 
@@ -2952,6 +2953,15 @@ class BaseRaw(
             used to pass a subclass in order to customize the plot. This parameter
             requires cooperation from the backend, and is currently only supported by
             the ``matplotlib`` backend.
+        overlay : instance of Raw | None
+            Another :class:`~mne.io.Raw` instance representing an equivalent
+            recording span (matching number of time points, sampling frequency,
+            ``first_samp``, and channel names) whose traces will be
+            superimposed on top of ``raw``. Useful for comparing processed vs.
+            unprocessed data on identical scales. Requires the ``matplotlib``
+            backend or ``mne-qt-browser`` 0.7.6 or newer.
+
+            .. versionadded:: 1.14
 
         Returns
         -------
@@ -3045,6 +3055,7 @@ class BaseRaw(
             splash=splash,
             verbose=verbose,
             figure_class=figure_class,
+            overlay=overlay,
         )
 
     @property
