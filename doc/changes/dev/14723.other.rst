@@ -1,0 +1,1 @@
+Improve the performance and reduce memory usage of :meth:`mne.Epochs.get_annotations_per_epoch` when processing large numbers of epochs and annotations.
