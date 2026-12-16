@@ -47,7 +47,10 @@ class _MNEQtBrowserScraper:
             return ""
         for _ in range(2):
             inst.processEvents()
-        return figure_rst(img_fnames, gallery_conf["src_dir"], f"Raw plot{_pl(n_plot)}")
+        src_dir = gallery_conf["src_dir"]
+        if block_vars.get("multi_image") == "single":  # one full-width image each
+            return "".join(figure_rst([f], src_dir, "Raw plot") for f in img_fnames)
+        return figure_rst(img_fnames, src_dir, f"Raw plot{_pl(n_plot)}")
 
 
 @contextmanager

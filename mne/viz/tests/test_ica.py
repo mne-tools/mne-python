@@ -568,7 +568,55 @@ def test_plot_ica_overlay():
     ica.plot_overlay(eog_epochs.average(), n_pca_components=2)
     pytest.raises(TypeError, ica.plot_overlay, raw[:2, :3][0])
     pytest.raises(TypeError, ica.plot_overlay, raw, exclude=2)
-    ica.plot_overlay(raw)
+    pytest.raises(TypeError, ica.apply, raw.copy(), mode="browser")
+    pytest.raises(ValueError, ica.plot_overlay, raw, mode="bad")
+    with pytest.warns(FutureWarning, match="mode='browser'"):
+        ica.plot_overlay(raw)
+    ica.plot_overlay(raw, mode="static")
+
+    # Interactive browser overlay (matplotlib backend), including un-preloaded Raw
+    from mne.viz import use_browser_backend
+
+    raw_unloaded = _get_raw(preload=False)
+    with use_browser_backend("matplotlib"):
+        fig_int = ica.plot_overlay(
+            raw_unloaded, exclude=[0], start=1, stop=3, mode="browser", show=False
+        )
+        fig_flt = ica.plot_overlay(
+            raw_unloaded, exclude=[0], start=1.0, stop=3.0, mode="browser", show=False
+        )
+        assert fig_flt.mne.overlay is not None
+        assert len(fig_flt.mne.overlay_traces) == len(fig_flt.mne.picks)
+        assert_allclose(
+            fig_int.mne.overlay_traces[0].get_ydata(),
+            fig_flt.mne.overlay_traces[0].get_ydata(),
+        )
+        # Scrolling beyond initial [start, stop] still matches expected ica.apply output
+        fig_flt._fake_click((0.8, 0.5), ax=fig_flt.mne.ax_hscroll)
+        assert fig_flt.mne.t_start > 3.0
+        raw_expected = ica.apply(
+            raw_unloaded.copy().load_data(), exclude=[0], verbose=False
+        )
+        fig_expected = raw_expected.plot(
+            picks=picks,
+            start=fig_flt.mne.t_start,
+            duration=fig_flt.mne.duration,
+            show=False,
+        )
+        assert_allclose(
+            fig_flt.mne.traces[0].get_ydata(),
+            fig_expected.mne.traces[0].get_ydata(),
+        )
+        # the window is clamped to the recording, and bad windows raise
+        t_max = raw_unloaded.n_times / raw_unloaded.info["sfreq"]
+        fig_end = ica.plot_overlay(
+            raw_unloaded, start=t_max - 1, mode="browser", show=False
+        )
+        assert_allclose(fig_end.mne.duration, 1.0, atol=0.01)
+        for kwargs in (dict(start=np.nan), dict(start=2.0, stop=2.0), dict(start=999)):
+            with pytest.raises(ValueError, match="start must be between"):
+                ica.plot_overlay(raw_unloaded, mode="browser", **kwargs)
+        plt.close("all")
 
     # smoke test for CTF
     raw = read_raw_fif(raw_ctf_fname)
@@ -585,10 +633,7 @@ def test_plot_ica_overlay():
 
 
 def _get_geometry(fig):
-    try:
-        return fig.axes[0].get_subplotspec().get_geometry()  # pragma: no cover
-    except AttributeError:  # MPL < 3.4 (probably)
-        return fig.axes[0].get_geometry()  # pragma: no cover
+    return fig.axes[0].get_subplotspec().get_geometry()
 
 
 def test_plot_ica_scores():

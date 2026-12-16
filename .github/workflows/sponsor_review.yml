@@ -19,14 +19,16 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: ">=0.9"
           activate-environment: true
       - name: Prepare issue body
         env:
           ISSUE_BODY: ${{ runner.temp }}/sponsor-review.md
-        run: uv run --no-project --with pyyaml python tools/dev/generate_sponsor_review.py "$ISSUE_BODY"
+        run: |
+          uv pip install --group tools
+          python tools/dev/generate_sponsor_review.py "$ISSUE_BODY"
       - name: Create review issue
         env:
           GH_TOKEN: ${{ github.token }}

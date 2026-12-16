@@ -85,6 +85,7 @@ from ..viz import (
 from ..viz._brain.view import views_dicts
 from ..viz._scraper import _mne_qt_browser_screenshot
 from ..viz.misc import _get_bem_plotting_surfaces, _plot_mri_contours
+from ..viz.ui_events import _cleanup_agg
 from ..viz.utils import _BlitManager, _ndarray_to_fig
 
 _BEM_VIEWS = ("axial", "sagittal", "coronal")
@@ -523,6 +524,7 @@ def _fig_to_img(
 
     if own_figure:
         plt.close(fig)
+        _cleanup_agg(fig)
 
     # Remove alpha channel entirely (for space and to avoid rendering issues)
     if image_format not in ("svg", "ndarray"):
@@ -2194,7 +2196,10 @@ class Report:
         else:  # Epochs
             inst_ = inst.average()
 
-        fig = ica.plot_overlay(inst=inst_, show=False, on_baseline="reapply")
+        extra_kwargs = dict(mode="static") if isinstance(inst_, BaseRaw) else dict()
+        fig = ica.plot_overlay(
+            inst=inst_, show=False, on_baseline="reapply", **extra_kwargs
+        )
         del inst_
         self._add_figure(
             fig=fig,
@@ -2451,6 +2456,7 @@ class Report:
                             )
                         )
                     plt.close(fig)
+                    _cleanup_agg(fig)
                     self._add_slider(
                         figs=None,
                         imgs=imgs,

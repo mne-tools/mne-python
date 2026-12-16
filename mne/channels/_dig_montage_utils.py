@@ -59,9 +59,9 @@ def _read_dig_montage_egi(
 
     return Bunch(
         # EGI stuff
-        nasion=fids["nasion"],
-        lpa=fids["lpa"],
-        rpa=fids["rpa"],
+        nasion=fids.get("nasion"),
+        lpa=fids.get("lpa"),
+        rpa=fids.get("rpa"),
         ch_pos=dig_ch_pos,
         coord_frame="unknown",
     )
@@ -94,9 +94,9 @@ def _parse_brainvision_dig_montage(fname, scale):
 
     return dict(
         # BVCT stuff
-        nasion=fids["nasion"],
-        lpa=fids["lpa"],
-        rpa=fids["rpa"],
+        nasion=fids.get("nasion"),
+        lpa=fids.get("lpa"),
+        rpa=fids.get("rpa"),
         ch_pos=dig_ch_pos,
         coord_frame="unknown",
     )

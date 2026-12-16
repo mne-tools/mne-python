@@ -513,18 +513,15 @@ def _set_chanloc_curry(
     else:
         hsp_pos = None
 
-    has_cards = (
-        False
-        if (
-            isinstance(landmark_dict["Nas"], type(None))
-            and isinstance(landmark_dict["LPA"], type(None))
-            and isinstance(landmark_dict["RPA"], type(None))
-        )
-        else True
+    has_any_cards = any(
+        isinstance(landmark_dict[k], np.ndarray) for k in ("Nas", "LPA", "RPA")
     )
-    has_hpi = True if isinstance(hpi_pos, np.ndarray) else False
+    has_cards = all(
+        isinstance(landmark_dict[k], np.ndarray) for k in ("Nas", "LPA", "RPA")
+    )
+    has_hpi = isinstance(hpi_pos, np.ndarray)
 
-    add_missing_fiducials = not has_cards  # raises otherwise
+    add_missing_fiducials = not has_any_cards  # raises otherwise
     dig = _make_dig_points(
         nasion=landmark_dict["Nas"],
         lpa=landmark_dict["LPA"],

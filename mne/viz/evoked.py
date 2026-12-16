@@ -546,6 +546,13 @@ def _plot_evoked(
     return fig
 
 
+def _remove_span_selectors(event, *, axes):
+    """Drop the span selectors, which on matplotlib 3.11+ keep a closed figure alive."""
+    for ax in axes:
+        if hasattr(ax, "_span_selector"):
+            del ax._span_selector
+
+
 def _plot_lines(
     data,
     info,
@@ -915,6 +922,7 @@ def _plot_lines(
         blit_manager.update()
 
     subscribe(fig, "time_change", on_time_change)
+    subscribe(fig, "figure_closing", partial(_remove_span_selectors, axes=axes))
 
     return lines
 
@@ -2018,11 +2026,9 @@ def plot_evoked_white(
 
     ax = ax_gfp[0]
     if n_columns == 1:
-        ax.legend(  # mpl < 1.2.1 compatibility: use prop instead of fontsize
-            loc="upper right", bbox_to_anchor=(0.98, 0.9), prop=dict(size=12)
-        )
+        ax.legend(loc="upper right", bbox_to_anchor=(0.98, 0.9), fontsize=12)
     else:
-        ax.legend(loc="upper right", prop=dict(size=10))
+        ax.legend(loc="upper right", fontsize=10)
     fig.canvas.draw()
 
     plt_show(show)

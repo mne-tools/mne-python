@@ -1,0 +1,1 @@
+Add ``adjust_dig="per-coil"`` to :func:`mne.chpi.compute_head_pos` and :func:`mne.chpi.compute_chpi_locs` to adjust each digitized cHPI coil that was not used in the initial fit, regardless of the summed discrepancy over all coils, by `Eric Larson`_.

@@ -55,6 +55,11 @@ user-visible behavior; anything else can be added later, when something actually
   not reusable as it stands, factor the shared part out into a private helper (or generalize an
   existing private function) and call it from both places, rather than copying it and editing the
   copy. Near-duplicate blocks that drift apart are a long-term maintenance cost here.
+- **Before adding a workaround, look for the existing one.** If you are about to write a comment
+  explaining that some library or subsystem does not do what you need (e.g. "`plt.close()` doesn't
+  trigger `close_event` on Agg"), first grep the whole repo, including `doc/` and `tools/`, for the
+  key terms of that comment (here, `close_event`). The limitation has often been handled already,
+  possibly in a private helper. A passing test does not show that your fix is the right one.
 - **Implement at the highest layer that already exists.** Adding behavior once to a base class
   (e.g. `BaseRaw`) is usually both smaller and broader than adding it to three subclasses, and it
   covers formats added later for free.
@@ -71,6 +76,16 @@ user-visible behavior; anything else can be added later, when something actually
   standalone test became fewer than 10 lines added to the existing parametrized
   `test_anonymize_with_io`, which already had the fixture, the save/load round trip, and the
   `daysback` parametrization that exposed the bug.
+- **Write the cheapest test that fails without the change.** A regression test only has to
+  distinguish fixed from unfixed code, so look for the smallest observable that does: one
+  assertion on a value the existing test already computes, or one `pytest.raises` on an input
+  that used to be silently accepted, usually beats recomputing and comparing results. For a
+  typical bug fix this is a handful of lines in an existing test and adds no noticeable run time.
+  Do not parametrize over cases that take the same code path, assert on private attributes or
+  object identity beyond what the bug needs, or split checks that share setup across several
+  test functions. In mne-tools/mne-python#14715 (a parameter that was not forwarded) a 22-line,
+  5 s test comparing two full runs became two lines in an existing test asserting that an
+  invalid value now raises.
 - **Check that a new API spelling does not already mean something else.** A new sentinel or
   keyword value (`preload="auto"`, `memmap="auto"`, ...) must not collide with an existing meaning
   of the same string on a related argument.
