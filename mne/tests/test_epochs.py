@@ -5539,3 +5539,38 @@ def test_drop_all_epochs():
 
     # 8. Test internal equalization does not warn when all epochs dropped
     epochs.copy().drop([0, 1], reason="EQUALIZED_COUNT")
+
+
+def test_annotation_overlap_boundaries():
+    """Keep annotation order and boundary points when epochs are reordered."""
+    epochs = mne.EpochsArray(
+        np.zeros((2, 1, 3)),
+        mne.create_info(["EEG"], 2, "eeg"),
+        events=np.array([[2, 0, 1], [4, 0, 1]]),
+    )
+    epochs.set_annotations(
+        mne.Annotations([1, 2, 2], [1, 0, 1], ["left", "point", "right"])
+    )
+    assert epochs[[1, 0, 1]].get_annotations_per_epoch() == [
+        [(0, 0, "point"), (0, 1, "right")],
+        [(0, 1, "left"), (1, 0, "point")],
+        [(0, 0, "point"), (0, 1, "right")],
+    ]
+
+
+@pytest.mark.parametrize("n_times", [1, 3])
+@pytest.mark.parametrize("duration", [-0.5, -2.0])
+def test_annotation_negative_duration(n_times, duration):
+    """Preserve overlap behavior for negative annotation durations."""
+    epochs = mne.EpochsArray(
+        np.zeros((3, 1, n_times)),
+        mne.create_info(["EEG"], 2, "eeg"),
+        events=np.array([[2, 0, 1], [4, 0, 1], [6, 0, 1]]),
+    )
+    epochs.set_annotations(mne.Annotations([2.0], [duration], ["test"]))
+    expected = [
+        [(1.0, duration, "test")] if n_times == 3 or duration == -2 else [],
+        [(0.0, duration, "test")],
+        [],
+    ]
+    assert epochs.get_annotations_per_epoch() == expected

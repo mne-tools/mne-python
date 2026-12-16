@@ -1746,51 +1746,35 @@ class EpochAnnotationsMixin:
         annot_starts = self._annotations.onset
         annot_stops = annot_starts + self._annotations.duration
 
-        # the first two cases (annot_straddles_epoch_{start|end}) will both
-        # (redundantly) capture cases where an annotation fully encompasses
-        # an epoch (e.g., annot from 1-4s, epoch from 2-3s). The redundancy
-        # doesn't matter because results are summed and then cast to bool (all
-        # we care about is presence/absence of overlap).
-        annot_straddles_epoch_start = np.logical_and(
-            np.atleast_2d(epoch_starts) >= np.atleast_2d(annot_starts).T,
-            np.atleast_2d(epoch_starts) < np.atleast_2d(annot_stops).T,
+        # Epochs can be reordered. Search in time order, then append to the
+        # original epoch indices in annotation order.
+        order = np.argsort(epoch_tzeros)
+        # Preserve overlap behavior for negative annotation durations.
+        first = np.searchsorted(
+            epoch_stops[order], np.minimum(annot_starts, annot_stops), side="left"
         )
-
-        annot_straddles_epoch_end = np.logical_and(
-            np.atleast_2d(epoch_stops) > np.atleast_2d(annot_starts).T,
-            np.atleast_2d(epoch_stops) <= np.atleast_2d(annot_stops).T,
+        last = np.searchsorted(
+            epoch_starts[order], np.maximum(annot_starts, annot_stops), side="right"
         )
-
-        # this captures the only remaining case we care about: annotations
-        # fully contained within an epoch (or exactly coextensive with it).
-        annot_fully_within_epoch = np.logical_and(
-            np.atleast_2d(epoch_starts) <= np.atleast_2d(annot_starts).T,
-            np.atleast_2d(epoch_stops) >= np.atleast_2d(annot_stops).T,
-        )
-
-        # combine all cases to get array of shape (n_annotations, n_epochs).
-        # Nonzero entries indicate overlap between the corresponding
-        # annotation (row index) and epoch (column index).
-        all_cases = (
-            annot_straddles_epoch_start
-            + annot_straddles_epoch_end
-            + annot_fully_within_epoch
-        )
-
-        # for each Epoch-Annotation overlap occurrence:
-        for annot_ix, epo_ix in zip(*np.nonzero(all_cases)):
-            this_annot = self._annotations[annot_ix]
-            this_tzero = epoch_tzeros[epo_ix]
-            # adjust annotation onset to be relative to epoch tzero...
-            annot = (
-                this_annot["onset"] - this_tzero,
-                this_annot["duration"],
-                this_annot["description"],
-            )
-            if with_extras:
-                annot += (this_annot["extras"],)
-            # ...then add it to the correct sublist of `epoch_annot_list`
-            epoch_annot_list[epo_ix].append(annot)
+        last[np.isnan(annot_starts) | np.isnan(annot_stops)] = 0
+        for idx, (start, stop) in enumerate(zip(annot_starts, annot_stops)):
+            for epo_ix in order[first[idx] : last[idx]]:
+                # Touching intervals do not overlap, but a point annotation
+                # or a single-sample epoch includes both endpoints.
+                if (
+                    start < stop
+                    and epoch_starts[epo_ix] < epoch_stops[epo_ix]
+                    and (start == epoch_stops[epo_ix] or stop == epoch_starts[epo_ix])
+                ):
+                    continue
+                annot = (
+                    start - epoch_tzeros[epo_ix],
+                    self._annotations.duration[idx],
+                    self._annotations.description[idx],
+                )
+                if with_extras:
+                    annot += (self._annotations.extras[idx],)
+                epoch_annot_list[epo_ix].append(annot)
         return epoch_annot_list
 
     def add_annotations_to_metadata(self, overwrite=False, *, with_extras=True):
