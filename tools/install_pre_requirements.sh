@@ -70,7 +70,7 @@ uv pip install $STD_ARGS \
 	"python-picard @ https://github.com/pierreablin/picard/archive/refs/heads/master.zip" \
 	"pymatreader @ https://gitlab.com/obob/pymatreader/-/archive/master/pymatreader-master.zip" \
 	"pyqtgraph @ https://github.com/pyqtgraph/pyqtgraph/archive/refs/heads/master.zip" \
-	"mne-qt-browser @ https://github.com/mne-tools/mne-qt-browser/archive/refs/heads/main.zip" \
+	"mne-qt-browser @ https://github.com/larsoner/mne-qt-browser/archive/refs/heads/ENH-ui-event-link.zip" \
 	"mne-bids @ https://github.com/mne-tools/mne-bids/archive/refs/heads/main.zip" \
 	"nibabel @ https://github.com/nipy/nibabel/archive/refs/heads/master.zip" \
 	"nitime @ https://github.com/nipy/nitime/archive/refs/heads/master.zip" \
