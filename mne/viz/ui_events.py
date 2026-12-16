@@ -105,6 +105,13 @@ class TimeChange(UIEvent):
         The figure that published the event.
     time : float
         The new time in seconds.
+
+    Notes
+    -----
+    The time is relative to the ``.times`` of the plotted object. For the
+    :meth:`~mne.io.Raw.plot` browser it is thus in seconds since the first sample
+    (``first_samp`` is not included, regardless of ``show_first_samp``), and for the
+    :meth:`~mne.Epochs.plot` browser it is the latency within each epoch.
     """
 
     time: float
@@ -132,6 +139,15 @@ class TimeBrowse(UIEvent):
         The new start time in seconds.
     time_end : float
         The new end time in seconds.
+
+    Notes
+    -----
+    Times are in seconds since the start of the acquisition, i.e., including
+    ``first_samp`` (like event sample numbers divided by the sampling frequency).
+    This lets the :meth:`~mne.io.Raw.plot` and :meth:`~mne.Epochs.plot` browsers of
+    the same recording follow each other, the latter showing whole epochs only.
+
+    .. versionadded:: 1.14
     """
 
     time_start: float
@@ -316,6 +332,12 @@ class ChannelsSelect(UIEvent):
         The figure that published the event.
     ch_names : list of str
         The names of the channels that were selected.
+
+    Notes
+    -----
+    The :meth:`~mne.io.Raw.plot` and :meth:`~mne.Epochs.plot` browsers publish the
+    channels they show, and on receipt scroll to show the span of the channels they
+    know (unless in butterfly mode or grouping channels by selection or position).
     """
 
     ch_names: list[str]
@@ -343,7 +365,7 @@ class _OverlayAdded(UIEvent):
 def _delete_event_channel(event=None, *, weakfig):
     """Delete the event channel (callback function)."""
     fig = weakfig()
-    if fig is None:
+    if fig is None or fig not in _event_channels:  # already deleted
         return
     publish(fig, event=FigureClosing())  # Notify subscribers of imminent close
     logger.debug(f"unlink(({fig})")
@@ -398,10 +420,10 @@ def _get_event_channel(fig):
             fig, (matplotlib.figure.FigureBase, Brain, EvokedField, BrowserBase), "fig"
         )
         this_delete_event_channel = partial(_delete_event_channel, weakfig=weakfig)
-        if isinstance(fig, matplotlib.figure.FigureBase):
+        if isinstance(fig, matplotlib.figure.FigureBase):  # includes mpl browser
             fig.canvas.mpl_connect("close_event", this_delete_event_channel)
         elif isinstance(fig, BrowserBase):
-            fig.mne.viewbox.destroyed.connect(this_delete_event_channel)
+            pass  # other browser backends call it in BrowserBase._close
         else:
             assert hasattr(fig, "_renderer")  # figures like Brain, EvokedField, etc.
             fig._renderer._window_close_connect(this_delete_event_channel, after=False)
