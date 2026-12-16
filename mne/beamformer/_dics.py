@@ -495,6 +495,10 @@ def _apply_dics(data, filters, info, tmin, tfr=False):
                     vector=(filters["pick_ori"] == "vector"),
                     source_nn=filters["source_nn"],
                     warn_text=warn_text,
+                    method=filters["kind"],
+                    is_magnitude=(
+                        filters["is_free_ori"] and filters["pick_ori"] != "vector"
+                    ),
                 )
             )
         if one_freq:
@@ -780,6 +784,8 @@ def apply_dics_csd(csd, filters, verbose=None):
             tstep=1.0,
             subject=subject,
             warn_text=warn_text,
+            method=filters["kind"],
+            is_magnitude=True,
         ),
         frequencies,
     )
