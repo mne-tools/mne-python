@@ -93,6 +93,7 @@
 .. _Christopher Mullins: https://github.com/chrismullins
 .. _Chun-Hui Li: https://github.com/iamsc
 .. _Claire Braboszcz: https://github.com/claire-braboszcz
+.. _Clark Fernandes: https://github.com/clarkf19
 .. _Clemens Brunner: https://github.com/cbrnr
 .. _Clément Moutard: https://github.com/cmoutard
 .. _Cora Kim: https://github.com/kimcoco
