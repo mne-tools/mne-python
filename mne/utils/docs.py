@@ -2572,8 +2572,8 @@ labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
        Support for volume source estimates.
 
     .. versionchanged:: 1.14
-       Support for subcortical surface source spaces and :class:`~mne.VolLabel`,
-       atlas paths and (atlas, volume_labels) pairs are deprecated.
+       Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
+       Atlas paths and (atlas, volume_labels) pairs are deprecated.
 """
 docdict["layout_scale"] = """
 layout_scale : float

@@ -698,8 +698,8 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
                Support for volume source estimates.
 
             .. versionchanged:: 1.14
-               Support for subcortical surface source spaces and :class:`~mne.VolLabel`,
-               atlas paths and (atlas, volume_labels) pairs are deprecated.
+               Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
+               Atlas paths and (atlas, volume_labels) pairs are deprecated.
         src : instance of SourceSpaces
             The source spaces for the source time courses.
         mode : str
@@ -3735,8 +3735,8 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
                Support for volume source estimates.
 
             .. versionchanged:: 1.14
-               Support for subcortical surface source spaces and :class:`~mne.VolLabel`,
-               atlas paths and (atlas, volume_labels) pairs are deprecated.
+               Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
+               Atlas paths and (atlas, volume_labels) pairs are deprecated.
         src : instance of SourceSpaces
             The source spaces for the source time courses.
         mode : str
@@ -5708,8 +5708,8 @@ def extract_label_time_course(
            Support for volume source estimates.
 
         .. versionchanged:: 1.14
-           Support for subcortical surface source spaces and :class:`~mne.VolLabel`,
-           atlas paths and (atlas, volume_labels) pairs are deprecated.
+           Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
+           Atlas paths and (atlas, volume_labels) pairs are deprecated.
     src : instance of SourceSpaces
         The source spaces for the source time courses.
     mode : str

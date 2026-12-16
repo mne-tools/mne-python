@@ -1337,6 +1337,13 @@ def read_vol_labels(
     fname = _check_mri(segmentation, subject, subjects_dir)
     vol_info = _get_mri_info_data(str(fname), data=True)
     data = vol_info["data"]
+    if data.dtype.kind == "f":  # MGZ is usually "i"
+        finite = data[np.isfinite(data)]
+        if not (finite == np.round(finite)).all():
+            raise RuntimeError(
+                f"Non-integer values present in {op.basename(fname)}, cannot create "
+                "labels"
+            )
     if volume_labels is None:
         values = np.unique(data)
         volume_labels = {
@@ -2730,8 +2737,8 @@ def labels_to_stc(
            Support for volume source estimates.
 
         .. versionchanged:: 1.14
-           Support for subcortical surface source spaces and :class:`~mne.VolLabel`,
-           atlas paths and (atlas, volume_labels) pairs are deprecated.
+           Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
+           Atlas paths and (atlas, volume_labels) pairs are deprecated.
     values : ndarray, shape (n_labels, ...)
         The values in each label. Can be 1D or 2D.
     tmin : float

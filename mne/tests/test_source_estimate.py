@@ -1030,7 +1030,7 @@ def test_extract_label_time_course(kind, vector):
     ],
 )
 def test_extract_label_time_course_volume(
-    src_volume_labels, label_type, mri_res, vector, test_label, cf, call
+    src_volume_labels, label_type, mri_res, vector, test_label, cf, call, tmp_path
 ):
     """Test extraction of label time courses from Vol(Vector)SourceEstimate."""
     src_labels, volume_labels, lut = src_volume_labels
@@ -1115,6 +1115,11 @@ def test_extract_label_time_course_volume(
         assert [lab.name for lab in all_labels] == list(volume_labels[1:])  # no Unknown
         (hip,) = mne.read_vol_labels("sample", fname_aseg, {"foo": 17}, **kw)
         assert hip.name == "foo" and hip.subject == "sample"
+        nib = pytest.importorskip("nibabel")
+        bad = tmp_path / "bad_aseg.mgz"
+        nib.save(nib.MGHImage(np.full((2, 2, 2), 0.5, np.float32), np.eye(4)), bad)
+        with pytest.raises(RuntimeError, match="Non-integer values"):
+            mne.read_vol_labels("sample", bad, **kw)
         assert_array_equal(
             hip.voxel_indices,
             labels[volume_labels.index("Left-Hippocampus")].voxel_indices,
