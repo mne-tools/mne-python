@@ -596,6 +596,11 @@ def link(
         :func:`mne.verbose` for details. Should only be passed as a keyword
         argument.
     """
+    # TODO: Linking does not synchronize the figures, they only start following each
+    # other at the next interaction. We could add a ``sync=False`` parameter that makes
+    # the first figure publish its current state (via a private per-figure hook) for
+    # the events being linked. This needs to be supported by all linkable figure types
+    # (browsers, Brain, topomaps, ...), not just some of them.
     if include_events is not None:
         include_events = set(include_events)
     if exclude_events is not None:
