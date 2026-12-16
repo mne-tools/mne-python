@@ -615,6 +615,8 @@ class BrowserBase(ABC):
         """Convert TimeBrowse times to a valid plotted time range."""
         inst = self._ui_inst()
         sfreq = self.mne.info["sfreq"]
+        if not time_start <= time_end:  # invalid (or NaN): keep the current view
+            return self.mne.t_start, self.mne.t_start + self.mne.duration
         if self.mne.is_epochs:  # whole epochs only, at least one
             onsets = inst.events[:, 0] / sfreq
             ix_start = np.searchsorted(onsets + inst.tmin, time_start - 0.5 / sfreq)

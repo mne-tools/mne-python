@@ -474,6 +474,10 @@ def publish(fig, event, *, verbose=None):
         if event.name not in channel:
             channel[event.name] = dict()
         for callback in channel[event.name]:
+            if isinstance(callback, weakref.WeakMethod):
+                callback = callback()
+                if callback is None:  # figure is gone
+                    continue
             callback(event=event)
 
 
@@ -505,7 +509,15 @@ def subscribe(fig, event_name, callback, *, verbose=None):
     if event_name not in channel:
         channel[event_name] = dict()
     # use a dict as an ordered set: subscribers are called in subscription order
-    channel[event_name][callback] = None
+    channel[event_name][_weak_callback(fig, callback)] = None
+
+
+def _weak_callback(fig, callback):
+    # A figure's own methods are stored weakly, so that subscribing to its own event
+    # channel does not keep it alive (on Agg, plt.close does not delete the channel).
+    if getattr(callback, "__self__", None) is fig:
+        callback = weakref.WeakMethod(callback)
+    return callback
 
 
 @verbose_static()
@@ -532,6 +544,7 @@ def unsubscribe(fig, event_names, callback=None, *, verbose=None):
     """
     channel = _get_event_channel(fig)
 
+    callback = _weak_callback(fig, callback)
     # Determine which events to unsubscribe for.
     if event_names == "all":
         if callback is None:

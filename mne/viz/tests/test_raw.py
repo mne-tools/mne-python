@@ -699,9 +699,10 @@ def test_plot_raw_scroll(raw, browser_backend):
             vl = [f.mne.vline.value() for f in (fig, fig2)]
         assert fig2.mne.vline_visible
         assert vl == pytest.approx([vl[0] if time is None else time] * 2)
-    ui_events.publish(
-        fig2, ui_events.TimeBrowse(raw.first_time + 1, raw.first_time + 3)
-    )
+    for offset in (0, np.nan):  # an invalid time range is ignored
+        ui_events.publish(
+            fig2, ui_events.TimeBrowse(raw.first_time + 1, raw.first_time + 3 + offset)
+        )
     for f in (fig, fig2):
         assert f.mne.t_start - f.mne.first_time == pytest.approx(1)
         assert f.mne.duration == pytest.approx(2)
@@ -1563,7 +1564,7 @@ def test_plotting_scalebars(browser_backend, qtbot):
 
 
 @pytest.mark.parametrize("theme", ("light", "dark"))
-def test_raw_plot_theme(theme, mpl_backend):
+def test_raw_plot_theme(theme, mpl_backend, mpl_gc):
     """Test dark/light theme for the matplotlib browser backend."""
     import matplotlib.colors as mcolors
 
