@@ -1,0 +1,1 @@
+Allow missing fiducials when reading BrainVision CapTrak (``.bvct``) and EGI digitization montages via :func:`mne.channels.read_dig_captrak` and :func:`mne.channels.read_dig_egi`, by `Ishaan Maheshwari`_.

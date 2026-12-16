@@ -1922,11 +1922,16 @@ class _QtWindow(_AbstractWindow):
             win_h = win_sz.height()
             if adjust_mpl:
                 win_h += max(self._mpl_dock.widget().size().height() - mpl_h, 0)
-            # 5. Resize the window to the size that gave us ren_sz
-            self._interactor.window_size = (
-                min(win_sz.width(), max_w),
-                min(win_h, max_h),
-            )
+            # TODO VERSION: once pyvistaqt >= 0.15 is the minimum, steps 5 and 6
+            # could become plotter.window_size = ren_sz (clamped to the screen):
+            # there window_size is the render area and its setter resizes the
+            # window around it (pyvista/pyvistaqt#888). Check the mpl dock height.
+            # 5. Resize the window to the size that gave us ren_sz. Resize the
+            #    window itself: pyvistaqt's BackgroundPlotter.window_size is
+            #    the window size before 0.15 but the render area after.
+            new_sz = (min(win_sz.width(), max_w), min(win_h, max_h))
+            self._window.setBaseSize(*new_sz)
+            self._window.resize(*new_sz)
             _qt_activate_layouts(self._window, self._interactor)
             # 6. Zeroing the frame's layout margins above avoids the interactor
             #    drifting on most platforms, but not always (e.g. CI's macOS
@@ -2169,16 +2174,22 @@ class _Renderer(
 def _qt_activate_layouts(window, widget):
     """Recompute the layouts between widget and window (inclusive), in place."""
     # Qt only settles geometry when the posted LayoutRequest events are delivered,
-    # and every layout in a given chain has to be activated, not just the window's
-    processed = set()
-    while widget is not None and widget not in processed:
+    # and every layout in a given chain has to be activated, not just the window's.
+    # Activate top down, since each layout sizes its children from its own
+    # widget's size, which the layout above it settles. Invalidate first: a hidden
+    # widget defers the resize event that would otherwise mark its layout dirty,
+    # so activate() alone would keep stale geometry.
+    chain = list()
+    while widget is not None and all(widget is not w for w in chain):
+        chain.append(widget)
+        widget = widget.parentWidget()
+    for widget in reversed(chain):
         layout = widget.layout()
         # isinstance rather than "is not None": pyvistaqt main can make PySide
         # return a stale non-QLayout wrapper here (intermittent on PySide6 6.12)
         if isinstance(layout, QLayout):
+            layout.invalidate()
             layout.activate()
-        processed.add(widget)
-        widget = widget.parentWidget()
 
 
 def _set_widget_tooltip(widget, tooltip):

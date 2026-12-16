@@ -4799,6 +4799,11 @@ def test_file_like(kind, preload, tmp_path):
             read_epochs(fid, preload=False)
         assert not fid.closed
         assert not file_fid.closed
+        epochs_read = read_epochs(fid, preload=True)
+        assert_allclose(epochs.get_data(), epochs_read.get_data())
+        assert epochs_read.filename == (fname if kind == "file" else None)
+        assert not fid.closed
+        assert not file_fid.closed
     assert file_fid.closed
 
 
