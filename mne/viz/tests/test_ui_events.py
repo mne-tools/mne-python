@@ -61,6 +61,17 @@ def test_get_event_channel(event_channels):
     fig.canvas.callbacks.process("close_event", None)
     assert len(event_channels) == 0
 
+    # On Agg, plt.close does not trigger close_event, so we clean up on our own
+    fig, other_fig = plt.figure(), plt.figure()
+    subfig = fig.subfigures(1, 2)[0]
+    for this_fig in (fig, subfig, other_fig):
+        ui_events._get_event_channel(this_fig)
+    plt.close(fig)
+    ui_events._cleanup_agg(fig)
+    assert list(event_channels) == [other_fig]
+    ui_events._cleanup_agg()
+    assert len(event_channels) == 0
+
 
 def test_publish(event_channels):
     """Test publishing UI events."""

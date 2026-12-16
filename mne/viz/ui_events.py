@@ -364,7 +364,7 @@ def _get_event_channel(fig):
 
         # Hook up the above callback function to the close event of the figure
         # window. How this is done exactly depends on the various figure types
-        # MNE-Python has.
+        # MNE-Python has. (On Agg, plt.close does not trigger this: see _cleanup_agg.)
         _validate_type(fig, (matplotlib.figure.FigureBase, Brain, EvokedField), "fig")
         this_delete_event_channel = partial(_delete_event_channel, weakfig=weakfig)
         if isinstance(fig, matplotlib.figure.FigureBase):
@@ -609,12 +609,27 @@ def disable_ui_events(fig):  # numpydoc ignore=YD01
         _disabled_event_channels.remove(fig)
 
 
-def _cleanup_agg():
-    """Call close_event for Agg canvases to help our doc build."""
+def _cleanup_agg(fig=None):
+    """Delete the event channels of closed matplotlib figures on the Agg backend.
+
+    ``plt.close`` does not trigger ``close_event`` on Agg, so there the event channel
+    (and anything its subscribers reference) outlives the figure. Call this after
+    ``plt.close(fig)``; it does nothing if the event channel is already gone. Unlike
+    ``mne.fixes._close_event``, other ``close_event`` callbacks are not called.
+
+    Parameters
+    ----------
+    fig : matplotlib.figure.Figure | None
+        The closed figure. If None, clean up all matplotlib figures.
+    """
     import matplotlib.figure
 
     for key in list(_event_channels):  # we might remove keys as we go
         if isinstance(key, matplotlib.figure.FigureBase):
+            if fig is not None and key.canvas is not fig.canvas:
+                continue
+            if key not in _event_channels:  # shared a canvas with an earlier key
+                continue
             for cb in key.canvas.callbacks.callbacks["close_event"].values():
                 cb = cb()  # get the true ref
                 if isinstance(cb, partial) and cb.func is _delete_event_channel:

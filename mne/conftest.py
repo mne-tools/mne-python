@@ -1195,6 +1195,40 @@ def brain_gc(request):
         snap.thaw()  # no-op once assert_no_new() has thawed
 
 
+@pytest.fixture()
+def mpl_gc(request):
+    """Ensure that matplotlib figures can be properly garbage collected."""
+    import matplotlib.pyplot as plt
+    from matplotlib.figure import Figure
+
+    # GUI backends (e.g., for interactive debugging) can keep figures alive themselves
+    if plt.get_backend().lower() != "agg":
+        yield
+        return
+
+    from mne.viz.topomap import _no_op_axes
+    from mne.viz.ui_events import _cleanup_agg
+
+    _no_op_axes()  # cached on first use, so its figure is meant to stay alive
+    snap = Snapshot(Figure, label="matplotlib", freeze=True)  # see brain_gc
+    try:
+        yield
+        # Only clean up after figures that were left open: the code under test is
+        # responsible for the ones that it closed
+        for num in plt.get_fignums():
+            fig = plt.figure(num)
+            plt.close(fig)
+            _cleanup_agg(fig)
+            del fig
+        if _test_passed(request):
+            # assert_no_new collects once, but figures with blitted widgets need two:
+            # freeing the widget runs a finalizer that then releases the canvas
+            gc.collect()
+            snap.assert_no_new("after", request=request)
+    finally:
+        snap.thaw()
+
+
 _files = list()
 # Per-nodeid total duration (setup + call + teardown) and whether any phase was an
 # unexpected skip. Accumulated in pytest_runtest_logreport because under pytest-xdist
