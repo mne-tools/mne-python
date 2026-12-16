@@ -1746,21 +1746,28 @@ class EpochAnnotationsMixin:
         annot_starts = self._annotations.onset
         annot_stops = annot_starts + self._annotations.duration
 
-        # Epochs can be reordered. Search in time order, then append to the
-        # original epoch indices in annotation order.
-        order = np.argsort(epoch_tzeros)
-        # Preserve overlap behavior for negative annotation durations.
-        first = np.searchsorted(
-            epoch_stops[order], np.minimum(annot_starts, annot_stops), side="left"
+        # Search epochs chronologically while preserving their original order.
+        epoch_order = np.argsort(epoch_tzeros)
+
+        # Normalize search bounds without changing negative durations in the output.
+        first_epoch = np.searchsorted(
+            epoch_stops[epoch_order],
+            np.minimum(annot_starts, annot_stops),
+            side="left",
         )
-        last = np.searchsorted(
-            epoch_starts[order], np.maximum(annot_starts, annot_stops), side="right"
+        past_last_epoch = np.searchsorted(
+            epoch_starts[epoch_order],
+            np.maximum(annot_starts, annot_stops),
+            side="right",
         )
-        last[np.isnan(annot_starts) | np.isnan(annot_stops)] = 0
+
+        # Annotations with undefined boundaries cannot overlap an epoch.
+        past_last_epoch[np.isnan(annot_starts) | np.isnan(annot_stops)] = 0
+
         for idx, (start, stop) in enumerate(zip(annot_starts, annot_stops)):
-            for epo_ix in order[first[idx] : last[idx]]:
-                # Touching intervals do not overlap, but a point annotation
-                # or a single-sample epoch includes both endpoints.
+            candidates = epoch_order[first_epoch[idx] : past_last_epoch[idx]]
+            for epo_ix in candidates:
+                # Exclude touching intervals unless either interval is a point.
                 if (
                     start < stop
                     and epoch_starts[epo_ix] < epoch_stops[epo_ix]
