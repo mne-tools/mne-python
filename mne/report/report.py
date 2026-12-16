@@ -3669,10 +3669,6 @@ class Report:
             Dictionary of keyword arguments to pass to
             :class:`mne.SourceEstimate.plot`. Only used when plotting in 3D
             mode.
-            Note that the default ``stc_plot_kwargs["size"] = (450, 450)``.
-            The ``width`` parameter will be constrained to
-            ``min(size[1], self.img_max_width)`` if ``self.img_max_width``
-            is not ``None``.
 
             .. versionadded:: 0.24.0
         topomap_kwargs : dict | None

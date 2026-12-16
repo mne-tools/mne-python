@@ -839,6 +839,7 @@ class Annotations:
             converted to :class:`pandas.Timestamp` values, relative to
             ``raw.info['meas_date']`` and offset by ``raw.first_samp``.
             Default is ``None`` unless specified otherwise.
+            Default is ``datetime``.
 
             .. versionadded:: 1.7
 

@@ -2965,22 +2965,8 @@ montage_units : str
     .. versionadded:: 1.3
 """
 
-docdict["morlet_reference"] = r"""
+docdict["morlet_reference"] = """
 The Morlet wavelets follow the formulation in :footcite:t:`Tallon-BaudryEtAl1997`.
-Convolution of a signal with a Morlet wavelet will impose temporal smoothing
-that is determined by the duration of the wavelet. In MNE-Python, the duration
-of the wavelet is determined by the ``sigma`` parameter, which gives the
-standard deviation of the wavelet's Gaussian envelope (our wavelets extend to
-±5 standard deviations to ensure values very close to zero at the endpoints).
-Some authors (e.g., :footcite:t:`Cohen2019`) recommend specifying and reporting
-wavelet duration in terms of the full-width half-maximum (FWHM) of the
-wavelet's Gaussian envelope. The FWHM is related to ``sigma`` by the following
-identity: :math:`\mathrm{FWHM} = \sigma \times 2 \sqrt{2 \ln{2}}` (or the
-equivalent in Python code: ``fwhm = sigma * 2 * np.sqrt(2 * np.log(2))``).
-If ``sigma`` is not provided, it is computed from ``n_cycles`` as
-:math:`\frac{\mathtt{n\_cycles}}{2 \pi f}` where :math:`f` is the frequency of
-the wavelet oscillation (given by ``freqs``). Thus when ``sigma=None`` the FWHM
-will be given by
 """
 
 docdict["moving"] = """
@@ -4737,10 +4723,6 @@ stc_plot_kwargs : dict
     Dictionary of keyword arguments to pass to
     :class:`mne.SourceEstimate.plot`. Only used when plotting in 3D
     mode.
-    Note that the default ``stc_plot_kwargs["size"] = (450, 450)``.
-    The ``width`` parameter will be constrained to
-    ``min(size[1], self.img_max_width)`` if ``self.img_max_width``
-    is not ``None``.
 """
 
 docdict["stc_true_metric"] = """

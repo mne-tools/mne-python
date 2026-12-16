@@ -2103,6 +2103,10 @@ def make_inverse_operator(
         It can also be a :class:`dict` containing keyword arguments to pass to
         :func:`mne.forward.compute_depth_prior` (see docstring for details and
         defaults).
+        This is effectively ignored when ``method='eLORETA'``.
+
+        .. versionchanged:: 0.20
+            Depth bias ignored for ``method='eLORETA'``.
     fixed : bool | 'auto'
         Use fixed source orientations normal to the cortical mantle. If True,
         the loose parameter must be ``"auto"`` or ``0``. If ``'auto'``, the loose value
