@@ -49,6 +49,9 @@ mkdir -p ~/.local/bin
 ln -s ~/python_env/bin/python ~/.local/bin/python
 echo "BASH_ENV:"
 cat $BASH_ENV
+# mne-qt-browser reads antialiasing only from its QSettings file
+mkdir -p ~/.config/mne-tools
+printf '[General]\nantialiasing=true\n' > ~/.config/mne-tools/mne-qt-browser.conf
 mkdir -p ~/mne_data
 # Must exist before save_cache runs, even if nothing ever compiles into it
 mkdir -p ~/.cache/mne-numba
