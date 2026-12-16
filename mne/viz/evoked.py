@@ -807,8 +807,8 @@ def _plot_lines(
                     line.set_zorder(2)
                     if spatial_colors is True:
                         line.set_linestyle("--")
-                        line.set_linewidth(max(3 * linewidth, 1.5))
-            ax.set_ylabel(ch_unit)
+                         if psd:
+                            line.set_linewidth(max(3 * linewidth, 1.5))
             texts.append(
                 ax.text(
                     0,
