@@ -809,6 +809,7 @@ def _plot_lines(
                         line.set_linestyle("--")
                         if psd:
                             line.set_linewidth(max(3 * linewidth, 1.5))
+            ax.set_ylabel(ch_unit)
             texts.append(
                 ax.text(
                     0,
