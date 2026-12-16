@@ -676,16 +676,18 @@ def test_plot_raw_scroll(raw, browser_backend):
     fig2._fake_keypress("pagedown")
     assert (fig.mne.ch_start, fig.mne.n_channels) == (1, 2)
     names = list(fig.mne.ch_names[fig.mne.ch_order])
-    for ch_names in ([names[5], "foo", names[2]], []):  # span shown, [] ignored
+    # the span is shown, but unknown names or [] (clear selection) are ignored
+    for ch_names in ([names[5], names[2]], [names[0], "foo"], []):
         ui_events.publish(fig2, ui_events.ChannelsSelect(ch_names=ch_names))
         for f in (fig, fig2):
             assert (f.mne.ch_start, f.mne.n_channels) == (2, 4)
             assert f._get_ticklabels("y") == names[2:6]
-    fig._fake_keypress("home")  # zoom in
-    fig._fake_keypress("right")
+    fig2._fake_keypress("home")  # zoom in
+    fig2._fake_keypress("right")
     assert fig2.mne.first_time == raw.first_time > 0
-    assert fig2.mne.t_start - fig2.mne.first_time == pytest.approx(fig.mne.t_start)
-    assert fig2.mne.duration == pytest.approx(fig.mne.duration) == 8
+    assert fig2.mne.t_start - fig2.mne.first_time == pytest.approx(0.2)
+    assert fig.mne.t_start == pytest.approx(0.2)
+    assert fig.mne.duration == pytest.approx(fig2.mne.duration) == 0.8
     # vline (clicked, then published) in raw.times, time range including first_samp
     fig._fake_click((0.5, 0.98))
     for time in (None, 2.0):

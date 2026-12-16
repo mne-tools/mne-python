@@ -798,7 +798,7 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
                 denom = 1 if key.startswith("shift") else self.mne.n_epochs
             else:
                 denom = 1 if key.startswith("shift") else 4
-            t_max = last_time - self.mne.duration
+            t_max = self.mne.first_time + last_time - self.mne.duration
             t_start = self.mne.t_start + direction * self.mne.duration / denom
             self.mne.t_start = np.clip(t_start, self.mne.first_time, t_max)
             if self.mne.t_start != old_t_start:
@@ -847,8 +847,8 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
                 new_dur = self.mne.duration * dur_delta
             self.mne.duration = np.clip(new_dur, min_dur, last_time)
             if self.mne.duration != old_dur:
-                if self.mne.t_start + self.mne.duration > last_time:
-                    self.mne.t_start = last_time - self.mne.duration
+                t_max = self.mne.first_time + last_time - self.mne.duration
+                self.mne.t_start = min(self.mne.t_start, t_max)
                 self._update_hscroll()
                 self._redraw(annotations=True, skip_hscroll=True)
         elif key == "?":  # help window

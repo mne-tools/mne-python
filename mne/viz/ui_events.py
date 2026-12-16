@@ -336,8 +336,9 @@ class ChannelsSelect(UIEvent):
     Notes
     -----
     The :meth:`~mne.io.Raw.plot` and :meth:`~mne.Epochs.plot` browsers publish the
-    channels they show, and on receipt scroll to show the span of the channels they
-    know (unless in butterfly mode or grouping channels by selection or position).
+    channels they show, and on receipt scroll to show the span of the given channels.
+    They ignore the event if they do not show all of the given channels, or if in
+    butterfly mode or grouping channels by selection or position.
     """
 
     ch_names: list[str]

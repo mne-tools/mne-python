@@ -634,9 +634,12 @@ class BrowserBase(ABC):
         """Convert ChannelsSelect.ch_names to (ch_start, n_channels) or None."""
         if self.mne.butterfly or getattr(self.mne, "ch_selections", None) is not None:
             return None
-        ixs = np.flatnonzero(np.isin(self.mne.ch_names[self.mne.ch_order], ch_names))
-        if not len(ixs):  # unknown names, or an empty list (clear selection)
+        names = self.mne.ch_names[self.mne.ch_order]
+        # ignore an empty list (clear selection), or any unknown names (the publisher
+        # shows other channels, e.g., ICA sources vs. sensors)
+        if not len(ch_names) or not np.isin(ch_names, names).all():
             return None
+        ixs = np.flatnonzero(np.isin(names, ch_names))
         return int(ixs[0]), int(ixs[-1] - ixs[0] + 1)
 
     def _ui_publish_view(self):
