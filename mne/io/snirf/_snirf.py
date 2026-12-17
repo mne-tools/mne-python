@@ -303,8 +303,8 @@ class RawSNIRF(BaseRaw):
                 "sourcePos3D" in dat["nirs/probe"]
             ):
                 # If 3D positions are available they are used even if 2D exists
-                detPos3D = np.array(dat.get("nirs/probe/detectorPos3D"))
-                srcPos3D = np.array(dat.get("nirs/probe/sourcePos3D"))
+                detPos3D = _read_optode_positions(dat["nirs/probe/detectorPos3D"], 3)
+                srcPos3D = _read_optode_positions(dat["nirs/probe/sourcePos3D"], 3)
             elif ("detectorPos2D" in dat["nirs/probe"]) & (
                 "sourcePos2D" in dat["nirs/probe"]
             ):
@@ -320,8 +320,8 @@ class RawSNIRF(BaseRaw):
                     "using the set_montage() function."
                 )
 
-                detPos2D = np.array(dat.get("nirs/probe/detectorPos2D"))
-                srcPos2D = np.array(dat.get("nirs/probe/sourcePos2D"))
+                detPos2D = _read_optode_positions(dat["nirs/probe/detectorPos2D"], 2)
+                srcPos2D = _read_optode_positions(dat["nirs/probe/sourcePos2D"], 2)
                 # Set the third dimension to zero. See gh#9308
                 detPos3D = np.append(detPos2D, np.zeros((detPos2D.shape[0], 1)), axis=1)
                 srcPos3D = np.append(srcPos2D, np.zeros((srcPos2D.shape[0], 1)), axis=1)
@@ -700,6 +700,17 @@ class RawSNIRF(BaseRaw):
             one = dat["/nirs/data1/dataTimeSeries"][start:stop].T
 
         _mult_cal_one(data, one, idx, cals, mult)
+
+
+def _read_optode_positions(dataset, ndim):
+    """Read optode positions with one row per optode."""
+    positions = np.array(dataset)
+    # Some exporters store a single optode as a vector or a column.
+    # Put its coordinates in one row so subsequent indexing selects
+    # the complete position of that optode.
+    if positions.shape in ((ndim,), (ndim, 1)):
+        positions = positions.reshape(1, ndim)
+    return positions
 
 
 # Helper function for when the numpy array has shape (), i.e. just one element.
