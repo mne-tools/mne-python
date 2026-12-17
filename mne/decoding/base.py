@@ -10,6 +10,8 @@ from functools import partial
 from inspect import Parameter, signature
 
 import numpy as np
+
+from ._check import _sklearn  # noqa: F401, isort: skip
 from sklearn import model_selection as models
 from sklearn.base import (  # noqa: F401
     BaseEstimator,
@@ -23,7 +25,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import check_scoring
 from sklearn.model_selection import KFold, StratifiedKFold, check_cv
 from sklearn.utils import indexable
-from sklearn.utils.validation import check_is_fitted
+from sklearn.utils.validation import check_is_fitted, validate_data
 
 from .._fiff.meas_info import Info
 from ..parallel import parallel_func
@@ -40,7 +42,6 @@ from ..utils import (
     warn,
 )
 from ..utils.check import check_fname
-from ._fixes import validate_data
 from ._ged import (
     _handle_restr_mat,
     _is_cov_pos_semidef,
@@ -464,7 +465,6 @@ class LinearModel(MetaEstimatorMixin, BaseEstimator):
         "predict",
         "predict_proba",
         "predict_log_proba",
-        "_estimator_type",  # TODO VERSION remove on sklearn 1.6+
         "decision_function",
         "score",
         "classes_",
@@ -514,12 +514,6 @@ class LinearModel(MetaEstimatorMixin, BaseEstimator):
                     "(classifier or regressor)"
                 )
 
-        # TODO VERSION remove on sklearn 1.6+
-        try:
-            self._check_n_features(X, reset=True)
-        except AttributeError:
-            pass
-
     def fit(self, X, y, **fit_params):
         """Estimate the coefficients of the linear model.
 
@@ -547,7 +541,7 @@ class LinearModel(MetaEstimatorMixin, BaseEstimator):
         self.model_ = (
             clone(self.model)
             if self.model is not None
-            else LogisticRegression(solver="liblinear", random_state=0)
+            else LogisticRegression(random_state=0)
         )
         self.model_.fit(X, y, **fit_params)
 

@@ -1,0 +1,20 @@
+{
+  "merge_commit_sha": "d236489112a5a38df38f3912e0ab2398931d858f",
+  "authors": [
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com",
+      "l": "larsoner"
+    }
+  ],
+  "changes": {
+    "mne/viz/_figure.py": {
+      "a": 6,
+      "d": 3
+    },
+    "mne/viz/tests/test_raw.py": {
+      "a": 15,
+      "d": 0
+    }
+  }
+}

@@ -24,9 +24,7 @@ from sklearn.svm import SVC
 from mne.decoding.search_light import GeneralizingEstimator, SlidingEstimator
 from mne.decoding.tests._sklearn import parametrize_with_checks
 from mne.decoding.transformer import Vectorizer
-from mne.utils import check_version, use_log_level
-
-NEW_MULTICLASS_SAMPLE_WEIGHT = check_version("sklearn", "1.4")
+from mne.utils import use_log_level
 
 
 def make_data():
@@ -44,7 +42,7 @@ def make_data():
 
 def test_search_light_basic():
     """Test SlidingEstimator."""
-    logreg = OneVsRestClassifier(LogisticRegression(solver="liblinear", random_state=0))
+    logreg = OneVsRestClassifier(LogisticRegression(random_state=0))
 
     X, y = make_data()
     n_epochs, _, n_time = X.shape
@@ -54,7 +52,7 @@ def test_search_light_basic():
         sl.fit(X, y)
     sl = SlidingEstimator(Ridge(random_state=0))
     assert not is_classifier(sl)
-    sl = SlidingEstimator(LogisticRegression(solver="liblinear", random_state=0))
+    sl = SlidingEstimator(LogisticRegression(random_state=0))
     assert is_classifier(sl.base_estimator)
     assert is_classifier(sl)
     # fit
@@ -100,11 +98,7 @@ def test_search_light_basic():
     with pytest.raises(ValueError, match="for two-class"):
         sl.score(X, y)
     # But check that valid ones should work with new enough sklearn
-    kwargs = dict()
-    if check_version("sklearn", "1.4"):
-        kwargs["response_method"] = "predict_proba"
-    else:
-        kwargs["needs_proba"] = True
+    kwargs = dict(response_method="predict_proba")
     if "multi_class" in signature(roc_auc_score).parameters:
         scoring = make_scorer(roc_auc_score, multi_class="ovo", **kwargs)
         sl = SlidingEstimator(logreg, scoring=scoring)
@@ -136,11 +130,7 @@ def test_search_light_basic():
     assert score_sl.dtype == np.dtype(float)
 
     # Check that scoring was applied adequately
-    kwargs = dict()
-    if check_version("sklearn", "1.4"):
-        kwargs["response_method"] = ("decision_function", "predict_proba")
-    else:
-        kwargs["needs_threshold"] = True
+    kwargs = dict(response_method=("decision_function", "predict_proba"))
     scoring = make_scorer(roc_auc_score, **kwargs)
     score_manual = [
         scoring(est, x, y) for est, x in zip(sl1.estimators_, X.transpose(2, 0, 1))
@@ -194,25 +184,16 @@ def test_search_light_basic():
 @pytest.fixture()
 def metadata_routing():
     """Temporarily enable metadata routing for new sklearn."""
-    if NEW_MULTICLASS_SAMPLE_WEIGHT:
-        sklearn.set_config(enable_metadata_routing=True)
+    sklearn.set_config(enable_metadata_routing=True)
     yield
-    if NEW_MULTICLASS_SAMPLE_WEIGHT:
-        sklearn.set_config(enable_metadata_routing=False)
+    sklearn.set_config(enable_metadata_routing=False)
 
 
 def test_generalization_light(metadata_routing):
     """Test GeneralizingEstimator."""
-    if NEW_MULTICLASS_SAMPLE_WEIGHT:
-        clf = LogisticRegression(random_state=0)
-        clf.set_fit_request(sample_weight=True)
-        logreg = OneVsRestClassifier(clf)
-    else:
-        logreg = LogisticRegression(
-            solver="liblinear",
-            random_state=0,
-            multi_class="ovr",
-        )
+    clf = LogisticRegression(random_state=0)
+    clf.set_fit_request(sample_weight=True)
+    logreg = OneVsRestClassifier(clf)
 
     X, y = make_data()
     n_epochs, _, n_time = X.shape
@@ -304,7 +285,7 @@ def test_search_light_axis(estimator_class):
     X, y = make_data()
     X = X[:20, :3, :4]
     X_moved = np.moveaxis(X, 1, -1)
-    base_estimator = LogisticRegression(solver="liblinear", random_state=0)
+    base_estimator = LogisticRegression(random_state=0)
     reference = estimator_class(base_estimator).fit(X_moved, y[:20])
     estimator = estimator_class(base_estimator, axis=1).fit(X, y[:20])
 
@@ -340,8 +321,6 @@ def test_gl_score_branches(scoring, est_name, method):
     X = rng.standard_normal((n_trials, n_sensors, n_iter))
     y = rng.integers(0, 3 if scoring == "roc_auc_multiclass" else 2, n_trials)
     per_slice = scoring in ("neg_log_loss", "roc_auc_multiclass", "accuracy_kwargs")
-    # liblinear is binary-only, switch to lbfgs for the multi-class case.
-    solver = "lbfgs" if scoring == "roc_auc_multiclass" else "liblinear"
     if scoring == "roc_auc_multiclass":
         scoring = make_scorer(
             roc_auc_score, response_method="predict_proba", multi_class="ovr"
@@ -355,7 +334,7 @@ def test_gl_score_branches(scoring, est_name, method):
     est = (
         Ridge(random_state=0)
         if est_name == "ridge"
-        else LogisticRegression(solver=solver, random_state=0)
+        else LogisticRegression(random_state=0)
     )
     gl = GeneralizingEstimator(est, scoring=scoring).fit(X, y)
 

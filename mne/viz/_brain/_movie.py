@@ -258,7 +258,7 @@ class _MovieMixin:
         -----
         Used by movie and image sequence saving functions.
         """
-        current_time_idx = self._data["time_idx"]
+        current_time_idx = self._data.time_idx
         for ii, idx in enumerate(time_idx):
             self.set_time_point(idx)
             if callback is not None:

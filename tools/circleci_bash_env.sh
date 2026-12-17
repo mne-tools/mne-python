@@ -3,15 +3,13 @@
 set -e
 set -o pipefail
 
-# The regional EC2 mirror started 503ing on 2026-09-04 and apt spins on it for ~10 min before
-# giving up, so fall back to the canonical one; self-healing, and removable once it is reliable
-if ! curl -fsS --max-time 10 -o /dev/null "http://us-east-1.ec2.archive.ubuntu.com/ubuntu/dists/$(lsb_release -cs)/Release"; then
-    echo "Regional apt mirror is unhealthy, falling back to archive.ubuntu.com"
-    sudo sed -i 's|//[a-z0-9-]*\.ec2\.archive\.ubuntu\.com|//archive.ubuntu.com|g' \
-        /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null || true
-fi
+# The regional EC2 mirror has been unreliable since 2026-09-04 (503s on the index, and later on
+# individual packages while the index was fine), so always use the canonical one
+sudo sed -i 's|//[a-z0-9-]*\.ec2\.archive\.ubuntu\.com|//archive.ubuntu.com|g' \
+    /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null || true
 # timeout: setup_xvfb.sh runs apt itself, so it can stall the same way the calls below can
-curl -fsSL https://raw.githubusercontent.com/mne-tools/mne-tools/main/tools/setup_xvfb.sh | timeout 600 bash
+# -e: piping to bash ignores the script's shebang flags, so a failed apt install would be ignored
+curl -fsSL https://raw.githubusercontent.com/mne-tools/mne-tools/main/tools/setup_xvfb.sh | timeout 600 bash -e
 # Need different installs for 24.04 and 26.04
 if [[ $(lsb_release -rs) == "26.04" ]]; then
     EXTRA_DEPS="libgvplugin-neato-layout8"
@@ -51,6 +49,9 @@ mkdir -p ~/.local/bin
 ln -s ~/python_env/bin/python ~/.local/bin/python
 echo "BASH_ENV:"
 cat $BASH_ENV
+# mne-qt-browser reads antialiasing only from its QSettings file
+mkdir -p ~/.config/mne-tools
+printf '[General]\nantialiasing=true\n' > ~/.config/mne-tools/mne-qt-browser.conf
 mkdir -p ~/mne_data
 # Must exist before save_cache runs, even if nothing ever compiles into it
 mkdir -p ~/.cache/mne-numba

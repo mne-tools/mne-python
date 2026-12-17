@@ -221,10 +221,16 @@ class RawSNIRF(BaseRaw):
             if sampling_rate == 0:
                 warn("Unable to extract sample rate from SNIRF file.")
 
-            # Extract wavelengths
-            fnirs_wavelengths = np.array(dat.get("nirs/probe/wavelengths"))
-            fnirs_wavelengths = [int(w) for w in fnirs_wavelengths]
-            if len(fnirs_wavelengths) < 2:
+            # Extract wavelengths, which processed data other than dOD does not use
+            needs_wavelengths = snirf_data_type != SNIRF_PROCESSED or any(
+                _correct_shape(np.array(ml["dataTypeLabel"]))[0].lower() == b"dod"
+                for name, ml in dat["nirs/data1"].items()
+                if "measurementList" in name
+            )
+            fnirs_wavelengths = np.atleast_1d(dat.get("nirs/probe/wavelengths", []))
+            if needs_wavelengths:
+                fnirs_wavelengths = [int(w) for w in fnirs_wavelengths]
+            if needs_wavelengths and len(fnirs_wavelengths) < 2:
                 raise RuntimeError(
                     f"The data contains "
                     f"{len(fnirs_wavelengths)}"
@@ -327,16 +333,10 @@ class RawSNIRF(BaseRaw):
                     "location information"
                 )
 
-            # Uniform scale factor assumed here!
-            snirf_data_unit = np.array(
-                dat.get("nirs/data1/measurementList1/dataUnit", b"")
-            )
-            snirf_data_unit = snirf_data_unit.item().decode("utf-8")
-            scale = _get_dataunit_scaling(snirf_data_unit)
-
             chnames = []
             ch_types = []
             ch_cals = []
+            misc_labels = set()
             for chan in channels:
                 ch_root = f"nirs/data1/{chan}"
                 src_idx = int(
@@ -346,7 +346,7 @@ class RawSNIRF(BaseRaw):
                     _correct_shape(np.array(dat.get(f"{ch_root}/detectorIndex")))[0]
                 )
                 ch_name = f"{sources[src_idx]}_{detectors[det_idx]}"
-                ch_cal = scale
+                ch_cal = None  # set from this channel's dataUnit below
 
                 if snirf_data_type in (
                     SNIRF_CW_AMPLITUDE,
@@ -399,6 +399,7 @@ class RawSNIRF(BaseRaw):
                     )[0].decode("UTF-8")
 
                     # Convert between SNIRF processed names and MNE type names
+                    suffix = dt_id
                     dt_id = dt_id.lower().replace("dod", "fnirs_od")
 
                     if dt_id == "fnirs_od":
@@ -408,21 +409,37 @@ class RawSNIRF(BaseRaw):
                             )[0]
                         )
                         suffix = str(fnirs_wavelengths[wve_idx - 1])
+                    elif dt_id in ("hbo", "hbr"):
+                        suffix = dt_id
                     else:
-                        if dt_id not in ("hbo", "hbr"):
-                            raise RuntimeError(
-                                "read_raw_snirf can only handle processed "
-                                "data in the form of optical density or "
-                                f"HbO/HbR, but got type f{dt_id}"
-                            )
-                        suffix = dt_id.lower()
+                        # e.g. HbT or StO2, which have no MNE channel type
+                        misc_labels.add(suffix)
+                        dt_id = "misc"
                     ch_name = f"{ch_name} {suffix}"
                     ch_type = dt_id
+                if ch_cal is None:
+                    # dataUnit is per channel in SNIRF, and a processed file
+                    # can mix units (e.g. HbO in uM next to StO2 in %)
+                    snirf_data_unit = np.array(dat.get(f"{ch_root}/dataUnit", b""))
+                    snirf_data_unit = snirf_data_unit.item().decode("utf-8")
+                    if ch_type == "misc":
+                        # No MNE base unit: convert when the unit has an MNE
+                        # equivalent (e.g. HbT in uM), else keep stored values
+                        try:
+                            ch_cal = _get_dataunit_scaling(snirf_data_unit)
+                        except RuntimeError:
+                            ch_cal = 1.0
+                    else:
+                        ch_cal = _get_dataunit_scaling(snirf_data_unit)
                 chnames.append(ch_name)
                 ch_types.append(ch_type)
                 ch_cals.append(ch_cal)
                 del ch_root, ch_name, ch_type, ch_cal
-            del scale
+            if misc_labels:
+                warn(
+                    "MNE has no channel type for processed SNIRF data labeled "
+                    f"{sorted(misc_labels)}, these channels will be read as misc."
+                )
 
             # Create mne structure
             info = create_info(chnames, sampling_rate, ch_types=ch_types)
@@ -534,7 +551,7 @@ class RawSNIRF(BaseRaw):
                         info["chs"][idx]["loc"][10] = fnirs_moment_orders[
                             moment_idx - 1
                         ]
-                elif snirf_data_type == SNIRF_PROCESSED:
+                elif ch_types[idx] in ("hbo", "hbr"):
                     hb_id = (
                         np.array(dat.get(f"{ch_root}/dataTypeLabel"))
                         .item()
@@ -672,7 +689,8 @@ class RawSNIRF(BaseRaw):
             self.set_annotations(annot, emit_warning=False)
 
         # Validate that the fNIRS info is correctly formatted
-        _validate_nirs_info(self.info)
+        if set(ch_types) != {"misc"}:
+            _validate_nirs_info(self.info)
 
     def _read_segment_file(self, data, idx, fi, start, stop, cals, mult):
         """Read a segment of data from a file."""
@@ -726,7 +744,7 @@ def _get_dataunit_scaling(unit):
 
     MNE base units: mol/L for hemoglobin, V for amplitude/voltage.
     """
-    if unit == "":
+    if unit == "" or unit.lower() == "a.u.":
         return 1.0
 
     # Legacy shorthand: [prefix]M where M = mol/L

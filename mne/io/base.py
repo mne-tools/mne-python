@@ -845,6 +845,14 @@ class BaseRaw(
         -------
         self : instance of Raw
             The raw object with annotations.
+
+        Notes
+        -----
+        When ``raw.info['meas_date'] is None`` and ``raw.first_samp != 0``,
+        ``annotations`` with ``orig_time=None`` are assumed to be relative to
+        ``raw.first_samp``, so ``raw.first_time`` is added to ``onset``. See
+        the :class:`~mne.Annotations` warning for how to reattach annotations
+        saved separately on a cropped ``Raw`` without shifting ``onset``.
         """
         meas_date = _handle_meas_date(self.info["meas_date"])
         if annotations is None:
@@ -872,12 +880,16 @@ class BaseRaw(
                 new_annotations.crop(0, annotation_end, emit_warning=emit_warning)
                 new_annotations.onset += self._first_time
             else:
-                tmin = meas_date + timedelta(0, self._first_time)
-                tmax = tmin + timedelta(seconds=annotation_end)
-                new_annotations.crop(tmin=tmin, tmax=tmax, emit_warning=emit_warning)
-                new_annotations.onset -= (
-                    meas_date - new_annotations.orig_time
-                ).total_seconds()
+                delta = (meas_date - new_annotations.orig_time).total_seconds()
+                tmin = delta + self._first_time
+                tmax = tmin + annotation_end
+                new_annotations.crop(
+                    tmin=tmin,
+                    tmax=tmax,
+                    emit_warning=emit_warning,
+                    use_orig_time=False,
+                )
+                new_annotations.onset -= delta
             new_annotations._orig_time = meas_date
 
             self._annotations = new_annotations
@@ -976,6 +988,9 @@ class BaseRaw(
 
     def _getitem(self, item, return_times=True):
         sel, start, stop = self._parse_get_set_params(item)
+        return BaseRaw._get_data_segment(self, sel, start, stop, return_times)
+
+    def _get_data_segment(self, sel, start, stop, return_times):
         if self.preload:
             assert self._data is not None
             data = self._data[sel, start:stop]
@@ -1177,13 +1192,20 @@ class BaseRaw(
                     )
                 )
                 data = np.zeros((len(picks), n_kept))
-                times = np.zeros(data.shape[1])
+                times = np.zeros(data.shape[1]) if return_times else None
                 idx = 0
                 for start, stop in zip(starts, stops):  # get the data
                     if start == stop:
                         continue
                     end = idx + stop - start
-                    data[:, idx:end], times[idx:end] = self[picks, start:stop]
+                    if times is not None:
+                        data[:, idx:end], times[idx:end] = self._get_data_segment(
+                            picks, start, stop, return_times=True
+                        )
+                    else:
+                        data[:, idx:end] = self._get_data_segment(
+                            picks, start, stop, return_times=False
+                        )
                     idx = end
             else:
                 msg = (
@@ -2213,6 +2235,7 @@ class BaseRaw(
                 include_tmax=include_tmax,
             )
         )[0][[0, -1]]
+        end_cropped = smax < self.n_times - 1
         cumul_lens = np.concatenate(([0], np.array(self._raw_lengths, dtype="int")))
         cumul_lens = np.cumsum(cumul_lens)
         keepers = np.logical_and(
@@ -2252,6 +2275,16 @@ class BaseRaw(
             # set_annotations will put it back.
             annotations.onset -= self.first_time
         self.set_annotations(annotations, False)
+        # When the end was cropped, drop annotations starting after the new last
+        # sample (#9383). This is not done in set_annotations() (or when the end is
+        # untouched) because file readers (e.g. EDF/BDF) legitimately store
+        # end-of-recording annotations at n_times / sfreq that must be preserved.
+        if end_cropped:
+            bad = np.where(
+                self.annotations.onset - self._first_time
+                > (self.n_times - 0.5) / self.info["sfreq"]
+            )[0]
+            self.annotations.delete(bad)
         return self
 
     @verbose_static()
@@ -2371,10 +2404,15 @@ class BaseRaw(
             Large raw files are automatically split into multiple pieces. This
             parameter specifies the maximum size of each piece. If the
             parameter is an integer, it specifies the size in Bytes. It is
-            also possible to pass a human-readable string, e.g., 100MB.
+            also possible to pass a human-readable string ending with ``"MB"``,
+            ``"GB"``, ``"MiB"``, or ``"GiB"`` (all parsed as binary powers of
+            two, e.g., ``"100MiB"`` or ``"100MB"``).
 
-            .. note:: Due to FIFF file limitations, the maximum split
-                      size is 2GB.
+            .. note:: Due to 32-bit FIFF file limitations, the maximum split
+                      size is 2 GiB (``"2GB"`` or ``"2GiB"``, ~2.15 GB in base
+                      10). Near this limit, MaxFilter may reject the resulting
+                      raw FIF file; pass a smaller value such as ``"1900MiB"``,
+                      ``"1.9GiB"``, or ``int(2e9)`` to leave headroom.
         split_naming : 'neuromag' | 'bids'
             When splitting files, append a filename partition with the appropriate
             naming schema. For ``'neuromag'``, a split file ``fname.fif`` will be named
@@ -2673,6 +2711,7 @@ class BaseRaw(
         splash: bool = True,
         verbose: bool | str | int | None = None,
         figure_class: type | None = None,
+        overlay: "BaseRaw | None" = None,
     ) -> "Figure | MNEQtBrowser":
         """Plot raw data.
 
@@ -2922,6 +2961,15 @@ class BaseRaw(
             used to pass a subclass in order to customize the plot. This parameter
             requires cooperation from the backend, and is currently only supported by
             the ``matplotlib`` backend.
+        overlay : instance of Raw | None
+            Another :class:`~mne.io.Raw` instance representing an equivalent
+            recording span (matching number of time points, sampling frequency,
+            ``first_samp``, and channel names) whose traces will be
+            superimposed on top of ``raw``. Useful for comparing processed vs.
+            unprocessed data on identical scales. Requires the ``matplotlib``
+            backend or ``mne-qt-browser`` 0.7.6 or newer.
+
+            .. versionadded:: 1.14
 
         Returns
         -------
@@ -3015,6 +3063,7 @@ class BaseRaw(
             splash=splash,
             verbose=verbose,
             figure_class=figure_class,
+            overlay=overlay,
         )
 
     @property

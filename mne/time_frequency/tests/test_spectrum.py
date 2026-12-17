@@ -38,6 +38,8 @@ def test_compute_psd_errors(raw):
         raw.compute_psd(foo=None)
     with pytest.raises(TypeError, match="keyword arguments foo, bar for"):
         raw.compute_psd(foo=None, bar=None)
+    with pytest.raises(ValueError, match="`return_generator=True` is not supported"):
+        raw.compute_psd(return_generator=True)
     raw.set_annotations(Annotations(onset=0.01, duration=0.01, description="bad_foo"))
     with pytest.raises(NotImplementedError, match='Cannot use method="multitaper"'):
         raw.compute_psd(method="multitaper", reject_by_annotation=True)
@@ -648,6 +650,20 @@ def test_spectrum_array_errors():
     # test mismatching number of frequencies
     with pytest.raises(ValueError, match=r"number of frequencies.*number of elements"):
         EpochsSpectrumArray(data[:, :, :-1], info, freqs, dim_names=dim_names)
+    # test negative frequencies
+    bad_freqs = freqs.copy()
+    bad_freqs[0] = -1.0
+    with pytest.raises(ValueError, match="Frequencies must be non-negative"):
+        SpectrumArray(data[0, :, :], info, bad_freqs, dim_names=("channel", "freq"))
+    with pytest.raises(ValueError, match="Frequencies must be non-negative"):
+        EpochsSpectrumArray(data, info, bad_freqs, dim_names=dim_names)
+    # test frequencies exceeding Nyquist
+    bad_freqs = freqs.copy()
+    bad_freqs[-1] = sfreq / 2 + 1.0
+    with pytest.raises(ValueError, match="cannot exceed the Nyquist frequency"):
+        SpectrumArray(data[0, :, :], info, bad_freqs, dim_names=("channel", "freq"))
+    with pytest.raises(ValueError, match="cannot exceed the Nyquist frequency"):
+        EpochsSpectrumArray(data, info, bad_freqs, dim_names=dim_names)
 
 
 @pytest.mark.parametrize(

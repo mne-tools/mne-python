@@ -365,7 +365,7 @@ def test_regularized_csp(ch_type, rank, reg):
     clf = make_pipeline(
         sc,
         csp,
-        LinearModel(LogisticRegression(solver="liblinear", random_state=0)),
+        LinearModel(LogisticRegression(random_state=0)),
     )
     score = cross_val_score(clf, epochs_data_orig, y, cv=cv, scoring="roc_auc").mean()
     assert 0.75 <= score <= 1.0
@@ -501,7 +501,6 @@ def test_csp_component_ordering():
 @parametrize_with_checks([CSP(), SPoC()])
 def test_sklearn_compliance(estimator, check):
     """Test compliance with sklearn."""
-    pytest.importorskip("sklearn", minversion="1.6")  # TODO VERSION remove on 1.6+
     check(estimator)
 
 

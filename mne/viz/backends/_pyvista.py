@@ -19,7 +19,6 @@ from inspect import signature
 import numpy as np
 import pyvista
 from pyvista import (
-    Line,
     Plotter,  # noqa: F401  # re-exported
     PolyData,  # noqa: F401  # re-exported
     close_all,
@@ -104,6 +103,7 @@ class PyVistaFigure(Figure3D):
         off_screen=False,
         notebook=False,
         splash=False,
+        plotter_class=None,
     ):
         self._plotter = plotter
         self.display = None
@@ -122,7 +122,13 @@ class PyVistaFigure(Figure3D):
         self.store["polygon_smoothing"] = True
         self.store["point_smoothing"] = True
 
-        if not self.notebook:
+        # a plain pyvista.Plotter draws off screen: no Qt and no notebook widgets
+        self._qt = plotter_class is None and not self.notebook
+        if plotter_class is not None:
+            self.store["off_screen"] = True
+            self.store["title"] = title
+            self._plotter_class = plotter_class
+        elif self._qt:
             self.store["show"] = show
             self.store["title"] = title
             self.store["auto_update"] = False
@@ -135,7 +141,7 @@ class PyVistaFigure(Figure3D):
             if "app_window_class" in signature(_SafeBackgroundPlotter).parameters:
                 self.store["app_window_class"] = _MNEMainWindow
         else:
-            from ._notebook import _NotebookPlotter
+            from ._trame import _NotebookPlotter
 
             self._plotter_class = _NotebookPlotter
 
@@ -143,7 +149,7 @@ class PyVistaFigure(Figure3D):
 
     def _build(self):
         if self.plotter is None:
-            if not self.notebook:
+            if self._qt:
                 out = _init_mne_qtapp(enable_icon=True, splash=self.splash)
                 # replace it with the Qt object
                 if self.splash:
@@ -199,6 +205,10 @@ class _PyVistaRenderer(_AbstractRenderer):
         Name of the window.
     """
 
+    # a backend that draws with a plain pyvista.Plotter sets this; None means
+    # the plotter class follows ``notebook`` (BackgroundPlotter or notebook)
+    _plotter_class = None
+
     def __init__(
         self,
         fig=None,
@@ -231,11 +241,14 @@ class _PyVistaRenderer(_AbstractRenderer):
             notebook=notebook,
             smooth_shading=smooth_shading,
             splash=splash,
+            plotter_class=self._plotter_class,
         )
         self.font_family = "arial"
         self.tube_n_sides = 20
         self.antialias = _get_3d_option("antialias")
         self.depth_peeling = _get_3d_option("depth_peeling")
+        # TODO VERSION: SSAO renders subplots black on VTK < 9.7 (vtk MR !13411)
+        self.ssao = _get_3d_option("ssao") and pyvista.vtk_version_info >= (9, 7)
         self.multi_samples = multi_samples
         self.smooth_shading = smooth_shading
         if isinstance(fig, int):
@@ -292,6 +305,7 @@ class _PyVistaRenderer(_AbstractRenderer):
             renderer.hide_axes()
 
     def _update(self):
+        self._update_ssao()
         for plotter in self._all_plotters:
             # PyVistaQt resolves plotter.update() to QWidget.update(), which only
             # schedules a repaint, and it makes Plotter.render() asynchronous. This is
@@ -618,27 +632,26 @@ class _PyVistaRenderer(_AbstractRenderer):
         opacity=None,
     ):
         cmap = _get_colormap_from_array(colormap, normalized_colormap)
-        for pointa, pointb in zip(origin, destination):
-            line = Line(pointa, pointb)
-            if scalars is not None:
-                line.point_data["scalars"] = scalars[0, :]
-                scalars = "scalars"
-                color = None
-            else:
-                scalars = None
-            tube = line.tube(radius=radius, n_sides=self.tube_n_sides)
-            actor = _add_mesh(
-                plotter=self.plotter,
-                mesh=tube,
-                scalars=scalars,
-                flip_scalars=reverse_lut,
-                rng=[vmin, vmax],
-                color=color,
-                show_scalar_bar=False,
-                cmap=cmap,
-                smooth_shading=self.smooth_shading,
-                opacity=opacity,
-            )
+        points = np.stack([origin, destination], axis=1).reshape(-1, 3).astype(float)
+        ends = np.arange(len(points)).reshape(-1, 2)
+        line = PolyData(points, lines=np.c_[np.full(len(ends), 2), ends])
+        if scalars is not None:
+            line.point_data["scalars"] = np.reshape(scalars, len(points))
+            scalars = "scalars"
+            color = None
+        tube = line.tube(radius=radius, n_sides=self.tube_n_sides)
+        actor = _add_mesh(
+            plotter=self.plotter,
+            mesh=tube,
+            scalars=scalars,
+            flip_scalars=reverse_lut,
+            rng=[vmin, vmax],
+            color=color,
+            show_scalar_bar=False,
+            cmap=cmap,
+            smooth_shading=self.smooth_shading,
+            opacity=opacity,
+        )
         return actor, tube
 
     def quiver3d(
@@ -939,6 +952,7 @@ class _PyVistaRenderer(_AbstractRenderer):
             )
 
     def show(self):
+        self._update_ssao()
         self.plotter.show()
 
     def close(self):
@@ -989,20 +1003,45 @@ class _PyVistaRenderer(_AbstractRenderer):
             else:
                 plotter.disable_depth_peeling()
 
+    def _update_ssao(self):
+        if not self.ssao:
+            return
+        for renderer in self._all_renderers:
+            # Use VTK's built-in renderer SSAO rather than PyVista's enable_ssao: the
+            # latter installs a render pass chain that draws translucent geometry
+            # inside the SSAO pass without depth peeling (so it is mis-sorted or
+            # vanishes) and makes VTK ignore UseFXAA. The built-in one shades only
+            # the opaque stage and leaves translucent geometry to depth peeling.
+            # The radius is in world units (mm for Brain, m for plot_alignment), so
+            # scale it with the scene: 0.075 gives ~15 mm for one hemisphere.
+            radius = 0.075 * renderer.length
+            renderer.SetUseSSAO(True)
+            renderer.SetSSAORadius(radius)
+            # VTK's default bias (0.01) is in world units too, so scale it as well
+            renderer.SetSSAOBias(radius / 30)
+            # VTK's default of 32 samples looks mottled in close-ups
+            renderer.SetSSAOKernelSize(256)
+            # Smooths the remaining sampling noise (VTK's default is off)
+            renderer.SetSSAOBlur(True)
+            # SSAO renders to a single-sample buffer, losing MSAA, so use FXAA
+            if self.antialias:
+                renderer.SetUseFXAA(True)
+
     def _toggle_antialias(self):
         """Enable it everywhere except on systems with problematic OpenGL."""
         # MESA can't seem to handle MSAA and depth peeling simultaneously, see
         # https://github.com/pyvista/pyvista/issues/4867
         bad_system = _is_osmesa(self.plotter)
         for plotter in self._all_plotters:
-            if bad_system or not self.antialias:
+            if not self.antialias:
                 plotter.disable_anti_aliasing()
+            elif bad_system:  # so use FXAA instead
+                plotter.enable_anti_aliasing(aa_type="fxaa")
             else:
-                if not bad_system:
-                    plotter.enable_anti_aliasing(
-                        aa_type="msaa",
-                        multi_samples=self.multi_samples,
-                    )
+                plotter.enable_anti_aliasing(
+                    aa_type="msaa",
+                    multi_samples=self.multi_samples,
+                )
 
     def remove_mesh(self, mesh_data):
         actor, _ = mesh_data

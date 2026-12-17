@@ -1,0 +1,24 @@
+{
+  "merge_commit_sha": "cd4637e7383013b26a88e98914be250f570f2e2a",
+  "authors": [
+    {
+      "n": "Thais Marchetti",
+      "e": "71387680+thaismarchetti@users.noreply.github.com",
+      "l": "thaismarchetti"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14522.other.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/names.inc": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/_fiff/meas_info.py": {
+      "a": 6,
+      "d": 2
+    }
+  }
+}

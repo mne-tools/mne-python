@@ -1,3 +1,6 @@
+# | name | description | runs-when |
+# | Sponsor review | Opens issues as reminders to check whether the current sponsors and supporting institutions listed on the website are up to date | 1st February, June, and October |
+
 name: Sponsor review
 
 on:  # yamllint disable-line rule:truthy
@@ -8,7 +11,7 @@ on:  # yamllint disable-line rule:truthy
 jobs:
   create_issue:
     name: Create review issue
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     permissions:
       contents: read
       issues: write
@@ -16,14 +19,16 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: ">=0.9"
           activate-environment: true
       - name: Prepare issue body
         env:
           ISSUE_BODY: ${{ runner.temp }}/sponsor-review.md
-        run: uv run --no-project --with pyyaml python tools/dev/generate_sponsor_review.py "$ISSUE_BODY"
+        run: |
+          uv pip install --group tools
+          python tools/dev/generate_sponsor_review.py "$ISSUE_BODY"
       - name: Create review issue
         env:
           GH_TOKEN: ${{ github.token }}

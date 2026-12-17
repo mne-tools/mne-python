@@ -1599,7 +1599,7 @@ def _compute_scalings(scalings, inst, remove_dc=False, duration=10):
             this_data = this_data[:, : this_data.shape[1] // length * length]
             shape = this_data.shape  # original shape
             this_data = this_data.T.reshape(-1, length, shape[0])  # segment
-            this_data -= np.nanmean(this_data, 0)  # subtract segment means
+            this_data -= np.nanmean(this_data, 1, keepdims=True)  # segment means
             this_data = this_data.T.reshape(shape)  # reshape into original
         this_data = this_data.ravel()
         this_data = this_data[np.isfinite(this_data)]
@@ -3028,23 +3028,14 @@ def _check_type_projs(projs):
 
 
 def _get_cmap(colormap, lut=None):
-    from matplotlib import colors, rcParams
-
-    try:
-        from matplotlib import colormaps
-    except Exception:
-        from matplotlib.cm import get_cmap
-    else:
-
-        def get_cmap(cmap):
-            return colormaps[cmap]
+    from matplotlib import colormaps, colors, rcParams
 
     if colormap is None:
         colormap = rcParams["image.cmap"]
     if isinstance(colormap, str) and colormap in ("mne", "mne_analyze"):
         colormap = mne_analyze_colormap([0, 1, 2], format="matplotlib")
     elif not isinstance(colormap, colors.Colormap):
-        colormap = get_cmap(colormap)
+        colormap = colormaps[colormap]
     if lut is not None:
         colormap = colormap.resampled(lut)
     return colormap

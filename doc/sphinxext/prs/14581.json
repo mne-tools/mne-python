@@ -1,0 +1,36 @@
+{
+  "merge_commit_sha": "3f1f418c643c53d9d5bc7112140769fd34a7f41c",
+  "authors": [
+    {
+      "n": "Payam",
+      "e": "payam.sadeghi74@gmail.com",
+      "l": "payamsash"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14581.newfeature.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/label.py": {
+      "a": 13,
+      "d": 2
+    },
+    "mne/source_estimate.py": {
+      "a": 71,
+      "d": 20
+    },
+    "mne/source_space/_source_space.py": {
+      "a": 2,
+      "d": 2
+    },
+    "mne/source_space/tests/test_source_space.py": {
+      "a": 34,
+      "d": 0
+    },
+    "mne/utils/docs.py": {
+      "a": 8,
+      "d": 1
+    }
+  }
+}

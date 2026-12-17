@@ -10,7 +10,7 @@ dependencies:
   - darkdetect
   - decorator >=5.1
   - defusedxml
-  - dipy >=1.9
+  - dipy >=1.10
   - edfio >=0.4.10
   - eeglabio
   - ffmpeg ==8.1.2
@@ -29,16 +29,16 @@ dependencies:
   - jupyter
   - lazy_loader >=0.3
   - mamba
-  - matplotlib >=3.9
+  - matplotlib >=3.10
   - mffpy >=0.11.0
   - mne-qt-browser >=0.6
   - nest-asyncio2
   - nibabel >=5.3
-  - nilearn >=0.10
+  - nilearn >=0.11
   - nomkl
   - noqt5
   - numba >=0.60
-  - numpy <3,>=2.1
+  - numpy <3,>=2.2
   - openmeeg >=2.5.7
   - packaging
   - pandas !=3.0.4,>=2.2
@@ -55,7 +55,7 @@ dependencies:
   - pyvistaqt >=0.11
   - qdarkstyle >=3.2.2
   - qtpy
-  - scikit-learn >=1.5
+  - scikit-learn >=1.6
   - scipy >=1.14
   - sip
   - snirf

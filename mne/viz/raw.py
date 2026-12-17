@@ -93,6 +93,7 @@ def plot_raw(
     splash=True,
     verbose=None,
     figure_class=None,
+    overlay=None,
 ):
     """Plot raw data.
 
@@ -344,6 +345,15 @@ def plot_raw(
         used to pass a subclass in order to customize the plot. This parameter
         requires cooperation from the backend, and is currently only supported by
         the ``matplotlib`` backend.
+    overlay : instance of Raw | None
+        Another :class:`~mne.io.Raw` instance representing an equivalent
+        recording span (matching number of time points, sampling frequency,
+        ``first_samp``, and channel names) whose traces will be
+        superimposed on top of ``raw``. Useful for comparing processed vs.
+        unprocessed data on identical scales. Requires the ``matplotlib``
+        backend or ``mne-qt-browser`` 0.7.6 or newer.
+
+        .. versionadded:: 1.14
 
     Returns
     -------
@@ -395,7 +405,7 @@ def plot_raw(
     """
     from ..annotations import _annotations_starts_stops
     from ..io import BaseRaw
-    from ._figure import _get_browser
+    from ._figure import _check_overlay_backend, _get_browser
 
     info = raw.info.copy()
     sfreq = info["sfreq"]
@@ -407,12 +417,21 @@ def plot_raw(
         with info._unlock():
             info["projs"] = list()
 
+    _validate_type(raw, BaseRaw, "raw", "Raw")
+    if overlay is not None:
+        _validate_overlay(raw, overlay)
+        _check_overlay_backend()
     # handle defaults / check arg validity
     color = _handle_default("color", color)
     scalings = _compute_scalings(scalings, raw, remove_dc=remove_dc, duration=duration)
     if scalings["whitened"] == "auto":
         scalings["whitened"] = 1.0
-    _validate_type(raw, BaseRaw, "raw", "Raw")
+    if overlay is not None:  # for decim="auto", use the wider of the two bands
+        with info._unlock():
+            info["lowpass"] = max(
+                sfreq if lp is None else lp
+                for lp in (info["lowpass"], overlay.info["lowpass"])
+            )
     decim, picks_data = _handle_decim(info, decim, lowpass)
     noise_cov = _check_cov(noise_cov, info)
     units = _handle_default("units", None)
@@ -430,7 +449,12 @@ def plot_raw(
         clipping = float(clipping)
 
     # be forgiving if user asks for too much time
-    duration = min(raw.times[-1], float(duration))
+    duration = min(raw.times[-1] - start, float(duration))
+    if start < 0 or not duration > 0:  # also catches NaN
+        raise ValueError(
+            f"start must be between 0 and {raw.times[-1]} and duration must be "
+            f"positive, got {start=} and {duration=}"
+        )
 
     # determine IIR filtering parameters
     if highpass is not None and highpass <= 0:
@@ -572,11 +596,24 @@ def plot_raw(
         overview_mode=overview_mode,
         splash=splash,
         figure_class=figure_class,
+        overlay=overlay,
     )
 
     fig = _get_browser(show=show, block=block, **params)
 
     return fig
+
+
+def _validate_overlay(raw, overlay):
+    """Validate an overlay Raw instance against the primary Raw instance."""
+    from ..io import BaseRaw
+
+    _validate_type(overlay, BaseRaw, "overlay", "Raw")
+    for name in ("n_times", "first_samp", "ch_names"):
+        if getattr(overlay, name) != getattr(raw, name):
+            raise ValueError(f"overlay must have the same {name} as raw")
+    if overlay.info["sfreq"] != raw.info["sfreq"]:
+        raise ValueError("overlay must have the same sfreq as raw")
 
 
 @legacy(alt="Raw.compute_psd().plot()")

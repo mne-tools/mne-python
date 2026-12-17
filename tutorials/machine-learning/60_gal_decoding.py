@@ -147,9 +147,7 @@ print(
 # ``axis=1`` selects sensors instead of time, thus changing from temporal
 # decoding to spatial decoding.
 
-classifier = make_pipeline(
-    StandardScaler(), LogisticRegression(solver="liblinear", random_state=0)
-)
+classifier = make_pipeline(StandardScaler(), LogisticRegression(random_state=0))
 cv = StratifiedKFold(n_splits=3, shuffle=True, random_state=0)
 space_decoder = SlidingEstimator(
     classifier, scoring="roc_auc", n_jobs=1, verbose=False, axis=1

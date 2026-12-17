@@ -1,0 +1,44 @@
+{
+  "merge_commit_sha": "60f3b61790db92fd75cfe01ec25ac62c8f81bbf9",
+  "authors": [
+    {
+      "n": "Maximilien Chaumon",
+      "e": "4716235+dnacombo@users.noreply.github.com",
+      "l": "dnacombo"
+    },
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14601.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/dev/14601.newfeature.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/stats/_adjacency.py": {
+      "a": 2,
+      "d": 4
+    },
+    "mne/stats/cluster_level.py": {
+      "a": 68,
+      "d": 6
+    },
+    "mne/stats/tests/test_cluster_equiv.py": {
+      "a": 76,
+      "d": 1
+    },
+    "mne/stats/tests/test_cluster_level_modern.py": {
+      "a": 74,
+      "d": 0
+    },
+    "tutorials/stats-sensor-space/76_new_cluster_test_api.py": {
+      "a": 65,
+      "d": 1
+    }
+  }
+}

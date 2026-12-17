@@ -1,0 +1,388 @@
+{
+  "merge_commit_sha": "7986de7d5b5debb3ac164b79f6e81e48a280487f",
+  "authors": [
+    {
+      "n": "mne[bot]",
+      "e": "50266005+mne-bot@users.noreply.github.com",
+      "l": "mne-bot"
+    },
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com"
+    }
+  ],
+  "changes": {
+    ".github/workflows/credit.yml": {
+      "a": 3,
+      "d": 2
+    },
+    ".mailmap": {
+      "a": 7,
+      "d": 0
+    },
+    "doc/changes/dev/14360.bugfix.rst": {
+      "a": 1,
+      "d": 1
+    },
+    "doc/changes/dev/14366.bugfix.rst": {
+      "a": 1,
+      "d": 1
+    },
+    "doc/changes/dev/14383.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/dev/14390.bugfix.rst": {
+      "a": 1,
+      "d": 1
+    },
+    "doc/changes/names.inc": {
+      "a": 2,
+      "d": 1
+    },
+    "doc/documentation/cited.rst": {
+      "a": 3,
+      "d": 3
+    },
+    "doc/sphinxext/credit_tools.py": {
+      "a": 59,
+      "d": 17
+    },
+    "doc/sphinxext/prs/13556.json": {
+      "a": 36,
+      "d": 0
+    },
+    "doc/sphinxext/prs/13582.json": {
+      "a": 36,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14003.json": {
+      "a": 36,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14130.json": {
+      "a": 60,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14287.json": {
+      "a": 24,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14327.json": {
+      "a": 56,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14353.json": {
+      "a": 36,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14358.json": {
+      "a": 72,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14359.json": {
+      "a": 28,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14360.json": {
+      "a": 28,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14361.json": {
+      "a": 32,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14363.json": {
+      "a": 16,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14364.json": {
+      "a": 24,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14365.json": {
+      "a": 256,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14366.json": {
+      "a": 32,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14368.json": {
+      "a": 40,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14370.json": {
+      "a": 32,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14372.json": {
+      "a": 44,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14373.json": {
+      "a": 16,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14374.json": {
+      "a": 20,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14376.json": {
+      "a": 116,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14377.json": {
+      "a": 28,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14378.json": {
+      "a": 36,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14380.json": {
+      "a": 16,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14381.json": {
+      "a": 16,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14383.json": {
+      "a": 20,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14384.json": {
+      "a": 24,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14386.json": {
+      "a": 28,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14387.json": {
+      "a": 24,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14389.json": {
+      "a": 24,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14390.json": {
+      "a": 24,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14391.json": {
+      "a": 24,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14393.json": {
+      "a": 28,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14395.json": {
+      "a": 24,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14396.json": {
+      "a": 24,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14397.json": {
+      "a": 28,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14398.json": {
+      "a": 24,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14400.json": {
+      "a": 28,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14401.json": {
+      "a": 28,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14402.json": {
+      "a": 32,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14404.json": {
+      "a": 16,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14405.json": {
+      "a": 32,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14406.json": {
+      "a": 20,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14407.json": {
+      "a": 20,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14408.json": {
+      "a": 24,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14410.json": {
+      "a": 24,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14411.json": {
+      "a": 16,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14412.json": {
+      "a": 48,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14413.json": {
+      "a": 28,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14414.json": {
+      "a": 16,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14416.json": {
+      "a": 24,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14417.json": {
+      "a": 32,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14418.json": {
+      "a": 28,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14419.json": {
+      "a": 24,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14422.json": {
+      "a": 32,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14423.json": {
+      "a": 24,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14424.json": {
+      "a": 20,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14425.json": {
+      "a": 28,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14429.json": {
+      "a": 24,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14430.json": {
+      "a": 20,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14432.json": {
+      "a": 20,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14433.json": {
+      "a": 36,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14434.json": {
+      "a": 32,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14436.json": {
+      "a": 48,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14439.json": {
+      "a": 28,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14441.json": {
+      "a": 16,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14443.json": {
+      "a": 68,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14444.json": {
+      "a": 24,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14445.json": {
+      "a": 56,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14446.json": {
+      "a": 72,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14447.json": {
+      "a": 36,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14448.json": {
+      "a": 28,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14449.json": {
+      "a": 20,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14451.json": {
+      "a": 20,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14452.json": {
+      "a": 24,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14453.json": {
+      "a": 20,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14457.json": {
+      "a": 24,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14459.json": {
+      "a": 28,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14461.json": {
+      "a": 76,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14462.json": {
+      "a": 40,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14467.json": {
+      "a": 36,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14469.json": {
+      "a": 24,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14473.json": {
+      "a": 48,
+      "d": 0
+    },
+    "doc/sphinxext/prs/14474.json": {
+      "a": 24,
+      "d": 0
+    }
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "merge_commit_sha": "494532618554c5e9997b541c24c18a87760085da",
+  "authors": [
+    {
+      "n": "dependabot[bot]",
+      "e": "49699333+dependabot[bot]@users.noreply.github.com",
+      "l": "dependabot[bot]"
+    },
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com"
+    }
+  ],
+  "changes": {
+    ".github/workflows/autofix.yml": {
+      "a": 3,
+      "d": 3
+    },
+    ".github/workflows/check_changelog.yml": {
+      "a": 1,
+      "d": 1
+    },
+    ".github/workflows/codeql-analysis.yml": {
+      "a": 3,
+      "d": 3
+    },
+    ".github/workflows/credit.yml": {
+      "a": 1,
+      "d": 1
+    },
+    ".github/workflows/release.yml": {
+      "a": 1,
+      "d": 1
+    },
+    ".github/workflows/scheduled_updates.yml": {
+      "a": 2,
+      "d": 2
+    },
+    ".github/workflows/sponsor_review.yml": {
+      "a": 1,
+      "d": 1
+    },
+    ".github/workflows/tests.yml": {
+      "a": 2,
+      "d": 2
+    },
+    "mne/stats/tests/test_cluster_level_legacy.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/utils/numerics.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/viz/backends/_qt.py": {
+      "a": 3,
+      "d": 1
+    }
+  }
+}

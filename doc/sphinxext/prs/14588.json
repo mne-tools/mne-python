@@ -1,0 +1,28 @@
+{
+  "merge_commit_sha": "270270b4efbf8f951be36b3160d1b9c2896364ae",
+  "authors": [
+    {
+      "n": "mne[bot]",
+      "e": "50266005+mne-bot@users.noreply.github.com",
+      "l": "mne-bot"
+    },
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com"
+    }
+  ],
+  "changes": {
+    ".pre-commit-config.yaml": {
+      "a": 3,
+      "d": 3
+    },
+    "mne/__init__.pyi": {
+      "a": 2,
+      "d": 0
+    },
+    "mne/io/_preload_cache.py": {
+      "a": 1,
+      "d": 1
+    }
+  }
+}

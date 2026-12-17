@@ -203,6 +203,22 @@ def _read_events_fif(fid, tree):
     return event_list, event_id
 
 
+def _read_orig_events_fif(fid, tree):
+    """Read the original events stored in ``FIFF_EVENT_LIST`` (gh-12953).
+
+    Returns ``None`` when the file has no ``FIFF_EVENT_LIST`` tag, which is
+    the case for files saved before the original events were stored.
+    """
+    events = dir_tree_find(tree, FIFF.FIFFB_MNE_EVENTS)
+    if len(events) == 0:
+        return None
+    for d in events[0]["directory"]:
+        if d.kind == FIFF.FIFF_EVENT_LIST:
+            tag = read_tag(fid, d.pos)
+            return tag.data.reshape((-1, 3), copy=False)
+    return None
+
+
 @verbose_static("events")
 def read_events(
     filename,

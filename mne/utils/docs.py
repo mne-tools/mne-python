@@ -157,10 +157,17 @@ adjacency : scipy.sparse.sparray | None | False
 """
 _if_none = """ If ``None``, a regular lattice adjacency is assumed, connecting
     each {spatial}location to its neighbor(s) along the last dimension
-    of {the_data}.
+    of {the_data}.{note}
 """
 st = dict(
-    if_none=_if_none.format(spatial="spatial ", the_data="{eachgrp} ``{x}``"),
+    if_none=_if_none.format(
+        spatial="spatial ",
+        the_data="{eachgrp} ``{x}``",
+        note="""
+    This is rarely appropriate for sensor or source space data, because the order
+    of channels or vertices in the array does not reflect which ones are spatial
+    neighbors; build an adjacency with one of the functions above instead.""",
+    ),
     memory="""
     If spatial adjacency is uniform in time, it is recommended to use a square
     matrix with dimension ``{x}.shape[-1]`` (n_vertices) to save memory and
@@ -172,6 +179,7 @@ tf = dict(
     if_none=_if_none.format(
         spatial="",
         the_data="{eachgrp} ``{x}`` (or the last two dimensions if ``{x}`` is 2D)",
+        note="",
     ),
     memory="""
     The function `mne.stats.combine_adjacency` may be useful for 4D data.
@@ -186,9 +194,15 @@ docdict["adjacency_clust_st1"] = _adjacency_clust_template.format(**st).format(*
 docdict["adjacency_clust_stn"] = _adjacency_clust_template.format(**st).format(**groups)
 
 docdict["adjust_dig_chpi"] = """
-adjust_dig : bool
+adjust_dig : bool | str
     If True, adjust the digitization locations used for fitting based on
-    the positions localized at the start of the file.
+    the positions localized at the start of the file. Coils that were not used
+    in the initial fit but were fit well are adjusted only when the summed
+    discrepancy over all coils exceeds the stored limit. If ``"per-coil"``,
+    adjust every such coil regardless of the total.
+
+    .. versionchanged:: 1.14
+       Added the ``"per-coil"`` option.
 """
 
 docdict["agg_fun_psd_topo"] = """
@@ -244,8 +258,9 @@ Specifically for each of the following we use:
         ``None``.
 - proj_id
         Zeros.
-- proc_history
-        Dates use the ``meas_date`` logic, and experimenter a default string.
+- proc_history, hpi_meas
+        Dates and IDs use the ``meas_date`` logic, and experimenter a default
+        string.
 - helium_info, device_info
         Dates use the ``meas_date`` logic, meta info uses defaults.
 
@@ -1346,6 +1361,12 @@ Valid values for ``mode`` are:
     within each label, applies a sign-flip to time series at vertices whose
     orientation is more than 90° different from the dominant direction, and
     then averages across vertices at each time point within each label.
+    The sign flip assumes signed source estimates, such as those from a fixed
+    orientation inverse or ``pick_ori="normal"``. For non-negative estimates,
+    such as dSPM, sLORETA, or eLORETA magnitudes from a free or loose
+    orientation inverse with ``pick_ori=None``, the flipped vertices partially
+    cancel the others, and the sign of the result can differ between subjects;
+    use ``'mean'`` for these instead.
 - ``'pca_flip'``
     Applies singular value decomposition to the time courses within each label,
     and uses the first right-singular vector as the representative label time
@@ -1356,8 +1377,10 @@ Valid values for ``mode`` are:
     sign-flip ensures that extracting time courses from the same label in
     similar STCs does not result in 180° direction/phase changes.
 - ``'auto'`` (default)
-    Uses ``'mean_flip'`` when a standard source estimate is applied, and
-    ``'mean'`` when a vector source estimate is supplied.
+    Uses ``'mean_flip'`` when a signed (or unknown) scalar surface or
+    subcortical source estimate is applied, and ``'mean'`` when a vector,
+    volume, or magnitude (``stc.is_magnitude is True``) source estimate is
+    supplied.
 - ``None``
     No aggregation is performed, and an array of shape ``(n_vertices, n_times)``
     is returned.
@@ -2385,6 +2408,15 @@ inversion : 'single' | 'matrix'
     Defaults to ``'matrix'``.
 """
 
+docdict["is_magnitude_stc"] = """
+is_magnitude : bool | None
+    Whether the source estimate values are orientation-free magnitudes such as
+    amplitudes, power, or envelopes (``True``), signed values whose sign
+    reflects the source orientation (``False``), or unknown (``None``).
+
+    .. versionadded:: 1.14
+"""
+
 docdict["item"] = """
 item : int | slice | array-like | str
 """
@@ -2523,20 +2555,25 @@ labels : list of str | None
     ``None``, all labels that are defined in the segmentation file are used.
 """
 docdict["labels_eltc"] = """
-labels : Label | BiHemiLabel | list | tuple | str
+labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
     If using a surface or mixed source space, this should be the
     :class:`~mne.Label`'s for which to extract the time course.
-    If working with whole-brain volume source estimates, this must be one of:
+    If working with whole-brain volume source estimates, this must be a
+    :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
+    grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
+    or a two-element list or tuple of an atlas path and the ``volume_labels`` to
+    extract, is deprecated.
 
-    - a string path to a FreeSurfer atlas for the subject (e.g., their
-      'aparc.a2009s+aseg.mgz') to extract time courses for all volumes in the
-      atlas
-    - a two-element list or tuple, the first element being a path to an atlas,
-      and the second being a list or dict of ``volume_labels`` to extract
-      (see :func:`mne.setup_volume_source_space` for details).
+    Each structure of a :func:`mne.setup_subcortical_source_space` source space
+    adds one time course after those of the labels, extracted using ``mode`` like
+    a label. Without cortical source spaces, ``labels`` must be ``None``.
 
     .. versionchanged:: 0.21.0
        Support for volume source estimates.
+
+    .. versionchanged:: 1.14
+       Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
+       Atlas paths and (atlas, volume_labels) pairs are deprecated.
 """
 docdict["layout_scale"] = """
 layout_scale : float
@@ -2845,6 +2882,14 @@ method : str
     use FFT-based on polyphase FIR resampling, respectively. These wrap to
     :func:`scipy.signal.resample` and :func:`scipy.signal.resample_poly`,
     respectively.
+"""
+
+docdict["method_stc"] = """
+method : str | None
+    The inverse or estimation method used to compute the source estimate
+    (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+    .. versionadded:: 1.14
 """
 
 _method_tfr_template = """
@@ -3198,6 +3243,17 @@ on_bad_hpi_match : str
     Can be ``'raise'`` to raise an error, ``'warn'`` (default) to emit a warning, or
     ``'ignore'`` to ignore when there is poor matching of HPI coordinates (>10mm
     difference) for device - head transform.
+"""
+
+docdict["on_bad_mode_eltc"] = """
+on_bad_mode : 'raise' | 'warn' | 'ignore'
+    What to do if ``mode`` is incompatible with the source estimate's
+    ``is_magnitude`` attribute (for example, ``mode='mean_flip'`` or
+    ``mode='pca_flip'`` when ``stc.is_magnitude is True``). Can be ``'raise'``
+    (default) to raise an error, ``'warn'`` to emit a warning, or ``'ignore'``
+    to ignore.
+
+    .. versionadded:: 1.14
 """
 
 docdict["on_baseline_ica"] = """
@@ -4121,6 +4177,15 @@ res : int
     The resolution of the topomap image (number of pixels along each side).
 """
 
+docdict["return_generator_psd"] = """
+return_generator : bool
+    If ``True``, return the spectra as a generator over the first dimension of
+    ``x``. This avoids holding the spectra of all items in memory at once. Has no
+    effect if ``x`` is 1-D array of shape ``(times, )``.
+
+    .. versionadded:: 1.14
+"""
+
 docdict["return_pca_vars_pctf"] = """
 return_pca_vars : bool
     Whether or not to return the explained variances across the specified
@@ -4872,6 +4937,11 @@ from :meth:`scipy.stats.rv_continuous.ppf`::
     dfn = n_conditions - 1  # degrees of freedom numerator
     dfd = n_observations - n_conditions  # degrees of freedom denominator
     thresh = scipy.stats.f.ppf(1 - pval, dfn=dfn, dfd=dfd)  # F distribution
+
+A cluster is any set of samples exceeding ``threshold`` that are connected
+through ``adjacency``. There is no minimum number of supra-threshold neighbors
+(unlike FieldTrip's ``cfg.minnbchan``), so a single supra-threshold sample with
+no supra-threshold neighbors forms its own cluster.
 """
 
 docdict["threshold_clust_t"] = _threshold_clust_base.format(
@@ -4888,6 +4958,11 @@ from :meth:`scipy.stats.rv_continuous.ppf`::
 
 For a one-tailed test (``tail=1``), don't divide the p-value by 2.
 For testing the lower tail (``tail=-1``), don't subtract ``pval`` from 1.
+
+A cluster is any set of samples exceeding ``threshold`` that are connected
+through ``adjacency``. There is no minimum number of supra-threshold neighbors
+(unlike FieldTrip's ``cfg.minnbchan``), so a single supra-threshold sample with
+no supra-threshold neighbors forms its own cluster.
 """
 
 docdict["threshold_clust_t_or_f_notes"] = """
@@ -4905,6 +4980,11 @@ from :meth:`scipy.stats.rv_continuous.ppf`::
 
 For a one-tailed test (``tail=1``), don't divide the p-value by 2.
 For testing the lower tail (``tail=-1``), don't subtract ``pval`` from 1.
+
+A cluster is any set of samples exceeding ``threshold`` that are connected
+through ``adjacency``. There is no minimum number of supra-threshold neighbors
+(unlike FieldTrip's ``cfg.minnbchan``), so a single supra-threshold sample with
+no supra-threshold neighbors forms its own cluster.
 """
 
 docdict["time_bandwidth_tfr"] = """
@@ -5346,6 +5426,11 @@ docdict["vmin_vmax_tfr_plot_topo"] = _vmin_vmax_template.format(
 
 # %%
 # W
+
+docdict["warn_spectrum_array"] = """\
+.. warning:: Input validation is minimal. Inconsistently or incorrectly
+             specifying parameters can lead to unexpected errors or
+             incorrect results downstream."""
 
 docdict["weight_norm"] = """
 weight_norm : str | None

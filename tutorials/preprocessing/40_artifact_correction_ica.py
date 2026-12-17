@@ -314,7 +314,7 @@ ica.plot_sources(raw, show_scrollbars=False)
 
 # %%
 # Here we can pretty clearly see that the first component (``ICA000``) captures
-# the EOG signal quite well, and the second component (``ICA001``) looks a lot
+# the EOG signal quite well, and the third component (``ICA002``) looks a lot
 # like `a heartbeat <qrs_>`_ (for more info on visually identifying Independent
 # Components, `this EEGLAB tutorial`_ is a good resource). We can also
 # visualize the scalp field distribution of each component using
@@ -338,18 +338,19 @@ ica.plot_components()
 # ECG artifacts, but there are additional ways visualize them anyway just to
 # be sure. First, we can plot an overlay of the original signal against the
 # reconstructed signal with the artifactual ICs excluded, using
-# `~mne.preprocessing.ICA.plot_overlay`:
+# `~mne.preprocessing.ICA.plot_overlay` (the original is drawn in red underneath):
 
+# sphinx_gallery_multi_image_block = "single"
 # blinks
-ica.plot_overlay(raw, exclude=[0], picks="eeg")
+ica.plot_overlay(raw, exclude=[0], picks="eeg", stop=5.0, mode="browser")
 # heartbeats
-ica.plot_overlay(raw, exclude=[1], picks="mag")
+ica.plot_overlay(raw, exclude=[2], picks="mag", stop=5.0, mode="browser")
 
 # %%
 # We can also plot some diagnostics of each IC using
 # `~mne.preprocessing.ICA.plot_properties`:
 
-ica.plot_properties(raw, picks=[0, 1])
+ica.plot_properties(raw, picks=[0, 2])
 
 # %%
 # In the remaining sections, we'll look at different ways of choosing which ICs
@@ -369,7 +370,7 @@ ica.plot_properties(raw, picks=[0, 1])
 # components will be preserved when using `mne.preprocessing.ICA.save`
 # and `mne.preprocessing.read_ica`.
 
-ica.exclude = [0, 1]  # indices chosen based on various plots above
+ica.exclude = [0, 2]  # indices chosen based on various plots above
 
 # %%
 # Now that the exclusions have been set, we can reconstruct the sensor signals
@@ -469,8 +470,8 @@ ica.plot_sources(ecg_evoked)
 # artifact is coming through on *two* ICs, and we've only caught one of them.
 # In fact, if we look closely at the output of
 # `~mne.preprocessing.ICA.plot_sources` (online, you can right-click →
-# "view image" to zoom in), it looks like ``ICA014`` has a weak periodic
-# component that is in-phase with ``ICA001``. It might be worthwhile to re-run
+# "view image" to zoom in), it looks like ``ICA009`` has a weak periodic
+# component that is in-phase with ``ICA002``. It might be worthwhile to re-run
 # the ICA with more components to see if that second heartbeat artifact
 # resolves out a little better:
 

@@ -769,6 +769,10 @@ class BaseSpectrum(ContainsMixin, UpdateChannelsMixin):
         # so we do it manually to save compute time if any are invalid.
         psd_funcs = dict(welch=psd_array_welch, multitaper=psd_array_multitaper)
         _check_method_kwargs(psd_funcs[method], method_kw, msg=f'PSD method "{method}"')
+        if method_kw.get("return_generator", False):
+            raise ValueError(
+                "`return_generator=True` is not supported with `compute_psd()` methods."
+            )
         self._psd_func = partial(psd_funcs[method], remove_dc=remove_dc, **method_kw)
 
         # apply proj if desired
@@ -1208,10 +1212,7 @@ class BaseSpectrum(ContainsMixin, UpdateChannelsMixin):
         # Must nest this _mpl_figure import because of the BACKEND global
         # stuff
         from ..viz._mpl_figure import _line_figure, _split_picks_by_type
-        from ..viz.utils import (
-            _plot_psd,
-            plt_show,
-        )
+        from ..viz.utils import _plot_psd, plt_show
 
         # arg checking
         ci = _check_ci(ci)
@@ -1338,9 +1339,7 @@ class BaseSpectrum(ContainsMixin, UpdateChannelsMixin):
             Figure distributing one image per channel across sensor topography.
         """
         from ..viz.topo import _plot_timeseries, _plot_timeseries_unified, _plot_topo
-        from ..viz.utils import (
-            plt_show,
-        )
+        from ..viz.utils import plt_show
 
         if layout is None:
             layout = find_layout(self.info)
@@ -1652,10 +1651,7 @@ class BaseSpectrum(ContainsMixin, UpdateChannelsMixin):
             _prepare_topomap_plot,
             plot_psds_topomap,
         )
-        from ..viz.utils import (
-            _get_plot_ch_type,
-            _prepare_sensor_names,
-        )
+        from ..viz.utils import _get_plot_ch_type, _prepare_sensor_names
 
         ch_type = _get_plot_ch_type(self, ch_type)
         if units is None:
@@ -1902,9 +1898,7 @@ class BaseSpectrum(ContainsMixin, UpdateChannelsMixin):
             Mapping from channel type to a string representation of the units
             for that channel type.
         """
-        from ..viz.utils import (
-            _format_units_psd,
-        )
+        from ..viz.utils import _format_units_psd
 
         units = _handle_default("si_units", None)
         return {
@@ -2196,9 +2190,24 @@ def _check_data_shape(data, info, freqs, dim_names, weights, is_epoched):
             f"The number of frequencies in `data` ({got_n_freq}) must match the number "
             f"of elements in `freqs` ({want_n_freq})."
         )
+    if np.any(freqs < 0):
+        raise ValueError(
+            "Frequencies must be non-negative (i.e., representing a one-sided "
+            "spectrum), got negative frequencies."
+        )
+    if np.any(freqs > info["sfreq"] / 2):
+        raise ValueError(
+            f"Frequencies cannot exceed the Nyquist frequency ({info['sfreq'] / 2} Hz)."
+        )
 
 
-@fill_doc_static("info_not_none", "freqs_tfr_array", "verbose", "notes_spectrum_array")
+@fill_doc_static(
+    "info_not_none",
+    "freqs_tfr_array",
+    "verbose",
+    "warn_spectrum_array",
+    "notes_spectrum_array",
+)
 class SpectrumArray(Spectrum):
     """Data object for precomputed spectral data (in NumPy array format).
 
@@ -2238,6 +2247,10 @@ class SpectrumArray(Spectrum):
 
     Notes
     -----
+    .. warning:: Input validation is minimal. Inconsistently or incorrectly
+                 specifying parameters can lead to unexpected errors or
+                 incorrect results downstream.
+
     If the data passed in is real-valued, it is assumed to represent spectral *power*
     (not amplitude, phase, etc), and downstream methods (such as
     :meth:`~mne.time_frequency.SpectrumArray.plot`) assume power data. If you pass in
@@ -2509,9 +2522,7 @@ class EpochsSpectrum(BaseSpectrum, GetEpochsMixin):
         spectrum : instance of Spectrum
             The aggregated spectrum object.
         """
-        from ..viz.utils import (
-            _make_combine_callable,
-        )
+        from ..viz.utils import _make_combine_callable
 
         _validate_type(method, ("str", "callable"), "method")
         method = _make_combine_callable(
@@ -2563,6 +2574,7 @@ class EpochsSpectrum(BaseSpectrum, GetEpochsMixin):
     "events_epochs",
     "event_id",
     "verbose",
+    "warn_spectrum_array",
     "notes_spectrum_array",
 )
 class EpochsSpectrumArray(EpochsSpectrum):
@@ -2617,6 +2629,10 @@ class EpochsSpectrumArray(EpochsSpectrum):
 
     Notes
     -----
+    .. warning:: Input validation is minimal. Inconsistently or incorrectly
+                 specifying parameters can lead to unexpected errors or
+                 incorrect results downstream.
+
     If the data passed in is real-valued, it is assumed to represent spectral *power*
     (not amplitude, phase, etc), and downstream methods (such as
     :meth:`~mne.time_frequency.SpectrumArray.plot`) assume power data. If you pass in
