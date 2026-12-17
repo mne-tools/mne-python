@@ -19,8 +19,7 @@ privileges). However, if you think you have found a security vulnerability
 in MNE-Python, **please do not report it as a GitHub issue**, in order to
 keep the vulnerability confidential. Instead, please report it using
 [GitHub's private vulnerability reporting](https://github.com/mne-tools/mne-python/security/advisories/new)
-or by email to mne-core-dev-team@groups.io, and include a description and
-proof-of-concept that is [short and self-contained](http://www.sscce.org/).
+and include a description and proof-of-concept that is [short and self-contained](http://www.sscce.org/).
 
 If the vulnerability is in a dependency (for example, h5io for HDF5 I/O),
 please report it to that project as well.
