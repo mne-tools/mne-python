@@ -1,0 +1,1 @@
+Enabled the sphinx-gallery example recommender in the documentation build so that example pages show related examples at the bottom, by :newcontrib:`Daniel Changmin Lee`.
