@@ -925,9 +925,8 @@ def test_extract_label_time_course(kind, vector):
             "sample", "aseg.mgz", label_names, subjects_dir=subjects_dir
         )
         tc = extract_label_time_course(stcs, labels[:1] + vol_labels[::-1], src)
-        for arr in tc:
-            assert_allclose(arr[1:3], vol_means_t[::-1])
-            assert_allclose(arr[3:], vol_means_t)
+        for arr in tc:  # exactly one row per label
+            assert_allclose(arr[1:], vol_means_t[::-1])
 
     # have an empty label
     empty_label = labels[0].copy()
