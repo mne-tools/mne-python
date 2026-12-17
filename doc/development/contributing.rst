@@ -1254,7 +1254,6 @@ it can serve as a useful example of what to expect from the PR review process.
 
 .. _continuous integration: https://about.gitlab.com/topics/ci-cd/
 .. _github actions: https://docs.github.com/en/free-pro-team@latest/actions/learn-github-actions
-.. _CircleCI: https://circleci.com/gh/mne-tools/mne-python
 
 .. optipng
 
