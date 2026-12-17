@@ -3382,7 +3382,7 @@ class FilterMixin:
         and "y" the Hilbert transform of "x". One usage of the analytic
         signal is the computation of the envelope signal, which is given by
         "e(t) = abs(x_a(t))". Due to the linearity of Hilbert transform and the
-        MNE inverse solution, the enevlope in source space can be obtained
+        MNE inverse solution, the envelope in source space can be obtained
         by computing the analytic signal in sensor space, applying the MNE
         inverse, and computing the envelope in source space.
         """
@@ -3505,7 +3505,7 @@ def design_mne_c_filter(
         The high filter frequency in Hz, default 40.
         Can be None to avoid low-passing.
     l_trans_bandwidth : float | None
-        Low transition bandwidthin Hz. Can be None (default) to use 3 samples.
+        Low transition bandwidth in Hz. Can be None (default) to use 3 samples.
     h_trans_bandwidth : float
         High transition bandwidth in Hz.
     verbose : bool | str | int | None

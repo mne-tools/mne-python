@@ -140,7 +140,7 @@ Other changes
 - Add link to BEst-Python in the list of related software. by `Ilian Azz`_. (`#12659 <https://github.com/mne-tools/mne-python/pull/12659>`__)
 - Improved clarity of parameter documentation for `mne.decoding.SSD.fit`, by `Thomas Binns`_. (`#12664 <https://github.com/mne-tools/mne-python/pull/12664>`__)
 - Disable the "Back to top" button in the documentation, by `Richard Höchenberger`_. (`#12688 <https://github.com/mne-tools/mne-python/pull/12688>`__)
-- Improve argument ``ylim`` documentation through :class:`~mne.Evoked` plotting function and validate type to :class:`dict` or ``None`` to prevent misuage, by `Mathieu Scheltienne`_. (`#12697 <https://github.com/mne-tools/mne-python/pull/12697>`__)
+- Improve argument ``ylim`` documentation through :class:`~mne.Evoked` plotting function and validate type to :class:`dict` or ``None`` to prevent misusage, by `Mathieu Scheltienne`_. (`#12697 <https://github.com/mne-tools/mne-python/pull/12697>`__)
 - Code contributions are now measured using PRs and reported on the :ref:`contributors`
   page, by `Eric Larson`_. (`#12774 <https://github.com/mne-tools/mne-python/pull/12774>`__)
 - Authorship headers in MNE-Python code have been standardized, by `Eric Larson`_. (`#12781 <https://github.com/mne-tools/mne-python/pull/12781>`__)

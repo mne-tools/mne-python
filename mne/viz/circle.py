@@ -39,7 +39,7 @@ def circular_layout(
         If True, the layout starts with the position between the nodes. This is
         the same as adding "180. / len(node_names)" to start_pos.
     group_boundaries : None | array-like
-        List of of boundaries between groups at which point a "group_sep" will
+        List of boundaries between groups at which point a "group_sep" will
         be inserted. E.g. "[0, len(node_names) / 2]" will create two groups.
     group_sep : float
         Group separation angle in degrees. See "group_boundaries".

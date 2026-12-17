@@ -640,7 +640,7 @@ def _get_inverse_funcs(estimator, terminal=True):
         inverse_func.append(False)
         estimators.append("Unknown")
 
-    # If terminal node, check that that the last estimator is a classifier,
+    # If terminal node, check that the last estimator is a classifier,
     # and remove it from the transformers.
     if terminal:
         last_is_estimator = inverse_func[-1] is False

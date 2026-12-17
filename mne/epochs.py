@@ -4657,7 +4657,7 @@ def make_metadata(
 
         - if applicable, additional columns ``first_{event_type}`` and
           ``last_{event_type}`` for ``keep_first`` and ``keep_last`` event
-          types, respetively; the values will be strings indicating which event
+          types, respectively; the values will be strings indicating which event
           types were matched by the provided HED patterns
 
     events : array, shape (n, 3)
@@ -4821,7 +4821,7 @@ def make_metadata(
     start_idx = stop_idx
     metadata[columns[start_idx:]] = None
 
-    # We're all set, let's iterate over all events and fill in in the
+    # We're all set, let's iterate over all events and fill in the
     # respective cells in the metadata. We will subset this to include only
     # `row_events` later
     for row_event in events_df.itertuples(name="RowEvent"):
@@ -6881,7 +6881,7 @@ def average_movements(
     return_mapping : bool
         If True, return the mapping matrix.
     mag_scale : float | str
-        The magenetometer scale-factor used to bring the magnetometers
+        The magnetometer scale-factor used to bring the magnetometers
         to approximately the same order of magnitude as the gradiometers
         (default 100.), as they have different units (T vs T/m).
         Can be ``'auto'`` to use the reciprocal of the physical distance

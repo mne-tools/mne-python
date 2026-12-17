@@ -182,7 +182,7 @@ def _load_absorption(freqs):
     """Load molar extinction coefficients."""
     # Data from https://omlc.org/spectra/hemoglobin/summary.html
     # The text was copied to a text file. The text before and
-    # after the table was deleted. The the following was run in
+    # after the table was deleted. The following was run in
     # matlab
     # extinct_coef=importdata('extinction_coef.txt')
     # save('extinction_coef.mat', 'extinct_coef')

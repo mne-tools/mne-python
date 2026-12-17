@@ -927,7 +927,7 @@ class Label(BaseLabel):
             it could be any vertex from surf. If an array of int, the
             returned vertex will come from that array. If instance of
             SourceSpaces (as of 0.13), the returned vertex will be from
-            the given source space. For most accuruate estimates, do not
+            the given source space. For most accurate estimates, do not
             restrict vertices.
         subjects_dir : path-like | None
             The path to the directory containing the FreeSurfer subjects
@@ -2427,7 +2427,7 @@ def _read_annot_cands(dir_name, raise_error=True):
 def _get_annot_fname(annot_fname, subject, hemi, parc, subjects_dir):
     """Get the .annot filenames and hemispheres."""
     if annot_fname is not None:
-        # we use use the .annot file specified by the user
+        # we use the .annot file specified by the user
         hemis = [op.basename(annot_fname)[:2]]
         if hemis[0] not in ["lh", "rh"]:
             raise ValueError(

@@ -44,7 +44,7 @@ fif format and saves the result to :file:`bem/{<subject>}-head.fif`.
 Using FLASH images
 ~~~~~~~~~~~~~~~~~~
 
-This method depends on the availablily of MRI data acquired with a multi-echo
+This method depends on the availability of MRI data acquired with a multi-echo
 FLASH sequence at two flip angles (5 and 30 degrees). These data can be
 acquired separately from the MPRAGE data employed in FreeSurfer cortical
 reconstructions but it is strongly recommended that they are collected at the
@@ -140,7 +140,7 @@ the following processing steps:
 - It runs ``mri_make_bem_surfaces`` to create the BEM surface tessellations.
 
 - It creates the directory :file:`bem/flash`, moves the tri-format
-  tringulations there and creates the corresponding FreeSurfer surface files
+  triangulations there and creates the corresponding FreeSurfer surface files
   in the same directory.
 
 - The COR format volumes created by ``mne flash_bem`` are removed.

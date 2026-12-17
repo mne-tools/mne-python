@@ -54,7 +54,7 @@ Changelog
 
 - Plotting ERP/ERF images by `Alex Gramfort`_
 
-- See detailed subplot when cliking on a channel inside a topography plot by `Martin Luessi`_, `Eric Larson`_ and `Denis Engemann`_
+- See detailed subplot when clicking on a channel inside a topography plot by `Martin Luessi`_, `Eric Larson`_ and `Denis Engemann`_
 
 - Misc channel type support plotting functions by `Denis Engemann`_
 

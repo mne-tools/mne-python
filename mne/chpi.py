@@ -630,7 +630,7 @@ def _fit_chpi_quat(coil_dev_rrs, coil_head_rrs, *, weights=None, quat=None):
 def _fit_coil_order_dev_head_trans(
     dev_pnts, head_pnts, *, bias=True, gofs=None, gof_limit=0.98, prefix=""
 ):
-    """Compute Device to Head transform allowing for permutiatons of points."""
+    """Compute Device to Head transform allowing for permutations of points."""
     n_coils = len(dev_pnts)
     id_quat = np.zeros(6)
     best_order = np.full(n_coils, -1, dtype=int)
@@ -1205,7 +1205,7 @@ def compute_chpi_snr(
         Time window to use to estimate the amplitudes, default is
         0.2 (200 ms).
     ext_order : int
-        The external order for SSS-like interfence suppression.
+        The external order for SSS-like interference suppression.
         The SSS bases are used as projection vectors during fitting.
 
         .. versionchanged:: 0.20
@@ -1261,7 +1261,7 @@ def compute_chpi_amplitudes(
         Time window to use to estimate the amplitudes, default is
         0.2 (200 ms).
     ext_order : int
-        The external order for SSS-like interfence suppression.
+        The external order for SSS-like interference suppression.
         The SSS bases are used as projection vectors during fitting.
 
         .. versionchanged:: 0.20
@@ -1615,7 +1615,7 @@ def filter_chpi(
         Time window to use to estimate the amplitudes, default is
         0.2 (200 ms).
     ext_order : int
-        The external order for SSS-like interfence suppression.
+        The external order for SSS-like interference suppression.
         The SSS bases are used as projection vectors during fitting.
 
         .. versionchanged:: 0.20
@@ -1879,7 +1879,7 @@ def refit_hpi(
         goodness of fit between digitized coil locations and (rigid-transformed)
         fitted coil locations.
     ext_order : int
-        The external order for SSS-like interfence suppression.
+        The external order for SSS-like interference suppression.
         The SSS bases are used as projection vectors during fitting.
 
         .. versionchanged:: 0.20

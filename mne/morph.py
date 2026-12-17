@@ -116,7 +116,7 @@ def compute_source_morph(
         The resolution of the icosahedral mesh (typically 5).
         If None, all vertices will be used (potentially filling the
         surface). If a list, then values will be morphed to the set of
-        vertices specified in in ``spacing[0]`` and ``spacing[1]``.
+        vertices specified in ``spacing[0]`` and ``spacing[1]``.
         This will be ignored if ``src_to`` is supplied.
 
         .. versionchanged:: 0.21
@@ -145,7 +145,7 @@ def compute_source_morph(
         - For surface-based morphing, this is the preferred over ``spacing``
           for providing the vertices.
         - For volumetric morphing, this should be passed so that 1) the
-          resultingmorph volume is properly constrained to the brain volume,
+          resulting morph volume is properly constrained to the brain volume,
           and 2) STCs from multiple subjects morphed to the same destination
           subject/source space have the vertices.
         - For mixed (surface + volume) morphing, this is required.

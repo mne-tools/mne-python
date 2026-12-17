@@ -82,7 +82,7 @@ raw.load_data()
 #     However, if you *do* want to reduce dimensionality, consider this
 #     example: if you have 300 sensor channels and you set ``n_components=50``
 #     during instantiation and pass ``n_pca_components=None`` to
-#     `~mne.preprocessing.ICA.apply`, then the the first 50
+#     `~mne.preprocessing.ICA.apply`, then the first 50
 #     PCs are sent to the ICA algorithm (yielding 50 ICs), and during
 #     reconstruction `~mne.preprocessing.ICA.apply` will use the 50 ICs
 #     plus PCs number 51-300 (the full PCA residual). If instead you specify

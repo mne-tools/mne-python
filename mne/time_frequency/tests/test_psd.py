@@ -58,7 +58,7 @@ def test_bad_annot_handling():
     got = psd_array_welch(x2, sfreq=100)
     # freqs should be identical
     np.testing.assert_array_equal(got[1], want[1])
-    # powers should be very very close
+    # powers should be very close
     np.testing.assert_allclose(got[0], want[0], rtol=1e-15, atol=0)
 
 

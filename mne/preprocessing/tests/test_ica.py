@@ -1671,7 +1671,7 @@ def test_ica_labels():
 
     events = np.array([[6000, 0, 0], [8000, 0, 0]])
     epochs = Epochs(raw, events=events, baseline=None, preload=True)
-    # move up threhsold more noise because less data
+    # move up threshold more noise because less data
     scores = ica.find_bads_muscle(epochs, threshold=0.8)[1]
     assert "muscle" in ica.labels_
     assert ica.labels_["muscle"] == [0]

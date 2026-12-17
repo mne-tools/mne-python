@@ -88,7 +88,7 @@ def infomax(
         the unmixing matrix. Defaults to 10000.
     blowup_fac : float
         The factor by which the learning rate will be reduced if the difference
-        between two successive estimations of the unmixing matrix exceededs
+        between two successive estimations of the unmixing matrix exceeds
         ``blowup``: ``l_rate *= blowup_fac``. Defaults to 0.5.
     n_small_angle : int | None
         The maximum number of allowed steps in which the angle between two

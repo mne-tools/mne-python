@@ -1679,7 +1679,7 @@ docdict["export_warning_note_raw"] = _export_warning_note_base.format("io.Raw")
 
 docdict["ext_order_chpi"] = """
 ext_order : int
-    The external order for SSS-like interfence suppression.
+    The external order for SSS-like interference suppression.
     The SSS bases are used as projection vectors during fitting.
 
     .. versionchanged:: 0.20
@@ -2086,7 +2086,7 @@ mode : {'pos', 'neg', 'abs'}
     be considered. If 'abs' absolute values will be considered.
     Defaults to 'abs'.
 vert_as_index : bool
-    Whether to return the vertex index (True) instead of of its ID
+    Whether to return the vertex index (True) instead of its ID
     (False, default).
 time_as_index : bool
     Whether to return the time index (True) instead of the latency
@@ -2635,7 +2635,7 @@ loose : float | 'auto' | dict
 
 docdict["mag_scale_maxwell"] = """
 mag_scale : float | str
-    The magenetometer scale-factor used to bring the magnetometers
+    The magnetometer scale-factor used to bring the magnetometers
     to approximately the same order of magnitude as the gradiometers
     (default 100.), as they have different units (T vs T/m).
     Can be ``'auto'`` to use the reciprocal of the physical distance
@@ -2974,7 +2974,7 @@ docdict["mri_resolution_eltc"] = """
 mri_resolution : bool
     If True (default), the volume source space will be upsampled to the
     original MRI resolution via trilinear interpolation before the atlas values
-    are extracted. This ensnures that each atlas label will contain source
+    are extracted. This ensures that each atlas label will contain source
     activations. When False, only the original source space points are used,
     and some atlas labels thus may not contain any source space vertices.
 
@@ -4730,7 +4730,7 @@ docdict["stcs_pctf"] = """
 stcs : instance of SourceEstimate | list of instances of SourceEstimate
     The PSFs or CTFs as STC objects. All PSFs/CTFs will be returned as
     successive samples in STC objects, in the order they are specified
-    in idx. STCs for different labels willbe returned as a list.
+    in idx. STCs for different labels will be returned as a list.
     If resmat was computed with n_orient_inv==3 for CTFs or
     n_orient_fwd==3 for PSFs then 3 functions per vertex will be returned
     as successive samples (i.e. one function per orientation).
@@ -5653,7 +5653,7 @@ def copy_function_doc_to_method_doc_static(source):
 def copy_doc(source):
     """Copy the docstring from another function (decorator).
 
-    The docstring of the source function is prepepended to the docstring of the
+    The docstring of the source function is prepended to the docstring of the
     function wrapped by this decorator.
 
     This is useful when inheriting from a class and overloading a method. This
@@ -5714,7 +5714,7 @@ def _copy_doc(source, func):
 def copy_function_doc_to_method_doc(source):
     """Use the docstring from a function as docstring for a method.
 
-    The docstring of the source function is prepepended to the docstring of the
+    The docstring of the source function is prepended to the docstring of the
     function wrapped by this decorator. Additionally, the first parameter
     specified in the docstring of the source function is removed in the new
     docstring.
