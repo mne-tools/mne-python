@@ -56,26 +56,13 @@ print(src)
 # %%
 # Check the source orientations
 # -----------------------------
-# Each source points along the outward normal of its structure's surface, here
-# shown as arrows for the left hippocampus.
+# Each source points along the outward normal of its structure's surface.
+# Plotting the subcortical source spaces shows each structure in its FreeSurfer
+# color, with its sources drawn as arrows along these normals.
 
-hippocampus = src[2]
-pos = hippocampus["rr"][hippocampus["vertno"]] * 1000  # mm
-ori = hippocampus["nn"][hippocampus["vertno"]]
-renderer = mne.viz.backends.renderer.create_3d_figure(
-    size=(600, 400), bgcolor="k", scene=False
-)
-renderer.mesh(
-    *(hippocampus["rr"] * 1000).T,
-    triangles=hippocampus["tris"],
-    color=(0.85, 0.85, 0.85),
-    opacity=0.35,
-)
-renderer.quiver3d(*pos.T, *ori.T, color="#ffd23f", scale=3.5, mode="arrow")
-mne.viz.set_3d_view(
-    renderer.figure, azimuth=180, elevation=90, distance=90, focalpoint=pos.mean(0)
-)
-renderer.show()
+fig = mne.viz.create_3d_figure(size=(600, 400), bgcolor="k")
+src[2:].plot(subjects_dir=subjects_dir, fig=fig, set_view=False)
+mne.viz.set_3d_view(fig, azimuth=120, elevation=60, distance=0.15, focalpoint="auto")
 
 # %%
 # Forward and inverse
