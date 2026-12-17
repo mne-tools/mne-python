@@ -37,11 +37,10 @@ Many CI jobs can be skipped for a commit. The main purpose of skipping jobs is t
 the number of unnecessary jobs that run, reducing the resource demand of our CI
 pipeline. *Jobs should not be skipped simply because they are failing*.
 
-- ``[skip actions]``: Skip GitHub Actions jobs.
-- ``[skip circle]``: Skip CircleCI jobs.
-- ``[skip azp]``: Skip Azure Pipelines jobs.
-- ``[ci skip]``: Skip GitHub Actions, CircleCI, and Azure Pipelines jobs (note that
-  ``[skip ci]`` is not a recognised tag).
+- ``[skip actions]``, ``[actions skip]``: Skip GitHub Actions jobs.
+- ``[skip circle]``, ``[circle skip]``: Skip CircleCI jobs.
+- ``[skip azp]``, ``[azp skip]``: Skip Azure Pipelines jobs.
+- ``[skip ci]``, ``[ci skip]``: Skip GitHub Actions, CircleCI, and Azure Pipelines jobs.
 
 For instance, a small change that modifies a website page may only need to run the
 CircleCI documentation build, so a commit message including ``[skip actions][skip azp]``
