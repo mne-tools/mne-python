@@ -385,8 +385,8 @@ class SourceSpaces(list):
         brain : bool | str
             If True, show the brain surfaces. Can also be a str for
             surface type (e.g., ``'pial'``, same as True). Default is None,
-            which means ``'white'`` for surface source spaces and ``False``
-            otherwise.
+            which means ``'white'`` if there are cortical surface source spaces
+            and ``False`` otherwise.
         skull : bool | str | list of str | list of dict | None
             Whether to plot skull surface. If string, common choices would be
             ``'inner_skull'``, or ``'outer_skull'``. Can also be a list to plot
@@ -394,8 +394,8 @@ class SourceSpaces(list):
             contain the complete surface info (such as you get from
             :func:`mne.make_bem_model`). True is an alias of 'outer_skull'.
             The subjects bem and bem/flash folders are searched for the 'surf'
-            files. Defaults to None, which is False for surface source spaces,
-            and True otherwise.
+            files. Defaults to None, which is False for cortical or subcortical
+            surface source spaces, and True otherwise.
         subjects_dir : path-like | None
             Path to ``SUBJECTS_DIR`` if it is not set in the environment.
         trans : path-like | ``'auto'`` | dict | None
@@ -431,7 +431,10 @@ class SourceSpaces(list):
         bem = None
 
         if brain is None:
-            brain = "white" if any(ss["type"] == "surf" for ss in self) else False
+            cortex = any(
+                ss["type"] == "surf" and not _is_subcortical(ss) for ss in self
+            )
+            brain = "white" if cortex else False
 
         if isinstance(brain, str):
             surfaces.append(brain)
@@ -439,7 +442,7 @@ class SourceSpaces(list):
             surfaces.append("brain")
 
         if skull is None:
-            skull = False if self.kind == "surface" else True
+            skull = self.kind not in ("surface", "subcortical_surf")
 
         if isinstance(skull, str):
             surfaces.append(skull)
