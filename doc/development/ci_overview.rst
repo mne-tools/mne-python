@@ -1,7 +1,7 @@
 .. _ci-overview:
 
-Continuous Integration (CI) jobs
-================================
+Continuous Integration (CI) services
+====================================
 
 Overview of CI jobs
 -------------------
