@@ -2557,7 +2557,9 @@ labels : list of str | None
 docdict["labels_eltc"] = """
 labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
     If using a surface or mixed source space, this should be the
-    :class:`~mne.Label`'s for which to extract the time course.
+    :class:`~mne.Label`'s for which to extract the time course. For mixed source
+    spaces, it can also include :class:`~mne.VolLabel`'s, which select the sources
+    of the volume source spaces in their nearest voxels.
     If working with whole-brain volume source estimates, this must be a
     :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
     grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
@@ -2566,7 +2568,8 @@ labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
 
     Each structure of a :func:`mne.setup_subcortical_source_space` source space
     adds one time course after those of the labels, extracted using ``mode`` like
-    a label. Without cortical source spaces, ``labels`` must be ``None``.
+    a label. Without cortical source spaces, ``labels`` must be ``None`` or
+    :class:`~mne.VolLabel`'s.
 
     .. versionchanged:: 0.21.0
        Support for volume source estimates.

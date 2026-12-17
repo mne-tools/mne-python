@@ -914,8 +914,20 @@ def test_extract_label_time_course(kind, vector):
     with pytest.raises(ValueError, match="Invalid value for the 'mode'"):
         extract_label_time_course(stcs, labels, src, mode="notamode")
     vol_label = mne.VolLabel([0], (1, 1, 1), mne.Transform("mri_voxel", "mri"))
-    with pytest.raises(ValueError, match="only be used with volume source spaces"):
+    if kind == "surface":
+        ctx = pytest.raises(ValueError, match="only be used with volume source spaces")
+    else:
+        ctx = pytest.raises(RuntimeError, match="vox_mri_t does not match")
+    with ctx:
         extract_label_time_course(stcs, labels + [vol_label], src)
+    if kind == "mixed":  # VolLabels select the sources of the volume source spaces
+        vol_labels = mne.read_vol_labels(
+            "sample", "aseg.mgz", label_names, subjects_dir=subjects_dir
+        )
+        tc = extract_label_time_course(stcs, labels[:1] + vol_labels[::-1], src)
+        for arr in tc:
+            assert_allclose(arr[1:3], vol_means_t[::-1])
+            assert_allclose(arr[3:], vol_means_t)
 
     # have an empty label
     empty_label = labels[0].copy()
