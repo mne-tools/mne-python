@@ -730,7 +730,7 @@ Therefore, *do not rely on the CIs to catch bugs and style errors for you*;
 instead before opening a new PR and before each time you push additional
 changes to an already-open PR.
 
-See the :ref:`CI jobs page <ci-overview>` for details on the CI services used by
+See the :ref:`CI page <ci-overview>` for details on the CI services used by
 MNE-Python.
 
 If you are contributing for the first time, you may notice that `Github Actions`_
@@ -1182,7 +1182,7 @@ down the road. Here are the guidelines:
     content).
 
   - CI behaviour can be modified using tags in commit messages, and PR labels. See the
-    :ref:`CI jobs page <ci-overrides>` for details.
+    :ref:`CI page <ci-overrides>` for details.
 
 - Examples and tutorials should execute as quickly and with as low memory usage as
   possible while still conveying necessary information. To see current execution
