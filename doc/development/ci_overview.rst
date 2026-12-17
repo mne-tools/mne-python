@@ -56,7 +56,8 @@ admins.
 The CircleCI jobs can be altered for a commit.
 
 - ``[circle full]``: Build the documentation, running all examples and tutorials in the
-  documentation, and testing code snippets in the documentation.
+  documentation, testing code snippets in the documentation, and building the
+  JupyterLite site.
 - ``[circle front]``: Build the documentation, running the examples and tutorials
   referenced on the front page, testing code snippets in the documentation, and building
   the JupyterLite site.
