@@ -36,7 +36,7 @@ fname_bem = subjects_dir / "sample" / "bem" / "sample-5120-bem-sol.fif"
 # For the volume, create a coarse source space for speed (don't do this in
 # real code!), then compute the forward using this source space.
 
-# read noise cov and and evoked
+# read noise cov and evoked
 noise_cov = mne.read_cov(fname_cov)
 evoked = mne.read_evokeds(fname_evo, 0)
 

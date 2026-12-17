@@ -57,6 +57,22 @@ repos:
         files: ^mne/|^doc/|^examples/|^tutorials/|^tools/
         types_or: [python, bib, rst, inc]
 
+  # Repeated words, e.g. "of of" (codespell only looks at single words)
+  - repo: local
+    hooks:
+      - id: repeated-words
+        name: Check for repeated words
+        language: pygrep
+        entry: |
+          (?x)                   # verbose: ignore whitespace and allow comments
+          ^(?!.*"mag[ ]mag[ ])   # skip channel type lists like "mag mag eeg eeg"
+          .*(?<!\S)              # start of a word
+          (a|[a-z]{2,})[ ]\1     # the same word twice
+          [.,:;)]?(\s|$)         # end of the word, maybe with punctuation
+        args: [--ignore-case]
+        files: ^mne/|^doc/|^examples/|^tutorials/|^tools/
+        types_or: [python, rst, inc]
+
   # yamllint
   - repo: https://github.com/adrienverge/yamllint.git
     rev: v1.38.0

@@ -1995,11 +1995,11 @@ class ICA(ContainsMixin):
         inst using :meth:`~mne.io.Raw.add_channels`, preferably with the prefix
         ``REF_ICA`` so that they can be automatically detected.
 
-        With ``'together'``, thresholding is based on adaptative z-scoring.
+        With ``'together'``, thresholding is based on adaptive z-scoring.
 
         With ``'separate'``:
 
-        - If ``measure`` is ``'zscore'``, thresholding is based on adaptative
+        - If ``measure`` is ``'zscore'``, thresholding is based on adaptive
           z-scoring.
         - If ``measure`` is ``'correlation'``, threshold defines the absolute
           threshold on the correlation between 0 and 1.
@@ -2402,12 +2402,12 @@ class ICA(ContainsMixin):
             The data to be processed (i.e., cleaned). It will be modified
             in-place.
         include : array_like of int
-            The indices referring to columns in the ummixing matrix. The
+            The indices referring to columns in the unmixing matrix. The
             components to be kept. If ``None`` (default), all components
             will be included (minus those defined in ``ica.exclude``
             and the ``exclude`` parameter, see below).
         exclude : array_like of int
-            The indices referring to columns in the ummixing matrix. The
+            The indices referring to columns in the unmixing matrix. The
             components to be zeroed out. If ``None`` (default) or an
             empty list, only components from ``ica.exclude`` will be
             excluded. Else, the union of ``exclude`` and ``ica.exclude``

@@ -2055,7 +2055,7 @@ class DraggableLine:
         )
 
     def set_x(self, x):
-        """Repoisition the line."""
+        """Reposition the line."""
         self.line.set_xdata([x, x])
         self.x0 = x
 

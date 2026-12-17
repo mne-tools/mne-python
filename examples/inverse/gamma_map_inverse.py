@@ -41,7 +41,7 @@ evoked.crop(tmin=-50e-3, tmax=300e-3)
 # Read the forward solution
 forward = mne.read_forward_solution(fwd_fname)
 
-# Read noise noise covariance matrix and regularize it
+# Read noise covariance matrix and regularize it
 cov = mne.read_cov(cov_fname)
 cov = mne.cov.regularize(cov, evoked.info, rank=None)
 

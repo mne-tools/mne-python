@@ -1977,7 +1977,7 @@ class Info(ValidatedDict, SetChannelsMixin, MontageMixin, ContainsMixin):
         creator : str
             Program that did the processing.
         max_info : dict
-            Maxwel filtering info, can contain:
+            Maxwell filtering info, can contain:
 
                 sss_info : dict
                     SSS processing information.

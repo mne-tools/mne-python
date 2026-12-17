@@ -110,6 +110,6 @@ corr = np.corrcoef(depths, grad_map.data[:, 0])[0, 1]
 print(f"Correlation between source depth and gradiomter sensitivity values: {corr:f}.")
 
 # %%
-# Gradiometer sensitiviy is highest close to the sensors, and decreases rapidly
-# with inreasing source depth. This is confirmed by the high negative
+# Gradiometer sensitivity is highest close to the sensors, and decreases rapidly
+# with increasing source depth. This is confirmed by the high negative
 # correlation between the two.

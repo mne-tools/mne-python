@@ -1330,7 +1330,7 @@ def label_src_vertno_sel(label, src):
     vertices : list of length 2
         Vertex numbers for lh and rh.
     src_sel : array of int (len(idx) = len(vertices[0]) + len(vertices[1]))
-        Indices of the selected vertices in sourse space.
+        Indices of the selected vertices in source space.
     """
     if src[0]["type"] != "surf":
         raise ValueError(

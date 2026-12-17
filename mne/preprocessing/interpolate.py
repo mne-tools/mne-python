@@ -217,11 +217,11 @@ def _find_centroid_sphere(ch_pos, group_names):
     """Compute the centroid position between N electrodes.
 
     The centroid should be determined in spherical "head" coordinates which is
-    more accurante than cutting through the scalp by averaging in cartesian
+    more accurate than cutting through the scalp by averaging in cartesian
     coordinates.
 
     A simple way is to average the location in cartesian coordinate, convert
-    to spehrical coordinate and replace the radius with the average radius of
+    to spherical coordinate and replace the radius with the average radius of
     the N points in spherical coordinates.
 
     Parameters

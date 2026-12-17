@@ -2384,7 +2384,7 @@ class BaseRaw(
             If True the data is saved with the projections applied (active).
 
             .. note:: If ``apply_proj()`` was used to apply the projections,
-                      the projectons will be active even if ``proj`` is False.
+                      the projections will be active even if ``proj`` is False.
         fmt : 'single' | 'double' | 'int' | 'short'
             Format to use to save raw data. Valid options are 'double',
             'single', 'int', and 'short' for 64- or 32-bit float, or 32- or

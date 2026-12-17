@@ -12,7 +12,7 @@ coregistration :footcite:`HouckClaus2020`.
 
 .. warning:: The quality of the coregistration depends heavily upon the
              quality of the head shape points (HSP) collected during subject
-             prepration and the quality of your T1-weighted MRI. Use with
+             preparation and the quality of your T1-weighted MRI. Use with
              caution and check the coregistration error.
 """
 

@@ -212,7 +212,7 @@ mne.simulation.add_ecg(raw_sim, rng=227)
 raw_sim.plot(title="Simulated raw data")
 
 # %%
-# Extract epochs and compute evoked responsses
+# Extract epochs and compute evoked responses
 # --------------------------------------------
 #
 

@@ -632,7 +632,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             be considered. If 'abs' absolute values will be considered.
             Defaults to 'abs'.
         vert_as_index : bool
-            Whether to return the vertex index (True) instead of of its ID
+            Whether to return the vertex index (True) instead of its ID
             (False, default).
         time_as_index : bool
             Whether to return the time index (True) instead of the latency
@@ -2480,7 +2480,7 @@ class _BaseSurfaceSourceEstimate(_BaseSourceEstimate):
             be considered. If 'abs' absolute values will be considered.
             Defaults to 'abs'.
         vert_as_index : bool
-            Whether to return the vertex index (True) instead of of its ID
+            Whether to return the vertex index (True) instead of its ID
             (False, default).
         time_as_index : bool
             Whether to return the time index (True) instead of the latency
@@ -2803,7 +2803,7 @@ class SourceEstimate(_BaseSurfaceSourceEstimate):
             be any vertex from surf. If an array of int, the returned vertex
             will come from that array. If instance of SourceSpaces (as of
             0.13), the returned vertex will be from the given source space.
-            For most accuruate estimates, do not restrict vertices.
+            For most accurate estimates, do not restrict vertices.
         subjects_dir : path-like | None
             The path to the directory containing the FreeSurfer subjects
             reconstructions. If ``None``, defaults to the ``SUBJECTS_DIR`` environment
@@ -3753,7 +3753,7 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
         mri_resolution : bool
             If True (default), the volume source space will be upsampled to the
             original MRI resolution via trilinear interpolation before the atlas values
-            are extracted. This ensnures that each atlas label will contain source
+            are extracted. This ensures that each atlas label will contain source
             activations. When False, only the original source space points are used,
             and some atlas labels thus may not contain any source space vertices.
 
@@ -5134,7 +5134,7 @@ def spatial_inter_hemi_adjacency(src, dist, verbose=None):
     -------
     adjacency : ~scipy.sparse.coo_array
         The adjacency matrix describing the spatial graph structure.
-        Typically this should be combined (addititively) with another
+        Typically this should be combined (additively) with another
         existing intra-hemispheric adjacency matrix, e.g. computed
         using geodesic distances.
     """
@@ -5728,7 +5728,7 @@ def extract_label_time_course(
     mri_resolution : bool
         If True (default), the volume source space will be upsampled to the
         original MRI resolution via trilinear interpolation before the atlas values
-        are extracted. This ensnures that each atlas label will contain source
+        are extracted. This ensures that each atlas label will contain source
         activations. When False, only the original source space points are used,
         and some atlas labels thus may not contain any source space vertices.
 

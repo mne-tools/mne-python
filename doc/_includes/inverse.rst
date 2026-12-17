@@ -481,7 +481,7 @@ Cortical Patch Statistics (CPS) for each vertex of the cortical surface. The
 CPS provide information about the source space point closest to it as well as
 the distance from the vertex to this source space point. The vertices for which
 a given source space point is the nearest one define the cortical patch
-associated with with the source space point. Once these data are available, it
+associated with the source space point. Once these data are available, it
 is straightforward to compute the following cortical patch statistics for each
 source location :math:`d`:
 
@@ -573,7 +573,7 @@ where :math:`L_{eff}` is the effective number of averages. To calculate
 
 .. math::    y(t) = \sum_{i = 1}^n {w_i x_i(t)}
 
-we make use of the the fact that the noise-covariance matrix
+we make use of the fact that the noise-covariance matrix
 
 .. math::    C_y = \sum_{i = 1}^n {w_i^2 C_{x_i}} = C_0 \sum_{i = 1}^n {w_i^2 / L_i}
 

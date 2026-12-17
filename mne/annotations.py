@@ -641,7 +641,7 @@ class Annotations:
         return out
 
     def __iadd__(self, other):
-        """Add (concatencate) two Annotation objects in-place.
+        """Add (concatenate) two Annotation objects in-place.
 
         Both annotations must have the same orig_time
         """
