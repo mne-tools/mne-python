@@ -187,8 +187,8 @@ def test_continuous_regression_list_covariates():
         raw, events, covariates={"c": list(covariates)}, **kwargs
     )
     assert_allclose(evokeds["c"].data, evokeds_list["c"].data)
-    
-    
+
+
 def test_continuous_regression_flat():
     """Test flat-only rejection without requiring an external dataset."""
     # rejection based on flat alone (reject=None) must not be ignored
