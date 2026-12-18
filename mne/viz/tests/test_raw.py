@@ -1730,7 +1730,7 @@ def test_plot_raw_overlay(raw, browser_backend):
 def test_plot_raw_zoom_to_rectangle(raw, browser_backend, monkeypatch):
     """Test zoom-to-rectangle mode and reset zoom in raw.plot()."""
     if browser_backend.name != "matplotlib":
-        pytest.skip("Zoom-to-rectangle is implemented on the matplotlib backend")
+        return  # zoom-to-rectangle is implemented on the matplotlib backend
     from matplotlib.backend_tools import Cursors
 
     raw = raw.copy().crop(0, 15).load_data()
