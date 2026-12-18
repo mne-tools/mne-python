@@ -600,7 +600,7 @@ class DipoleFitUI:
                     eeg=["white" for _ in eeg_picks],
                 ),
             )
-            self._actors["sensors"] = sum(sensors.values(), [])
+            self._actors["sensors"] = sensors
 
         subscribe(fig_ef, "time_change", self._on_time_change)
         subscribe(fig_ef, "channels_select", self._on_channels_select)
@@ -760,9 +760,12 @@ class DipoleFitUI:
         """Get the actors of a mesh as a list."""
         _check_option("name", name, self._actors.keys())
         actors = self._actors[name]
-        # self._actors[name] is sometimes a list and sometimes not. Make it
+        # self._actors[name] is sometimes a list, sometimes a dict (for sensors:
+        # channel type -> list of actors), and sometimes a single actor. Make it
         # always be a list to simplify the code.
-        if not isinstance(actors, list):
+        if isinstance(actors, dict):
+            actors = sum(actors.values(), [])
+        elif not isinstance(actors, list):
             actors = [actors]
         return actors
 
@@ -836,16 +839,17 @@ class DipoleFitUI:
         """Color selected sensor meshes."""
         selected_channels = set(event.ch_names)
         if "sensors" in self._actors:
-            # Possibly multiple sensor types.
-            for actor in self._actors["sensors"]:
-                cloud = actor.GetMapper().GetInput()
-                selected_idx = np.isin(
-                    cloud.field_data["ch_names"], list(selected_channels)
-                )
-                colors = cloud.point_data["colors"]
-                colors[selected_idx] = [0, 255, 0, 100]
-                colors[~selected_idx] = [0, 0, 0, 10]
-                cloud.point_data["colors"] = colors
+            # Sensors dict: channel type -> list of actors (one per coil group).
+            for actors in self._actors["sensors"].values():
+                for actor in actors:
+                    cloud = actor.GetMapper().GetInput()
+                    selected_idx = np.isin(
+                        cloud.field_data["ch_names"], list(selected_channels)
+                    )
+                    colors = cloud.point_data["colors"]
+                    colors[selected_idx] = [0, 255, 0, 100]
+                    colors[~selected_idx] = [0, 0, 0, 10]
+                    cloud.point_data["colors"] = colors
         self._renderer._update()
 
     def fit_dipole(self):

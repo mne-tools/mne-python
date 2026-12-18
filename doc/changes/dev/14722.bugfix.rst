@@ -1,0 +1,1 @@
+Fix sensor highlighting in :func:`mne.gui.dipolefit` when selecting channels in the sensor data window, by :newcontrib:`Purvajit Patil`.

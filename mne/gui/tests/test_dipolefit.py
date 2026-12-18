@@ -58,11 +58,12 @@ def surf_maps_eeg_meg(_sample_evoked):
 
 def _selected_sensors(g):
     names = []
-    for actor in g._actors["sensors"]:
-        cloud = actor.GetMapper().GetInput()
-        # color is hardcoded for now, so changeable
-        green = (cloud.point_data["colors"] == [0, 255, 0, 100]).all(axis=1)
-        names.extend(cloud.field_data["ch_names"][green])
+    for actors in g._actors["sensors"].values():
+        for actor in actors:
+            cloud = actor.GetMapper().GetInput()
+            # color is hardcoded for now, so changeable
+            green = (cloud.point_data["colors"] == [0, 255, 0, 100]).all(axis=1)
+            names.extend(cloud.field_data["ch_names"][green])
     return sorted(names)
 
 
@@ -87,9 +88,10 @@ def test_dipolefit_gui_basic(
 
     # The sensors consist of multiple actors, toggling them should affect all of them.
     g.toggle_mesh("sensors", show=False)
-    assert not g._actors["sensors"][0].GetVisibility()
+    first_actor = next(iter(g._actors["sensors"].values()))[0]
+    assert not first_actor.GetVisibility()
     g.toggle_mesh("sensors")  # show=None toggles the current visibility
-    assert g._actors["sensors"][0].GetVisibility()
+    assert first_actor.GetVisibility()
 
     # The GUI starts out idle, with the splash screen (if any: in testing mode
     # `show=False`, so there was none) closed and forgotten by `_qt_safe_window`.
