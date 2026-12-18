@@ -1034,7 +1034,6 @@ def _plot_evoked_topo(
     scalings = _handle_default("scalings", scalings)
     if not all(e.ch_names == ch_names for e in evoked):
         raise ValueError("All evoked.picks must be the same")
-    ch_names = _clean_names(ch_names)
     if merge_channels:
         picks = _pair_grad_sensors(info, topomap_coords=False, exclude=exclude)
         chs = list()
@@ -1057,18 +1056,22 @@ def _plot_evoked_topo(
         unit = _handle_default("units")["grad"] if noise_cov is None else "NA"
         y_label = f"RMS amplitude ({unit})"
 
+    ch_names = _clean_names(info["ch_names"])
     if layout is None:
         layout = find_layout(info, exclude=exclude)
     else:
-        layout = layout.pick(
-            "all",
-            exclude=_picks_to_idx(
-                info,
-                exclude if exclude != "bads" else info["bads"],
-                exclude=(),
-                allow_empty=True,
-            ),
+        # A custom layout can reorder channels or omit some of them.
+        # Match exclusions by name and keep the original layout reusable.
+        exclude_idx = _picks_to_idx(
+            info,
+            exclude if exclude != "bads" else info["bads"],
+            exclude=(),
+            allow_empty=True,
         )
+        excluded_names = {ch_names[idx] for idx in exclude_idx}
+        layout_exclude = excluded_names.intersection(layout.names)
+        if layout_exclude:
+            layout = layout.copy().pick("all", exclude=layout_exclude)
 
     if not merge_channels:
         # XXX. at the moment we are committed to 1- / 2-sensor-types layouts

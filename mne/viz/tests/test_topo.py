@@ -10,8 +10,15 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
-from mne import Epochs, compute_proj_evoked, read_cov, read_events
-from mne.channels import read_layout
+from mne import (
+    Epochs,
+    EvokedArray,
+    compute_proj_evoked,
+    create_info,
+    read_cov,
+    read_events,
+)
+from mne.channels import generate_2d_layout, read_layout
 from mne.io import read_raw_fif
 from mne.time_frequency.tfr import AverageTFRArray
 from mne.utils import _record_warnings
@@ -473,3 +480,20 @@ def test_plot_tfr_topo():
             cmap=("RdBu_r", True),
             yscale="log",
         )
+
+
+@pytest.mark.parametrize("exclude", ["bads", ["MAG 001"]])
+@pytest.mark.parametrize("order", [[2, 0, 1], [2, 1]])
+def test_plot_topo_custom_layout_exclude(exclude, order):
+    """Exclude channels by name even when the layout reorders or omits them."""
+    names = ["MAG 001", "MAG 002", "MAG 003"]
+    info = create_info(names, 100, "mag")
+    if exclude == "bads":
+        info["bads"] = [names[0]]
+    evoked = EvokedArray(np.arange(30).reshape(3, 10) * 1e-12, info)
+    layout_names = [names[i] for i in order]
+    xy = np.array([[0.0, 0.0], [1.0, 1.0], [0.0, 0.5]])
+    custom = generate_2d_layout(xy[order], ch_names=layout_names.copy())
+    fig = evoked.plot_topo(layout=custom, exclude=exclude, show=False)
+    assert [ax._mne_ch_idx for ax in fig.axes[0]._mne_axs] == [2, 1]
+    assert custom.names == layout_names
