@@ -1,0 +1,1 @@
+Fix bug where :class:`mne.preprocessing.Xdawn` with overlap correction could return ``evokeds_`` with a different number of time points than the input epochs or raise ``ValueError``, by :newcontrib:`Shashwat Kumar`.

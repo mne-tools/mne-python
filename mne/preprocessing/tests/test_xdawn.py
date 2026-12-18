@@ -130,6 +130,28 @@ def test_xdawn_fit():
     pytest.raises(ValueError, xd.fit, epochs)
 
 
+@pytest.mark.parametrize(
+    "tmin, sfreq, n_times",
+    [
+        (-0.5, 100.0, 113),  # evoked used to be one sample short
+        (-0.58, 100.0, 113),  # reconstructed signal used to be one sample short
+    ],
+)
+def test_xdawn_overlap_correction(tmin, sfreq, n_times):
+    """Test that overlap correction recovers a known evoked response (gh-14711)."""
+    evoked = np.random.default_rng(0).standard_normal((2, n_times))
+    # The first event is more than one epoch from the next, the others overlap
+    onsets = np.cumsum([0, 150, 60, 80, 40, 90])
+    signal = np.zeros((2, onsets[-1] + n_times))
+    for onset in onsets:
+        signal[:, onset : onset + n_times] += evoked
+    data = np.array([signal[:, onset : onset + n_times] for onset in onsets])
+    events = np.c_[onsets, np.zeros_like(onsets), np.ones_like(onsets)]
+    epochs = EpochsArray(data, create_info(2, sfreq, "eeg"), events, tmin=tmin)
+    xd = Xdawn(n_components=2, correct_overlap=True).fit(epochs)
+    assert_allclose(xd.evokeds_["1"].data, evoked, atol=1e-10)
+
+
 def test_xdawn_apply_transform():
     """Test Xdawn apply and transform."""
     # Get data
