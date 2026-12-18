@@ -1,1 +1,1 @@
-Fix bug where objects storing channel picks, such as ``epochs.picks``, shared memory with an integer array passed as ``picks``, so later edits to that array changed them, by :newcontrib:`Hagras`.
+Fix bug where objects storing channel picks, such as ``epochs.picks``, shared memory with an integer array passed as ``picks``, so later edits to that array changed them, by :newcontrib:`Mohamed Hagras`.

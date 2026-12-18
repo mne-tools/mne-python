@@ -172,7 +172,6 @@
 .. _Guillaume Dumas: https://mila.quebec/en/person/guillaume-dumas
 .. _Guillaume Favelier: https://github.com/GuillaumeFavelier
 .. _Hafeza Anevar: https://github.com/Anevar
-.. _Hagras: https://github.com/Hag-ras
 .. _Hakimeh Aslsardroud: https://www.researchgate.net/profile/Hakimeh-Pourakbari
 .. _Hakimeh Pourakbari: https://github.com/Hpakbari
 .. _Hamid Maymandi: https://github.com/HamidMandi
@@ -330,6 +329,7 @@
 .. _Mikołaj Magnuski: https://github.com/mmagnuski
 .. _Milan Rybář: https://milanrybar.cz
 .. _Mingjian He: https://github.com/mh105
+.. _Mohamed Hagras: https://github.com/Hag-ras
 .. _Mohamed Sherif: https://github.com/mohdsherif
 .. _Mohammad Daneshzand: https://github.com/mdaneshzand
 .. _Mojackhak: https://github.com/Mojackhak
