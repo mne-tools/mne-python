@@ -582,17 +582,6 @@ def test_clean_info_bads():
         pick_info(raw.info, [0, 0])
 
 
-def test_picks_to_idx_returns_copy():
-    """Test that integer-array picks are not aliased by the returned value."""
-    info = create_info(4, 1000.0, "eeg")
-    picks = np.array([0, 1, 2])
-    out = _picks_to_idx(info, picks)
-    assert_array_equal(out, [0, 1, 2])
-    assert not np.shares_memory(out, picks)
-    picks[0] = 3  # editing the input must not change what was returned
-    assert_array_equal(out, [0, 1, 2])
-
-
 @testing.requires_testing_data
 def test_picks_to_idx():
     """Test checking type integrity checks of picks."""
@@ -601,6 +590,7 @@ def test_picks_to_idx():
     picks = np.arange(info["nchan"])
     # Array and list
     assert_array_equal(picks, _picks_to_idx(info, picks))
+    assert not np.shares_memory(_picks_to_idx(info, picks), picks)
     assert_array_equal(picks, _picks_to_idx(info, list(picks)))
     with pytest.raises(TypeError, match="data type float64 is invalid"):
         _picks_to_idx(info, 1.0)
