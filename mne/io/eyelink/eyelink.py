@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ...utils import (
     _check_fname,
+    _validate_type,
     _verbose_control,
     fill_doc_static,
     logger,
@@ -22,6 +23,7 @@ from ._utils import _make_eyelink_annots, _make_gap_annots, _parse_eyelink_ascii
     "eyelink_apply_offsets",
     "eyelink_find_overlaps",
     "eyelink_overlap_threshold",
+    "eyelink_exclude",
     "verbose",
 )
 def read_raw_eyelink(
@@ -31,6 +33,7 @@ def read_raw_eyelink(
     apply_offsets: bool = False,
     find_overlaps: bool = False,
     overlap_threshold: float = 0.05,
+    exclude: list[str] | tuple[str, ...] | set[str] | str = (),
     verbose: bool | str | int | None = None,
 ) -> "RawEyelink":
     """Reader for an Eyelink ``.asc`` file.
@@ -63,6 +66,11 @@ def read_raw_eyelink(
         the left and right eyes are separated by less than 50 ms, and the blink stop
         times of the left and right eyes are separated by less than 50 ms, then the
         blink will be merged into a single :class:`mne.Annotations`.
+    exclude : list of str | str
+        Channel names to exclude (for example, ``['x_head', 'y_head', 'distance']``
+        or a regular expression). Defaults to ``()``.
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -94,6 +102,7 @@ def read_raw_eyelink(
         apply_offsets=apply_offsets,
         find_overlaps=find_overlaps,
         overlap_threshold=overlap_threshold,
+        exclude=exclude,
         verbose=verbose,
     )
     return raw_eyelink
@@ -105,6 +114,7 @@ def read_raw_eyelink(
     "eyelink_apply_offsets",
     "eyelink_find_overlaps",
     "eyelink_overlap_threshold",
+    "eyelink_exclude",
     "verbose",
 )
 class RawEyelink(BaseRaw):
@@ -138,6 +148,11 @@ class RawEyelink(BaseRaw):
         the left and right eyes are separated by less than 50 ms, and the blink stop
         times of the left and right eyes are separated by less than 50 ms, then the
         blink will be merged into a single :class:`mne.Annotations`.
+    exclude : list of str | str
+        Channel names to exclude (for example, ``['x_head', 'y_head', 'distance']``
+        or a regular expression). Defaults to ``()``.
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -158,15 +173,17 @@ class RawEyelink(BaseRaw):
         apply_offsets=False,
         find_overlaps=False,
         overlap_threshold=0.05,
+        exclude=(),
         verbose=None,
     ):
         logger.info(f"Loading {fname}")
 
         fname = Path(fname)
+        _validate_type(exclude, (tuple, list, set, str), "exclude")
 
         # ======================== Parse ASCII file ==========================
         eye_ch_data, info, raw_extras = _parse_eyelink_ascii(
-            fname, find_overlaps, overlap_threshold, apply_offsets
+            fname, find_overlaps, overlap_threshold, apply_offsets, exclude=exclude
         )
         # ======================== Create Raw Object =========================
         super().__init__(
