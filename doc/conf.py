@@ -1127,11 +1127,6 @@ html_extra_path = [
     "install_mne_python.html",
 ]
 
-# Custom sidebar templates, maps document names to template names.
-html_sidebars = {
-    "index": ["sidebar-quicklinks.html"],
-}
-
 # If true, links to the reST sources are added to the pages.
 html_show_sourcelink = False
 html_copy_source = False
@@ -1293,12 +1288,6 @@ reset_warnings(None, None)
 # -- Fontawesome support -----------------------------------------------------
 brand_icons = ("apple", "linux", "windows", "discourse", "python")
 fixed_width_icons = (
-    # homepage:
-    "book",
-    "code-branch",
-    "newspaper",
-    "circle-question",
-    "quote-left",
     # contrib guide:
     "bug-slash",
     "comment",
