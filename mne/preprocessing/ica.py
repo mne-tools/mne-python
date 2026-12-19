@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, is_dataclass
 from inspect import Parameter, isfunction, signature
-from numbers import Integral
+from numbers import Integral, Real
 from time import time
 from typing import Literal
 
@@ -1679,13 +1679,6 @@ class ICA(ContainsMixin):
             else:
                 target_names.append(ch)
 
-        if measure == "zscore" and threshold >= np.sqrt(self.n_components_ - 1):
-            warn(
-                f"The z-score threshold ({threshold:g}) cannot be exceeded with "
-                f"{self.n_components_} ICA components. Lower the threshold or use "
-                'measure="correlation" with a correlation threshold.'
-            )
-
         for ii, (ch, target) in enumerate(zip(target_names, targets)):
             scores += [
                 self.score_sources(
@@ -1723,6 +1716,22 @@ class ICA(ContainsMixin):
         if len(scores) == 1:
             scores = scores[0]
         labels = list(idx)
+
+        # Warn only when the threshold is the reason nothing was found. Testing
+        # the threshold alone fires on the default threshold for any ICA with 10
+        # or fewer components (max attainable z-score is sqrt(n_components - 1)),
+        # which is common in tests and in small recordings.
+        if (
+            not labels
+            and measure == "zscore"
+            and isinstance(threshold, Real)
+            and threshold >= np.sqrt(self.n_components_ - 1)
+        ):
+            warn(
+                f"The z-score threshold ({threshold:g}) cannot be exceeded with "
+                f"{self.n_components_} ICA components, so no components were "
+                'selected. Lower the threshold or use measure="correlation".'
+            )
 
         return labels, scores
 
