@@ -189,10 +189,28 @@ class RawBrainVision(BaseRaw):
             else:
                 n_data_ch = int(info["nchan"])
                 f.seek(0, os.SEEK_END)
-                n_samples = f.tell()
+                declared_samples = n_samples
+                n_bytes = f.tell()
                 dtype_bytes = _fmt_byte_dict[fmt]
                 offsets = None
-                n_samples = n_samples // (dtype_bytes * n_data_ch)
+                frame_size = dtype_bytes * n_data_ch
+                n_samples, remainder = divmod(n_bytes, frame_size)
+
+                if order == "F" and not ahdr_format:
+                    if remainder:
+                        warn(
+                            "BrainVision binary file contains an incomplete sample "
+                            f"frame. Ignoring {remainder} trailing byte(s)."
+                        )
+                    if (
+                        declared_samples is not None
+                        and declared_samples > 0
+                        and declared_samples != n_samples
+                    ):
+                        warn(
+                            f"Header DataPoints={declared_samples} does not match "
+                            f"the {n_samples} samples in the binary file."
+                        )
 
         orig_format = "single" if isinstance(fmt, dict) else fmt
         raw_extras = dict(offsets=offsets, fmt=fmt, order=order, n_samples=n_samples)
@@ -807,6 +825,12 @@ def _get_hdr_info(hdr_fname, eog, misc, scale, overrides=None):
         # add one fake channel for ahdr format
         nchan += 1
     n_samples = None
+    if order == "F" and isinstance(fmt, str) and not ahdr_format:
+        try:
+            n_samples = cfg.getint(cinfostr, "DataPoints", fallback=None)
+        except ValueError:
+            # Preserve compatibility with malformed optional header fields.
+            pass
     if order == "C":
         try:
             n_samples = cfg.getint(cinfostr, "DataPoints")
