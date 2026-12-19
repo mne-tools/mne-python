@@ -210,6 +210,7 @@ __all__ = [
     "write_proj",
     "write_source_spaces",
     "write_surface",
+    "unit_to_human",
     "write_trans",
 ]
 from . import (
@@ -243,7 +244,7 @@ from . import (
     transforms,
     viz,
 )
-from ._fiff.meas_info import Info, create_info
+from ._fiff.meas_info import Info, create_info, unit_to_human
 from ._fiff.pick import (
     channel_indices_by_type,
     channel_type,
