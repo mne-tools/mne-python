@@ -30,7 +30,7 @@ from mne.utils import (
     get_config,
     set_config,
 )
-from mne.viz import plot_raw, plot_sensors
+from mne.viz import plot_raw, plot_sensors, ui_events
 from mne.viz.utils import _fake_click, _fake_keypress
 
 base_dir = Path(__file__).parents[2] / "io" / "tests" / "data"
@@ -665,6 +665,47 @@ def test_plot_raw_scroll(raw, browser_backend):
     fig._fake_keypress("b")
     fig._fake_scroll(0.5, 0.5, down)
     assert fig.mne.ch_start == 0
+    fig._fake_keypress("b")
+    # linked browsers follow each other's time range, channels, and vline
+    if browser_backend.name == "qt" and not check_version("mne_qt_browser", "0.8"):
+        return
+    fig2 = raw.plot(n_channels=2, duration=1, show_first_samp=True)
+    ui_events.link(fig, fig2)
+    fig._fake_scroll(0.5, 0.5, down)
+    assert (fig2.mne.ch_start, fig2.mne.n_channels) == (1, 3)
+    fig2._fake_keypress("pagedown")
+    assert (fig.mne.ch_start, fig.mne.n_channels) == (1, 2)
+    names = list(fig.mne.ch_names[fig.mne.ch_order])
+    # the span is shown, but unknown names or [] (clear selection) are ignored
+    for ch_names in ([names[5], names[2]], [names[0], "foo"], []):
+        ui_events.publish(fig2, ui_events.ChannelsSelect(ch_names=ch_names))
+        for f in (fig, fig2):
+            assert (f.mne.ch_start, f.mne.n_channels) == (2, 4)
+            assert f._get_ticklabels("y") == names[2:6]
+    fig2._fake_keypress("home")  # zoom in
+    fig2._fake_keypress("right")
+    assert fig2.mne.first_time == raw.first_time > 0
+    assert fig2.mne.t_start - fig2.mne.first_time == pytest.approx(0.2)
+    assert fig.mne.t_start == pytest.approx(0.2)
+    assert fig.mne.duration == pytest.approx(fig2.mne.duration) == 0.8
+    # vline (clicked, then published) in raw.times, time range including first_samp
+    fig._fake_click((0.5, 0.98))
+    for time in (None, 2.0):
+        if time is not None:
+            ui_events.publish(fig2, ui_events.TimeChange(time=time))
+        if browser_backend.name == "matplotlib":
+            vl = [f.mne.vline.get_xdata()[0] - f.mne.first_time for f in (fig, fig2)]
+        else:  # Qt plots raw.times
+            vl = [f.mne.vline.value() for f in (fig, fig2)]
+        assert fig2.mne.vline_visible
+        assert vl == pytest.approx([vl[0] if time is None else time] * 2)
+    for offset in (0, np.nan):  # an invalid time range is ignored
+        ui_events.publish(
+            fig2, ui_events.TimeBrowse(raw.first_time + 1, raw.first_time + 3 + offset)
+        )
+    for f in (fig, fig2):
+        assert f.mne.t_start - f.mne.first_time == pytest.approx(1)
+        assert f.mne.duration == pytest.approx(2)
 
 
 def test_plot_raw_traces(raw, events, browser_backend):
@@ -1523,7 +1564,7 @@ def test_plotting_scalebars(browser_backend, qtbot):
 
 
 @pytest.mark.parametrize("theme", ("light", "dark"))
-def test_raw_plot_theme(theme, mpl_backend):
+def test_raw_plot_theme(theme, mpl_backend, mpl_gc):
     """Test dark/light theme for the matplotlib browser backend."""
     import matplotlib.colors as mcolors
 

@@ -58,6 +58,7 @@ from ..defaults import DEFAULTS
 from ..fixes import _close_event
 from ..utils import _click_ch_name, logger
 from ._figure import BrowserBase
+from .ui_events import TimeChange, disable_ui_events, publish, subscribe
 from .utils import (
     _BLIT_KWARGS,
     DraggableLine,
@@ -673,6 +674,10 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
                 self.mne.button_proj.color = _DARK_BUTTON_COLOR
                 self.mne.button_proj.label.set_color(self.mne.fgcolor)
 
+        subscribe(self, "time_change", self._on_time_change)
+        subscribe(self, "time_browse", self._on_time_browse)
+        subscribe(self, "channels_select", self._on_channels_select)
+
     def _get_size(self):
         return self.get_size_inches()
 
@@ -793,7 +798,7 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
                 denom = 1 if key.startswith("shift") else self.mne.n_epochs
             else:
                 denom = 1 if key.startswith("shift") else 4
-            t_max = last_time - self.mne.duration
+            t_max = self.mne.first_time + last_time - self.mne.duration
             t_start = self.mne.t_start + direction * self.mne.duration / denom
             self.mne.t_start = np.clip(t_start, self.mne.first_time, t_max)
             if self.mne.t_start != old_t_start:
@@ -842,8 +847,8 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
                 new_dur = self.mne.duration * dur_delta
             self.mne.duration = np.clip(new_dur, min_dur, last_time)
             if self.mne.duration != old_dur:
-                if self.mne.t_start + self.mne.duration > last_time:
-                    self.mne.t_start = last_time - self.mne.duration
+                t_max = self.mne.first_time + last_time - self.mne.duration
+                self.mne.t_start = min(self.mne.t_start, t_max)
                 self._update_hscroll()
                 self._redraw(annotations=True, skip_hscroll=True)
         elif key == "?":  # help window
@@ -916,6 +921,8 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
                                 self._toggle_bad_channel(idx)
                             return
                 self._show_vline(event.xdata)  # butterfly / not on data trace
+                time = self._ui_time_change_from_plot(event.xdata)
+                publish(self, TimeChange(time=time))
                 self._redraw(update_data=False, annotations=False)
                 return
             # click in vertical scrollbar
@@ -2427,6 +2434,38 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
             # prevent flickering
             _ = self._recompute_epochs_vlines(None)
         self.canvas.draw_idle()
+        self._ui_publish_view()
+
+    def _on_time_change(self, event):
+        """Show the vline at the time of a TimeChange UI event."""
+        self._show_vline(self._ui_time_change_to_plot(event.time))
+
+    def _on_time_browse(self, event):
+        """Scroll/zoom to the time range of a TimeBrowse UI event."""
+        t_start, t_end = self._ui_time_browse_to_plot(event.time_start, event.time_end)
+        if np.allclose(
+            (t_start, t_end), (self.mne.t_start, self.mne.t_start + self.mne.duration)
+        ):
+            return
+        with disable_ui_events(self):
+            self.mne.t_start, self.mne.duration = t_start, t_end - t_start
+            if self.mne.is_epochs:
+                epoch_dur = np.diff(self.mne.boundary_times[:2])[0]
+                self.mne.n_epochs = round(self.mne.duration / epoch_dur)
+            self._update_hscroll()
+            self._redraw(annotations=True, skip_hscroll=True)
+
+    def _on_channels_select(self, event):
+        """Scroll/zoom to the channels of a ChannelsSelect UI event."""
+        ch_range = self._ui_channels_select_to_range(event.ch_names)
+        if ch_range in (None, (self.mne.ch_start, self.mne.n_channels)):
+            return
+        with disable_ui_events(self):
+            self.mne.ch_start, self.mne.n_channels = ch_range
+            self._update_picks()
+            self._update_trace_offsets()
+            self._update_vscroll()
+            self._redraw(annotations=True, skip_hscroll=True)
 
     # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
     # EVENT LINES AND MARKER LINES
