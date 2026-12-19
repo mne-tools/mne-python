@@ -440,6 +440,7 @@
 .. _Seth Bashford: https://github.com/sbashford
 .. _Seyed Yahya Shirazi: https://neuromechanist.github.io
 .. _Sharif Haason: https://github.com/sharifhsn
+.. _Shashwat Kumar: https://github.com/Shashquatch28
 .. _Sheraz Khan: https://github.com/SherazKhan
 .. _Shresth Keshari: https://github.com/shresth-keshari
 .. _Shristi Baral: https://github.com/shristibaral
