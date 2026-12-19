@@ -1789,7 +1789,8 @@ def read_ch_adjacency(fname, picks=None):
     ----------
     fname : path-like | str
         The path to the file to load, or the name of a channel adjacency
-        matrix that ships with MNE-Python.
+        matrix that ships with MNE-Python. The standard montage name
+        ``easycap-M1`` is accepted as an alias for ``easycapM1``.
 
         .. note::
             You can retrieve the names of all
@@ -1841,6 +1842,9 @@ def read_ch_adjacency(fname, picks=None):
         del fname
         if ch_adj_name.endswith("_neighb.mat"):  # backward-compat
             ch_adj_name = ch_adj_name.replace("_neighb.mat", "")
+
+        if ch_adj_name == "easycap-M1":
+            ch_adj_name = "easycapM1"
 
         if ch_adj_name not in get_builtin_ch_adjacencies():
             raise ValueError(
