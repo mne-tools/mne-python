@@ -1,0 +1,1 @@
+``mne.unit_to_human``, the mapping from FIFF unit constants to their short human-readable strings, is now public, so external packages such as ``pybv`` no longer need the private ``mne._fiff.meas_info._unit2human``, by `Adhiraj Dev Tiwari`_.
