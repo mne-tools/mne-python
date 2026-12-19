@@ -3,6 +3,7 @@
 .. _Achilleas Koutsou: https://github.com/achilleas-k
 .. _Adam Li: https://github.com/adam2392
 .. _Adeline Fecker: https://github.com/adelinefecker
+.. _Adhiraj Dev Tiwari: https://github.com/adhirajdevtiwari
 .. _Adina Wagner: https://github.com/adswa
 .. _Aditya Kumar Singh: https://github.com/ADITYASINGH1206
 .. _Aditya Pandey: https://github.com/adi-coderr
