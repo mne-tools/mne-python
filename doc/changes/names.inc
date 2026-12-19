@@ -385,6 +385,7 @@
 .. _Quentin Barthélemy: https://github.com/qbarthelemy
 .. _Quentin Bertrand: https://github.com/QB3
 .. _Qunxi Dong: https://github.com/dongqunxi
+.. _Rahul Adya: https://github.com/RahulAdyaa
 .. _Rahul Nadkarni: https://github.com/rahuln
 .. _Ram Pari: https://github.com/ramkpari
 .. _Ramiro Gatti: https://github.com/ragatti

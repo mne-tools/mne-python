@@ -93,7 +93,10 @@ def check_directive_formatting(*args):
     # occur at the start of a line, possibly after whitespace
 
     # Check if text resembling directives is present
-    if re.search(r"^\s*\.\.\s*[a-zA-Z\-]+\s*:", source_concat) is None:
+    if (
+        re.search(r"^\s*\.\.\s*[a-zA-Z\-]+\s*:", source_concat, flags=re.MULTILINE)
+        is None
+    ):
         return
 
     # Separate content into lines (docstrings already are)
