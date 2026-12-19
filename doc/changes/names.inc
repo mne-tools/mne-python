@@ -7,6 +7,7 @@
 .. _Aditya Kumar Singh: https://github.com/ADITYASINGH1206
 .. _Aditya Pandey: https://github.com/adi-coderr
 .. _Adonay Nunes: https://github.com/AdoNunes
+.. _Akhil Gopu: https://github.com/AkhilG-exe
 .. _Akhilesh S. Yadav: https://github.com/YadavAkhileshh
 .. _Akshay: https://github.com/Akshay0724
 .. _Alan Leggitt: https://github.com/leggitta
