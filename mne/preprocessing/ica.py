@@ -1679,6 +1679,13 @@ class ICA(ContainsMixin):
             else:
                 target_names.append(ch)
 
+        if measure == "zscore" and threshold >= np.sqrt(self.n_components_ - 1):
+            warn(
+                f"The z-score threshold ({threshold:g}) cannot be exceeded with "
+                f"{self.n_components_} ICA components. Lower the threshold or use "
+                'measure="correlation" with a correlation threshold.'
+            )
+
         for ii, (ch, target) in enumerate(zip(target_names, targets)):
             scores += [
                 self.score_sources(
