@@ -1702,6 +1702,9 @@ class ICA(ContainsMixin):
             idx += [this_idx]
             self.labels_[f"{prefix}/{ii}/{ch}"] = list(this_idx)
 
+        if measure == "zscore":
+            _check_zscore_threshold(threshold, self.n_components_)
+
         # remove duplicates but keep order by score, even across multiple
         # ref channels
         scores_ = np.concatenate([scores[ii][inds] for ii, inds in enumerate(idx)])
@@ -1930,7 +1933,8 @@ class ICA(ContainsMixin):
             Value above which a feature is classified as outlier.
 
             - If ``measure`` is ``'zscore'``, defines the threshold on the
-              z-score used in the iterative z-scoring method.
+              z-score used in the iterative z-scoring method. No z-score can exceed
+              ``sqrt(n_components_ - 1)``, so such a threshold flags nothing.
             - If ``measure`` is ``'correlation'``, defines the absolute
               threshold on the correlation between 0 and 1.
             - If ``'auto'``, defaults to 3.0 if ``measure`` is ``'zscore'`` and
@@ -2083,6 +2087,7 @@ class ICA(ContainsMixin):
                 weights[meg_picks], axis=0
             )
             scores = np.log(normrats)
+            _check_zscore_threshold(threshold, self.n_components_)
             self.labels_["ref_meg"] = list(
                 _find_outliers(scores, threshold=threshold, tail=1)
             )
@@ -2310,7 +2315,8 @@ class ICA(ContainsMixin):
             Value above which a feature is classified as outlier.
 
             - If ``measure`` is ``'zscore'``, defines the threshold on the
-              z-score used in the iterative z-scoring method.
+              z-score used in the iterative z-scoring method. No z-score can exceed
+              ``sqrt(n_components_ - 1)``, so such a threshold flags nothing.
             - If ``measure`` is ``'correlation'``, defines the absolute
               threshold on the correlation between 0 and 1.
             - If ``'auto'``, defaults to 3.0 if ``measure`` is ``'zscore'`` and
@@ -3653,6 +3659,20 @@ def _get_target_ch(container, target):
     if len(picks) == 0:
         raise ValueError(f"{target} not in channel list ({container.ch_names})")
     return picks
+
+
+def _check_zscore_threshold(threshold, n_components):
+    """Warn if no z-score can exceed the threshold."""
+    # _find_outliers uses scipy.stats.zscore (ddof=0), so by Samuelson's inequality
+    # no |z| among n values can exceed sqrt(n - 1)
+    max_z = np.sqrt(n_components - 1)
+    if threshold >= max_z:
+        warn(
+            f"The z-score threshold ({threshold}) is unreachable with {n_components} "
+            f"ICA components (no |z-score| can exceed {max_z:.2f}), so no components "
+            "can be flagged. Lower the threshold, or use measure='correlation' with "
+            "threshold='auto' (find_bads_ref also needs method='separate')."
+        )
 
 
 def _find_sources(sources, target, score_func):
