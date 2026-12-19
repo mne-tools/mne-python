@@ -2291,7 +2291,7 @@ def test_save_file_like():
 
 @pytest.mark.parametrize("preload", [False, True])
 def test_io_complex_double(tmp_path, preload):
-    """Preserve complex samples and their precision in double-precision FIF files."""
+    """Test double-precision complex FIF round trips (#14745)."""
     data = np.array([[1 + 2j, 3 - 4j, 1 + 2**-30 + 0.5j]])
     raw = RawArray(data, create_info(1, 100, "eeg"))
     fname = tmp_path / "complex_raw.fif"

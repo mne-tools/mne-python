@@ -1,0 +1,1 @@
+Fix a bug in :meth:`mne.io.Raw.save` where saving complex data with ``fmt="double"`` wrote an incorrect FIF type tag, causing the reader to return incorrect values and twice the original sample count, by `Vivin Anitha Thambidurai`_.
