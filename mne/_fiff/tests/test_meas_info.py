@@ -1698,3 +1698,16 @@ def test_ct_fc_infd(tmp_path):
     raw_read = read_raw_fif(fname)
     assert_object_equal(raw.info["cross_talk"], raw_read.info["cross_talk"])
     assert_object_equal(raw.info["fine_calibration"], raw_read.info["fine_calibration"])
+
+
+def test_unit_to_human_is_public():
+    """Test that the FIFF unit to human-readable mapping is public (#11854)."""
+    import mne
+    from mne._fiff.constants import FIFF
+    from mne._fiff.meas_info import _unit2human
+
+    assert mne.unit_to_human[FIFF.FIFF_UNIT_V] == "V"
+    assert mne.unit_to_human[FIFF.FIFF_UNIT_T_M] == "T/m"
+    assert mne.unit_to_human[FIFF.FIFF_UNIT_PX] == "px"
+    # the private name used inside MNE stays the same mapping
+    assert mne.unit_to_human is _unit2human
