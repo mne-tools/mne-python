@@ -1,1 +1,1 @@
-Fix :meth:`mne.Evoked.plot_topo` so it excludes the correct channels in reordered or partial custom layouts and leaves the supplied layout unchanged, by `Vivin Anitha Thambidurai`_.
+Fix bug with :meth:`mne.Evoked.plot_topo` where bad or excluded channels were matched by index, so custom layouts with a different channel order dropped the wrong sensors, by `Vivin Anitha Thambidurai`_.

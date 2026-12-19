@@ -485,7 +485,7 @@ def test_plot_tfr_topo():
 @pytest.mark.parametrize("exclude", ["bads", ["MAG 001"]])
 @pytest.mark.parametrize("order", [[2, 0, 1], [2, 1]])
 def test_plot_topo_custom_layout_exclude(exclude, order):
-    """Exclude channels by name even when the layout reorders or omits them."""
+    """Test plot_topo exclusion with reordered/partial custom layouts (#14738)."""
     names = ["MAG 001", "MAG 002", "MAG 003"]
     info = create_info(names, 100, "mag")
     if exclude == "bads":
