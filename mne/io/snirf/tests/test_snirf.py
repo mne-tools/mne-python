@@ -811,3 +811,48 @@ def test_snirf_multiple_wavelengths():
     assert_array_equal(freqs, [780, 805, 830])
     distances = source_detector_distances(raw.info)
     assert len(distances) == len(raw.ch_names)
+
+
+@pytest.mark.parametrize("ndim", [2, 3])
+@pytest.mark.parametrize("shape", ["row", "vector", "column"])
+def test_snirf_single_optode(tmp_path, ndim, shape):
+    """Read single-optode coordinates stored in different shapes."""
+    fname = tmp_path / "single_optode.snirf"
+    source = np.array([0.01, 0.02, 0.03])[:ndim]
+    detector = np.array([0.04, 0.05, 0.06])[:ndim]
+
+    with h5py.File(fname, "w") as f:
+        for key, val in dict(SubjectID=b"0", TimeUnit=b"s", LengthUnit=b"m").items():
+            f[f"nirs/metaDataTags/{key}"] = val
+
+        for name, pos in (("source", source), ("detector", detector)):
+            if shape == "row":
+                pos = pos[None, :]
+            elif shape == "column":
+                pos = pos[:, None]
+            f[f"nirs/probe/{name}Pos{ndim}D"] = pos
+
+        f["nirs/data1/dataTimeSeries"] = np.ones((10, 2))
+        f["nirs/data1/time"] = np.arange(10) / 10.0
+        for idx, label in enumerate(("HbO", "HbR"), 1):
+            ml = f.create_group(f"nirs/data1/measurementList{idx}")
+            ml["sourceIndex"] = 1
+            ml["detectorIndex"] = 1
+            ml["dataType"] = 99999
+            ml["dataTypeLabel"] = label.encode()
+            ml["dataUnit"] = b"uM"
+
+    context = (
+        pytest.warns(RuntimeWarning, match="only contains 2D")
+        if ndim == 2
+        else nullcontext()
+    )
+    with context:
+        raw = read_raw_snirf(fname, preload=True)
+
+    source = np.pad(source, (0, 3 - ndim))
+    detector = np.pad(detector, (0, 3 - ndim))
+    for ch in raw.info["chs"]:
+        assert_allclose(ch["loc"][3:6], source)
+        assert_allclose(ch["loc"][6:9], detector)
+        assert_allclose(ch["loc"][:3], (source + detector) / 2)
