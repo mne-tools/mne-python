@@ -431,3 +431,26 @@ def test_xdawn_decoding_performance():
         for i in range(len(relev_patterns)):
             r, _ = stats.pearsonr(relev_patterns[i, :], mixing_mat[0, :])
             assert np.abs(r) > 0.99
+
+
+@pytest.mark.parametrize(
+    "sfreq, tmin, n_times, step",
+    [
+        (1000.0, -0.2, 701, 400),  # gh-14711: int(0.501 * 1000) == 500
+        (100.0, -0.29, 58, 20),  # double truncation in start/stop bounds
+    ],
+)
+def test_xdawn_overlap_n_times(sfreq, tmin, n_times, step):
+    """Test Xdawn overlap correction preserves epochs time samples."""
+    rng = np.random.default_rng(0)
+    info = create_info(4, sfreq=sfreq, ch_types="eeg")
+    onsets = np.arange(100, 100 + 20 * step, step)
+    events = np.c_[onsets, np.zeros_like(onsets), np.ones_like(onsets)]
+    data = rng.standard_normal((len(onsets), 4, n_times)) * 1e-6
+    epochs = EpochsArray(data, info, events=events, tmin=tmin, verbose=False)
+
+    xd = Xdawn(n_components=2, correct_overlap=True)
+    xd.fit(epochs)
+    evoked = xd.evokeds_["1"]
+    assert len(evoked.times) == len(epochs.times) == n_times
+    assert_allclose(evoked.times, epochs.times)
