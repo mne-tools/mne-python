@@ -2287,3 +2287,15 @@ def test_save_file_like():
     )
     with pytest.raises(ValueError, match="Cannot split file-like output"):
         raw.save(BytesIO(), buffer_size_sec=0.5, split_size="5MB")
+
+
+@pytest.mark.parametrize("preload", [False, True])
+def test_io_complex_double(tmp_path, preload):
+    """Test double-precision complex FIF round trips (#14745)."""
+    data = np.array([[1 + 2j, 3 - 4j, 1 + 2**-30 + 0.5j]])
+    raw = RawArray(data, create_info(1, 100, "eeg"))
+    fname = tmp_path / "complex_raw.fif"
+    with pytest.warns(RuntimeWarning, match="Saving .* complex data"):
+        raw.save(fname, fmt="double")
+    with read_raw_fif(fname, preload=preload) as reread:
+        assert_array_equal(reread.get_data(), data)
