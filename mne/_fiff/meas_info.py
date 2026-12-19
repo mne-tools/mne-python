@@ -564,6 +564,10 @@ _unit2human = {
     FIFF.FIFF_UNIT_PX: "px",
 }
 
+# Public name for the same mapping, so that external packages such as pybv can use it
+# without importing a private name (#11854).
+unit_to_human = _unit2human
+
 
 def _check_set(ch, projs, ch_type):
     """Ensure type change is compatible with projectors."""
