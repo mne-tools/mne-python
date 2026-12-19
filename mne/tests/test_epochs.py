@@ -1017,6 +1017,91 @@ def test_decim():
         assert_array_equal(d1, d2)
 
 
+@pytest.mark.parametrize(
+    "offsets",
+    [
+        (0, 0),
+        (0, 1),
+        (0, 2),
+        (1, 0),
+        (1, 1),
+        (1, 2),
+    ],
+)
+@pytest.mark.parametrize("first_sample", [-5, 0, 5])
+@pytest.mark.parametrize("mode", ["lazy", "eager", "between"])
+def test_decim_repeated_offsets(offsets, first_sample, mode):
+    """Test repeated decimation with offsets and different preload modes."""
+    sfreq = 128.0
+    info = create_info(1, sfreq, "eeg")
+    with info._unlock():
+        info["lowpass"] = 1.0
+    data = np.sin(2 * np.pi * np.arange(128) / sfreq)[np.newaxis]
+    raw = RawArray(data, info)
+    events = np.array([[64, 0, 1]])
+
+    epochs = Epochs(
+        raw,
+        events,
+        tmin=first_sample / sfreq,
+        tmax=32 / sfreq,
+        baseline=None,
+        preload=mode == "eager",
+    )
+
+    # Calculate expected samples independently of the MNE decimation code.
+    samples = np.arange(first_sample, 33)
+    offset_1, offset_2 = offsets
+    start_1 = (-first_sample) % 2 + offset_1
+    samples = samples[start_1::2]
+
+    epochs.decimate(2, offset=offset_1)
+    assert_array_equal(epochs.times, samples / sfreq)
+
+    if mode == "between":
+        epochs.load_data()
+
+    start_2 = round(-samples[0] / 2) % 3 + offset_2
+    samples = samples[start_2::3]
+
+    epochs.decimate(3, offset=offset_2)
+    assert_array_equal(epochs.times, samples / sfreq)
+
+    # A unit decimation must preserve an existing offset.
+    epochs.decimate(1)
+    assert epochs.preload == (mode != "lazy")
+    assert_array_equal(epochs.times, samples / sfreq)
+    assert epochs.info["sfreq"] == sfreq / 6
+
+    expected = data[:, 64 + samples][np.newaxis]
+    assert_array_equal(epochs.get_data(), expected)
+    assert_array_equal(epochs.get_data(), expected)
+
+    epochs.load_data()
+    assert_array_equal(epochs.get_data(), expected)
+    assert_array_equal(epochs.times, samples / sfreq)
+
+
+def test_decim_empty_lazy():
+    """Test that repeated lazy decimation cannot restore removed samples."""
+    info = create_info(1, 128.0, "eeg")
+    with info._unlock():
+        info["lowpass"] = 1.0
+    raw = RawArray(np.zeros((1, 128)), info)
+    epochs = Epochs(
+        raw,
+        np.array([[64, 0, 1]]),
+        tmin=0,
+        tmax=0,
+        baseline=None,
+        preload=False,
+    )
+    epochs.decimate(2, offset=1)
+    assert epochs.times.size == 0
+    epochs.decimate(2)
+    assert epochs.times.size == 0
+
+
 def test_base_epochs():
     """Test base epochs class."""
     raw = _get_data()[0]
