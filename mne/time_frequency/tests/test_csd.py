@@ -645,7 +645,19 @@ def test_equalize_channels():
     assert csd2.ch_names == ["CH1", "CH2"]
 
 
-def test_csd_tfr():
+@pytest.mark.parametrize("tmin", [0.0, 0.25])
+@pytest.mark.parametrize(
+    "decim",
+    [
+        pytest.param(1, id="no-decim"),
+        pytest.param(4, id="integer"),
+        pytest.param(slice(None, None, 4), id="slice"),
+        pytest.param(slice(1, -1, 4), id="offset"),
+        pytest.param(slice(None, None, -4), id="reverse"),
+        pytest.param(slice(1, -1), id="step-none"),
+    ],
+)
+def test_csd_tfr(tmin, decim):
     """Test computing cross-spectral density on time-frequency epochs."""
     rng = np.random.default_rng(11)
     n_epochs = 6
@@ -655,10 +667,35 @@ def test_csd_tfr():
     times = np.linspace(0, 1, int(round(info["sfreq"])))
     data = rng.normal(size=(n_epochs, len(info.ch_names), times.size)) * 1e-6
     epochs = mne.EpochsArray(data, info)
-    csd_test = csd_morlet(epochs, freqs, n_cycles=7, tmin=0.25, tmax=0.75)
+    tmax = 0.75
+    csd_test = csd_morlet(epochs, freqs, n_cycles=7, tmin=tmin, tmax=tmax, decim=decim)
     epochs_tfr = tfr_morlet(
-        epochs, freqs, n_cycles=7, average=False, return_itc=False, output="complex"
+        epochs,
+        freqs,
+        n_cycles=7,
+        average=False,
+        return_itc=False,
+        output="complex",
+        zero_mean=False,
     )
-    csd = csd_tfr(epochs_tfr, tmin=0.25, tmax=0.75)
-    assert_allclose(csd._data, csd_test._data)
-    assert_array_equal(csd.frequencies, freqs)
+    if decim == 1:
+        csd = csd_tfr(epochs_tfr, tmin=tmin, tmax=tmax)
+        assert_allclose(csd._data, csd_test._data)
+        assert_array_equal(csd.frequencies, freqs)
+
+    # Independently select the requested samples from the full TFR.
+    decim_slice = slice(None, None, decim) if isinstance(decim, int) else decim
+    indices = np.arange(len(epochs.times))[decim_slice]
+    times = epochs.times[indices]
+    indices = indices[(times >= tmin - 1e-10) & (times <= tmax + 1e-10)]
+    selected = epochs_tfr.data[..., indices]
+    expected = np.einsum("ecft,edft->cdf", selected, selected.conj())
+    expected /= len(epochs) * len(indices) * info["sfreq"]
+    expected = expected[np.triu_indices(len(epochs.ch_names))]
+    assert_allclose(csd_test._data, expected, rtol=1e-10, atol=1e-24)
+    assert_array_equal(csd_test.frequencies, freqs)
+    assert_array_equal(epochs.get_data(), data)
+
+    if decim == 1 and tmin == 0.25:
+        with pytest.raises(ValueError, match="No samples"):
+            csd_morlet(epochs, freqs, tmin=tmin, tmax=tmax, decim=slice(0, 1))
