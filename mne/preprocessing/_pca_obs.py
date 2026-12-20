@@ -294,7 +294,7 @@ def _fit_ecg_template(
     -------
         tuple[np.ndarray, int]: the fitted artifact and the next peak index
     """
-    # post_idx_next_peak is passed in in PCA_OBS, used here as post_idx_previous_peak
+    # post_idx_next_peak is passed in, in PCA_OBS, used here as post_idx_previous_peak
     # Then next_peak is returned at the end and the process repeats
     # select window of template
     template = pca_template[mid_p - peak_range - 1 : mid_p + peak_range + 1, :]

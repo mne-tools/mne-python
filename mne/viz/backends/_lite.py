@@ -26,7 +26,7 @@ from contextlib import nullcontext
 import numpy as np
 import pyvista_js as pv
 from ipywidgets import HTML, Button, GridBox, Layout
-from matplotlib.colors import to_rgb
+from matplotlib.colors import Normalize, to_rgb
 from pyvista_js.rendering import scene_to_json
 
 from ...surface import _tessellate_sphere
@@ -44,6 +44,7 @@ from ._utils import (
     ALLOWED_QUIVER_MODES,
     LIGHTS,
     _CloseCallbackMixin,
+    _get_colormap_from_array,
     _run_close_callbacks,
     _to_pos,
     _vtk_faces,
@@ -532,6 +533,14 @@ class _Renderer(_CloseCallbackMixin, _IpyRenderer, _AbstractRenderer):
         if not keep.any():
             return None, None
         vec, length, origin = vec[keep], length[keep], origin[keep]
+        if scalars is not None:
+            values = np.reshape(scalars, (len(keep), 2)).mean(axis=1)[keep]
+            cmap = _get_colormap_from_array(colormap, normalized_colormap)
+            cmap = cmap.reversed() if reverse_lut else cmap
+            vmin = values.min() if vmin is None else vmin
+            vmax = values.max() if vmax is None else vmax
+            color = cmap(Normalize(vmin, vmax)(values))[:, :3]
+            opacity = 1.0 if opacity is None else opacity
         # a unit cylinder stretched along its axis to each segment
         rr, tris = self._glyph_template("cylinder", radius=radius, resolution=20)
         rots = _find_vector_rotation(np.array([1.0, 0, 0]), vec / length[:, np.newaxis])

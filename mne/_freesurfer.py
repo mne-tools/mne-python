@@ -655,9 +655,9 @@ def read_talxfm(subject, subjects_dir=None, verbose=None):
 
 def _check_mri(mri, subject, subjects_dir) -> str:
     """Check whether an mri exists in the FreeSurfer subject directory."""
-    _validate_type(mri, "path-like", mri)
+    _validate_type(mri, "path-like", "mri")
     mri = Path(mri)
-    if mri.is_file() and mri.name != mri:
+    if mri.is_file() and mri.name != str(mri):
         return str(mri)
     elif not mri.is_file():
         if subject is None:
@@ -671,9 +671,9 @@ def _check_mri(mri, subject, subjects_dir) -> str:
                 f"MRI file {mri!r} not found in the subjects directory "
                 f"{subjects_dir!r} for subject {subject}."
             )
-    if mri.name == mri:
+    if mri.name == str(mri):
         raise OSError(
-            f"Ambiguous filename - found {mri!r} in current folder. "
+            f"Ambiguous filename - found {mri.name!r} in current folder. "
             "If this is correct prefix name with relative or absolute path."
         )
     return str(mri)

@@ -1574,6 +1574,14 @@ def test_mixed_sources_plot_surface(renderer_interactive):
         subjects_dir=subjects_dir,
     )
     assert src.kind == "mixed"
+    # the subcortical meshes are drawn along with their sources
+    fig = plot_alignment(
+        subject="sample", subjects_dir=subjects_dir, src=src[2:], coord_frame="mri"
+    )
+    actors = fig.plotter.renderer.actors.values()
+    n_points = [a.GetMapper().GetInput().GetNumberOfPoints() for a in actors]
+    assert all(len(s["rr"]) in n_points for s in src[2:])
+    renderer_interactive.backend._close_all()
     src[2]["inuse"][1::2] = 0
     src[2]["vertno"] = np.where(src[2]["inuse"])[0]
     src[2]["nuse"] = len(src[2]["vertno"])

@@ -282,7 +282,7 @@ raw.copy().pick(to_plot).plot_sensors(title="", axes=axins)
 print(axins.get_children())
 
 # %%
-# That's quite a a lot of objects, but we know that we want to change the
+# That's quite a lot of objects, but we know that we want to change the
 # sensor dots, and those are most certainly a "PathCollection" object.
 # So let's have a look at how many "collections" we have in the axes.
 print(axins.collections)

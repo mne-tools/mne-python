@@ -30,7 +30,7 @@ from mne.viz import plot_alignment
 # For this we will assume that you have:
 #
 # - raw EEG data
-# - your subject's MRI reconstrcted using FreeSurfer
+# - your subject's MRI reconstructed using FreeSurfer
 # - an appropriate boundary element model (BEM)
 # - an appropriate source space (src)
 # - your EEG electrodes in FreeSurfer surface RAS coordinates, stored

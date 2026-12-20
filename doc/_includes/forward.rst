@@ -118,7 +118,7 @@ The coordinate systems related to MRI data are:
     slightly larger (in particular higher, deeper and longer) than the
     Talairach brain. The differences are larger as you get further from the
     middle of the brain, towards the outside. The FreeSurfer Talairach
-    coordinates mitigate this problem by additing a an additional
+    coordinates mitigate this problem by adding an additional
     transformation, defined separately for negative and positive MNI Talairach
     :math:`z` coordinates. These two transformations, denoted by :math:`T_-`
     and :math:`T_+` in :ref:`coordinate_system_figure`, are fixed as discussed in
@@ -236,7 +236,7 @@ the right-hand rule and is normal to the :math:`xy` plane.
 
 The origin of the MEG device coordinate system is device dependent. Its origin
 is located approximately at the center of a sphere which fits the occipital
-section of the MEG helmet best with :math:`x` axis axis going from left to
+section of the MEG helmet best with :math:`x` axis going from left to
 right and :math:`y` axis pointing front. The :math:`z` axis is, again, normal
 to the :math:`xy` plane with positive direction up.
 

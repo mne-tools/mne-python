@@ -14,6 +14,7 @@ numba_conditional
 options_3d
 invisible_fig
 brain_gc
+mpl_gc
 windows_like_datetime
 garbage_collect
 renderer_notebook
@@ -100,7 +101,6 @@ _._fit_transform  # in getattr
 _.plot_3d  # not tested for all classes
 _.error_norm  # cov
 _download_all_example_data  # CIs
-_cleanup_agg
 _notebook_vtk_works
 _.drop_inds_
 _.required

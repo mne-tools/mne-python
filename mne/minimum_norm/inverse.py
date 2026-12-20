@@ -837,7 +837,7 @@ def _assemble_kernel(inv, label, method, pick_ori, use_cps=True, verbose=None):
         set, these correspond to the vertices in the label. Otherwise, all
         vertex numbers are returned.
     source_nn : array, shape (3 * n_vertices, 3)
-        The direction in cartesian coordicates of the direction of the source
+        The direction in cartesian coordinates of the direction of the source
         dipoles.
     """
     eigen_leads = inv["eigen_leads"]["data"]
@@ -2452,7 +2452,7 @@ def estimate_snr(evoked, inv, verbose=None):
 
         \hat{w}(t) = U\Pi w(t)
 
-    Where :math:`\Pi` is diagonal with entries entries:
+    Where :math:`\Pi` is diagonal with entries:
 
     .. math::
 

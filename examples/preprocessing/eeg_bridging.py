@@ -14,7 +14,7 @@ they are very similar to each other introducing additional
 spatial smearing. An algorithm has been developed to detect electrode
 bridging :footcite:`TenkeKayser2001`, which has been implemented in EEGLAB
 :footcite:`DelormeMakeig2004`. Unfortunately, there is not a lot to be
-done about electrode brigding once the data has been collected as far as
+done about electrode bridging once the data has been collected as far as
 preprocessing other than interpolating bridged channels. Therefore, our
 recommendation is to check for electrode bridging early in data collection
 and address the problem. Or, if the data has already been collected, quantify
@@ -363,7 +363,7 @@ raw.plot(scalings=dict(eeg=7e-5))
 # The Relationship Between Bridging and Impedances
 # ------------------------------------------------
 # Electrode bridging is often brought about by inserting more gel in order
-# to bring impendances down. Thus it can be helpful to compare bridging
+# to bring impedances down. Thus it can be helpful to compare bridging
 # to impedances in the quest to be an ideal EEG technician! Low
 # impedances lead to less noisy data and EEG without bridging is more
 # spatially precise. Brain Imaging Data Structure (BIDS) recommends that
@@ -381,7 +381,7 @@ raw = raw_data[1]
 # typically impedances < 25 kOhm are acceptable for active systems and
 # impedances < 5 kOhm are desirable for a passive system
 impedances = rng.random(len(raw.ch_names)) * 30
-impedances[10] = 80  # set a few bad impendances
+impedances[10] = 80  # set a few bad impedances
 impedances[25] = 99
 cmap = LinearSegmentedColormap.from_list(
     name="impedance_cmap", colors=["g", "y", "r"], N=256

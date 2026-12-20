@@ -135,6 +135,11 @@ class BrowserBase(ABC):
         self.mne.event_lines = list()
         self.mne.event_texts = list()
         self.mne.vline_visible = False
+        # overlay
+        if not hasattr(self.mne, "overlay"):
+            self.mne.overlay = None
+        self.mne.overlay_data = None
+        self.mne.overlay_traces = list()
         # decim
         self.mne.decim_times = None
         self.mne.decim_data = None
@@ -487,6 +492,14 @@ class BrowserBase(ABC):
         data, times = self._load_data(use_start, use_stop)
         assert data.ndim >= 2 and data.shape[-1] == (use_stop - use_start)
         # process the data
+        if self.mne.overlay is not None:  # first, so the main zero_line_offset wins
+            self.mne.overlay_data = self._process_data(
+                self.mne.overlay[:, use_start:use_stop][0],
+                use_start,
+                use_stop,
+                picks=self.mne.picks,
+                **kwargs,
+            )
         data = self._process_data(
             data, use_start, use_stop, picks=self.mne.picks, **kwargs
         )
@@ -756,6 +769,16 @@ def _load_backend(backend_name):
     return backend
 
 
+def _check_overlay_backend():
+    """Ensure the active 2D browser backend supports trace overlays."""
+    get_browser_backend()
+    if not getattr(backend, "_SUPPORTS_OVERLAY", False):
+        raise NotImplementedError(
+            "The 'overlay' parameter requires mne-qt-browser >= 0.7.6 or the "
+            "'matplotlib' browser backend, see mne.viz.set_browser_backend."
+        )
+
+
 def _get_browser(show, block, **kwargs):
     """Instantiate a new MNE browse-style figure."""
     from .utils import _get_figsize_from_config
@@ -839,6 +862,8 @@ def set_browser_backend(backend_name, verbose=None):
        | Butterfly Mode                       | ✓          | ✓  |
        +--------------------------------------+------------+----+
        | Selection Mode                       | ✓          | ✓  |
+       +--------------------------------------+------------+----+
+       | Overlay Raw Traces                   | ✓          | ✓  |
        +--------------------------------------+------------+----+
        | Smooth Scrolling                     |            | ✓  |
        +--------------------------------------+------------+----+

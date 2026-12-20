@@ -238,7 +238,7 @@ fig.colorbar(image, ax=ax, label="Cross-validated AUC")
 
 
 # %%
-# Topographic connecitivty inspection
+# Topographic connectivity inspection
 # ---------------------------------------------
 # The GAL matrix shape corresponds with a connectivity matrix, i.e. sensor by
 # sensor Thus, this results can be drawn in a topographic connectivity plot,
@@ -326,7 +326,7 @@ fig.colorbar(image, ax=ax, label="Pearson r")
 # matrices, first these matrices must be thresholded into significant or
 # relevant information based on its distance with the chance-level (GAL) or 0
 # (Pearson's correlation). Once every subject's matrices are computed, such
-# threshold can be obtaind by finding the statistically significant elements.
+# threshold can be obtained by finding the statistically significant elements.
 # However, in this single participant tutorial, we select only those elements
 # with values higher to 0.6 or lesser than 0.4 for the GAL matrix, and +- 0.25.
 # The combination results in a sensor by sensor by time 3D matrix where 0s means

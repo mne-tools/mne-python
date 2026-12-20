@@ -65,7 +65,7 @@ position data are explained below.
 Gaze
 ^^^^
 Gaze position data report the estimated (x, y) pixel coordinates of the
-participants's gaze on the stimulus screen, compensating for head position
+participants' gaze on the stimulus screen, compensating for head position
 changes and distance from  the screen. This datatype may be preferable if you
 are interested in knowing where the participant was looking at on the stimulus
 screen. The default (0, 0) location for Eyelink systems is at the top left of

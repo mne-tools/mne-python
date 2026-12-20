@@ -20,7 +20,7 @@ Enhancements
 
 - Add :class:`mne.decoding.SSD` for spatial filtering with spatio-spectral-decomposition (:gh:`7070` by :newcontrib:`Victoria Peterson` and `Denis Engemann`_)
 
-- Add reader for optical imaging data recorded using ISS Imgagent I/II hardware and BOXY recording software in :func:`mne.io.read_raw_boxy` (:gh:`7717` by :newcontrib:`Jonathan Kuziek` and `Kyle Mathewson`_)
+- Add reader for optical imaging data recorded using ISS Imagent I/II hardware and BOXY recording software in :func:`mne.io.read_raw_boxy` (:gh:`7717` by :newcontrib:`Jonathan Kuziek` and `Kyle Mathewson`_)
 
 - Add options to use labels in :func:`mne.minimum_norm.get_point_spread` and :func:`mne.minimum_norm.get_cross_talk` (:gh:`8275` by `Olaf Hauk`_)
 
@@ -160,7 +160,7 @@ Bugs
 
 - The ``ica.n_pca_components`` property is no longer be updated during :meth:`mne.preprocessing.ICA.fit`, instead ``ica.n_components_`` will be added to the instance (:gh:`8351` by `Eric Larson`_)
 
-- Pass ``rank`` everyhwere in forward preparation for source imaging. This bug affected sparse solvers when using maxfilter data  (:gh:`8368` by `Alex Gramfort`_)
+- Pass ``rank`` everywhere in forward preparation for source imaging. This bug affected sparse solvers when using maxfilter data  (:gh:`8368` by `Alex Gramfort`_)
 
 - Fix bug in :func:`mne.viz.plot_alignment` where ECoG and sEEG channels were not plotted and fNIRS channels were always plotted in the head coordinate frame (:gh:`8393` by `Eric Larson`_)
 

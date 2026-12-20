@@ -864,7 +864,7 @@ def _sph_to_cart_partials(az, pol, g_rad, g_az, g_pol):
     not a static transformation. The transformation matrix itself is dependent
     on azimuth and polar coord.
 
-    See the 'Spherical coordinate sytem' section here:
+    See the 'Spherical coordinate system' section here:
     wikipedia.org/wiki/Vector_fields_in_cylindrical_and_spherical_coordinates
 
     Parameters

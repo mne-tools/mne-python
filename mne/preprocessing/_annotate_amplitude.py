@@ -215,7 +215,7 @@ def annotate_amplitude(
 
 
 def _check_ptp(ptp, name, info, picks):
-    """Check the PTP threhsold argument, and converts it to dict if needed."""
+    """Check the PTP threshold argument, and converts it to dict if needed."""
     _validate_type(ptp, ("numeric", dict, None))
 
     if ptp is not None and not isinstance(ptp, dict):

@@ -39,7 +39,7 @@ something like:
 
    Using Python: /some/directory/mne-python_1.10.0_0/bin/python
 
-Altertatively (or on Windows), you can find that path by opening the Python interpreter
+Alternatively (or on Windows), you can find that path by opening the Python interpreter
 you want to use (e.g., the one from the MNE-Python installer, or a ``conda`` environment
 that you have activated) and running::
 

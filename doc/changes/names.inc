@@ -329,6 +329,7 @@
 .. _Mikołaj Magnuski: https://github.com/mmagnuski
 .. _Milan Rybář: https://milanrybar.cz
 .. _Mingjian He: https://github.com/mh105
+.. _Mohamed Hagras: https://github.com/Hag-ras
 .. _Mohamed Sherif: https://github.com/mohdsherif
 .. _Mohammad Daneshzand: https://github.com/mdaneshzand
 .. _Mojackhak: https://github.com/Mojackhak
@@ -505,6 +506,7 @@
 .. _Tziona NessAiver: https://github.com/TzionaN
 .. _user27182: https://github.com/user27182
 .. _Valerii Chirkov: https://github.com/vagechirkov
+.. _Varun Bajpai: https://github.com/MACVXACE
 .. _Varun Kasyap Pentamaraju: https://github.com/varunkasyap
 .. _Velu Prabhakar Kumaravel: https://github.com/vpKumaravel
 .. _Victor Férat: https://github.com/vferat
