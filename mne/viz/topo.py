@@ -1056,6 +1056,7 @@ def _plot_evoked_topo(
         unit = _handle_default("units")["grad"] if noise_cov is None else "NA"
         y_label = f"RMS amplitude ({unit})"
 
+    # Merging gradiometer pairs changes the channel names and their indices.
     ch_names = _clean_names(info["ch_names"])
     if layout is None:
         layout = find_layout(info, exclude=exclude)
