@@ -316,6 +316,45 @@ def test_plot_topo_image_epochs():
     assert qm_cmap[0] is cmap
 
 
+def test_plot_topo_image_epochs_order():
+    """Test epoch ordering in unified and expanded topographic images."""
+    epochs = _get_epochs().load_data()
+    order = np.arange(len(epochs))[::-1]
+    scalings = dict(eeg=1, grad=1, mag=1)
+
+    fig = plot_topo_image_epochs(
+        epochs,
+        sigma=0,
+        order=order,
+        scalings=scalings,
+        show=False,
+    )
+
+    # Check ordering in the initial unified image.
+    topo_ax = fig.axes[0]
+    for topo in topo_ax._mne_axs:
+        ch_idx = epochs.ch_names.index(topo._mne_ch_name)
+        actual = np.asarray(topo.data_lines[0].get_array())
+        expected = epochs.get_data()[:, ch_idx, :][order]
+        np.testing.assert_allclose(actual, expected)
+
+    # Open an expanded channel image.
+    topo = topo_ax._mne_axs[0]
+    x, y, width, height = topo.pos
+    _fake_click(
+        fig,
+        topo_ax,
+        (x + width / 2, y + height / 2),
+    )
+    expanded_fig = plt.figure(max(plt.get_fignums()))
+    actual = np.asarray(expanded_fig.axes[0].images[0].get_array())
+    ch_idx = epochs.ch_names.index(topo._mne_ch_name)
+    expected = epochs.get_data()[:, ch_idx, :][order]
+    np.testing.assert_allclose(actual, expected)
+
+    plt.close("all")
+
+
 def test_plot_topo_select():
     """Test selecting sensors in an ERP topography plot."""
     # Show topography
