@@ -1,0 +1,1 @@
+Fix integer overflow in event sample indices when upsampling with :meth:`mne.io.Raw.resample`, by `Vivin Anitha Thambidurai`_.
