@@ -3,6 +3,7 @@
 # Copyright the MNE-Python contributors.
 
 from pathlib import Path
+from unittest.mock import Mock
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -476,7 +477,7 @@ def test_plot_compare_evokeds_title(evoked, picks, vlines, combine, title):
 
 
 @pytest.mark.slowtest  # slow on Azure
-def test_plot_compare_evokeds(evoked):
+def test_plot_compare_evokeds(evoked, monkeypatch):
     """Test plot_compare_evokeds."""
     # test defaults
     figs = plot_compare_evokeds(evoked)
@@ -498,7 +499,15 @@ def test_plot_compare_evokeds(evoked):
     blue.data /= 1.5
     evoked_dict = {"aud/l": blue, "aud/r": red, "vis": evoked}
     huge_dict = {f"cond{i}": ev for i, ev in enumerate([evoked] * 11)}
-    plot_compare_evokeds(evoked_dict)  # dict
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            mne.Evoked,
+            "__deepcopy__",
+            Mock(side_effect=AssertionError("unexpected Evoked deepcopy")),
+            raising=False,
+        )
+        plot_compare_evokeds(evoked_dict)  # dict
+    assert evoked_dict["aud/l"] is blue
     plot_compare_evokeds([[red, evoked], [blue, evoked]])  # list of lists
     figs = plot_compare_evokeds({"cond": [blue, red, evoked]})  # dict of list
     # test that confidence bands are plausible
@@ -522,6 +531,7 @@ def test_plot_compare_evokeds(evoked):
         figs = plot_compare_evokeds(
             dict(orig=evoked_subset, reordered=evoked_reordered), axes="topo"
         )
+    assert evoked_reordered.ch_names == ["MEG 0112", "MEG 0113"]
     assert_allclose(
         figs[0].axes[0].lines[0].get_ydata(), figs[0].axes[0].lines[1].get_ydata()
     )
