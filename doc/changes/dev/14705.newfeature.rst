@@ -1,0 +1,1 @@
+Draw bad channel traces thicker in :meth:`mne.time_frequency.Spectrum.plot` with spatial colors so their dashes stay visible, by `Sruthi Sureshkumar`_.
