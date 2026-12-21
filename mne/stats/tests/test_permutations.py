@@ -2,6 +2,8 @@
 # License: BSD-3-Clause
 # Copyright the MNE-Python contributors.
 
+from functools import partial
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
@@ -101,3 +103,50 @@ def test_ci():
         bootstrap_confidence_interval(arr, stat_fun="mean", rng=0),
         rtol=0.1,
     )
+    # vectorized stat_fun="mean" matches the reference callable path across shapes,
+    # chunk boundaries, dtypes, and both Generator (rng) and RandomState (random_state)
+    rng = np.random.default_rng(42)
+    ref_mean = partial(np.mean, axis=0)
+    for shape, n_boot in (((20,), 200), ((20, 50), 200), ((12, 3, 1000), 2000)):
+        data = rng.standard_normal(shape)
+        got = bootstrap_confidence_interval(
+            data, ci=0.68, n_bootstraps=n_boot, stat_fun="mean", rng=0
+        )
+        want = bootstrap_confidence_interval(
+            data, ci=0.68, n_bootstraps=n_boot, stat_fun=ref_mean, rng=0
+        )
+        assert_allclose(got, want, rtol=1e-12, atol=1e-12)
+    data_2d = rng.standard_normal((20, 15))
+    assert_allclose(
+        bootstrap_confidence_interval(
+            data_2d, ci=0.9, n_bootstraps=200, stat_fun="mean", random_state=0
+        ),
+        bootstrap_confidence_interval(
+            data_2d, ci=0.9, n_bootstraps=200, stat_fun=ref_mean, random_state=0
+        ),
+        rtol=1e-12,
+        atol=1e-12,
+    )
+    for dtype, tol in ((np.float32, 1e-6), (np.int64, 1e-12)):
+        cast = (data_2d * 10).astype(dtype)
+        assert_allclose(
+            bootstrap_confidence_interval(
+                cast, ci=0.68, n_bootstraps=200, stat_fun="mean", rng=0
+            ),
+            bootstrap_confidence_interval(
+                cast, ci=0.68, n_bootstraps=200, stat_fun=ref_mean, rng=0
+            ),
+            rtol=tol,
+            atol=tol,
+        )
+    # non-finite trial not drawn in a resample must not poison it via 0.0 * nan
+    data_nan = np.arange(20, dtype=float).reshape(10, 2)
+    data_nan[9] = np.nan
+    got_nan = bootstrap_confidence_interval(
+        data_nan, ci=0.68, n_bootstraps=1, stat_fun="mean", rng=0
+    )
+    want_nan = bootstrap_confidence_interval(
+        data_nan, ci=0.68, n_bootstraps=1, stat_fun=ref_mean, rng=0
+    )
+    assert np.isfinite(want_nan).all()
+    assert_allclose(got_nan, want_nan, rtol=1e-12, atol=1e-12)
