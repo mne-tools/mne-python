@@ -30,7 +30,7 @@ raw reading functions. For example::
 Preloading epoched data
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-Similarly, epochs can also be be read from disk on-demand. For example::
+Similarly, epochs can also be read from disk on-demand. For example::
 
     import mne
     events = mne.find_events(raw)

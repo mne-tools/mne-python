@@ -90,10 +90,6 @@ class SlidingEstimator(MetaEstimatorMixin, MNETransformerMixin, BaseEstimator):
         self.verbose = verbose
         self.axis = axis
 
-    @property
-    def _estimator_type(self):
-        return getattr(self.base_estimator, "_estimator_type", None)
-
     def __sklearn_tags__(self):
         """Get sklearn tags."""
         from sklearn.utils import get_tags

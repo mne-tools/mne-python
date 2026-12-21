@@ -1,7 +1,7 @@
 repos:
   # Ruff mne
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.6
+    rev: v0.17.8
     hooks:
       - id: ruff-check
         name: ruff lint mne
@@ -24,7 +24,7 @@ repos:
   # ty (type checking); deps installed by pre-commit(.ci), see [tool.ty] in
   # pyproject.toml for the checked modules and silenced rules
   - repo: https://github.com/astral-sh/ty-pre-commit
-    rev: v1.2.0
+    rev: v1.5.0
     hooks:
       - id: ty
         # uv can pick a free-threaded build for 3.14+, which lacks wheels (e.g. pymef)
@@ -56,6 +56,22 @@ repos:
           - tomli
         files: ^mne/|^doc/|^examples/|^tutorials/|^tools/
         types_or: [python, bib, rst, inc]
+
+  # Repeated words, e.g. "of of" (codespell only looks at single words)
+  - repo: local
+    hooks:
+      - id: repeated-words
+        name: Check for repeated words
+        language: pygrep
+        entry: |
+          (?x)                   # verbose: ignore whitespace and allow comments
+          ^(?!.*"mag[ ]mag[ ])   # skip channel type lists like "mag mag eeg eeg"
+          .*(?<!\S)              # start of a word
+          (a|[a-z]{2,})[ ]\1     # the same word twice
+          [.,:;)]?(\s|$)         # end of the word, maybe with punctuation
+        args: [--ignore-case]
+        files: ^mne/|^doc/|^examples/|^tutorials/|^tools/
+        types_or: [python, rst, inc]
 
   # yamllint
   - repo: https://github.com/adrienverge/yamllint.git
@@ -116,7 +132,13 @@ repos:
       - id: zizmor
         args: [--fix]
         # We correctly use pull_request_trigger, and need Zizmor 2.0+ to configure the ignore
-        exclude: ^.github/workflows/(automerge|compound_surname).yml
+        # The release workflows have their own, stricter hook below
+        exclude: ^.github/workflows/(automerge|compound_surname|release|release_prep).yml
+      - id: zizmor
+        name: zizmor (release, SHA pins)
+        alias: zizmor-release
+        args: [--fix, --config, .github/zizmor-release.yml]
+        files: ^.github/workflows/release(_prep)?.yml$
 
 # The following is too slow to run on local commits, so let's only run on CIs:
 #

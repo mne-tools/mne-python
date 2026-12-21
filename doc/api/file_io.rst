@@ -48,6 +48,7 @@ Readers and writers whose documentation lives with the objects they handle:
    read_freesurfer_lut
    read_label
    read_labels_from_annot
+   read_vol_labels
    read_proj
    read_reject_parameters
    read_source_estimate

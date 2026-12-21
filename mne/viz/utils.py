@@ -2055,7 +2055,7 @@ class DraggableLine:
         )
 
     def set_x(self, x):
-        """Repoisition the line."""
+        """Reposition the line."""
         self.line.set_xdata([x, x])
         self.x0 = x
 
@@ -3028,23 +3028,14 @@ def _check_type_projs(projs):
 
 
 def _get_cmap(colormap, lut=None):
-    from matplotlib import colors, rcParams
-
-    try:
-        from matplotlib import colormaps
-    except Exception:
-        from matplotlib.cm import get_cmap
-    else:
-
-        def get_cmap(cmap):
-            return colormaps[cmap]
+    from matplotlib import colormaps, colors, rcParams
 
     if colormap is None:
         colormap = rcParams["image.cmap"]
     if isinstance(colormap, str) and colormap in ("mne", "mne_analyze"):
         colormap = mne_analyze_colormap([0, 1, 2], format="matplotlib")
     elif not isinstance(colormap, colors.Colormap):
-        colormap = get_cmap(colormap)
+        colormap = colormaps[colormap]
     if lut is not None:
         colormap = colormap.resampled(lut)
     return colormap

@@ -34,6 +34,7 @@ from mne import (
     SourceEstimate,
     SourceSpaces,
     VectorSourceEstimate,
+    VolLabel,
     VolSourceEstimate,
     VolVectorSourceEstimate,
     compute_source_morph,
@@ -554,13 +555,28 @@ def test_stc_attributes():
         SourceEstimate(data, stc.vertices, 0, 1)
     stc = SourceEstimate(data[:, 0, 0], stc.vertices, 0, 1)
     assert stc.data.shape == (len(data), 1)
+    assert stc.method is None
+    assert stc.is_magnitude is None
+    stc_prov = SourceEstimate(
+        stc.data, stc.vertices, 0, 1, method="dSPM", is_magnitude=True
+    )
+    assert stc_prov.method == "dSPM"
+    assert stc_prov.is_magnitude is True
+    assert "method : dSPM, magnitude" in repr(stc_prov)
+    for bad_kw in (dict(method=123), dict(is_magnitude="no"), dict(is_magnitude=1)):
+        with pytest.raises(TypeError, match=next(iter(bad_kw))):
+            SourceEstimate(stc.data, stc.vertices, 0, 1, **bad_kw)
 
 
 def test_io_stc(tmp_path):
     """Test IO for STC files."""
     stc = _fake_stc()
+    stc.method = "dSPM"
+    stc.is_magnitude = True
     stc.save(tmp_path / "tmp.stc")
     stc2 = read_source_estimate(tmp_path / "tmp.stc")
+    assert stc2.method is None
+    assert stc2.is_magnitude is None
 
     assert_array_almost_equal(stc.data, stc2.data)
     assert_array_almost_equal(stc.tmin, stc2.tmin)
@@ -588,11 +604,15 @@ def test_io_stc(tmp_path):
 @pytest.mark.parametrize("vector", (True, False))
 def test_io_stc_h5(tmp_path, is_complex, vector):
     """Test IO for STC files using HDF5."""
-    pytest.importorskip("h5io")
+    h5io = pytest.importorskip("h5io")
     if vector:
         stc = _fake_vec_stc(is_complex=is_complex)
+        stc.method = "LCMV"
+        stc.is_magnitude = False
     else:
         stc = _fake_stc(is_complex=is_complex)
+        stc.method = "dSPM"
+        stc.is_magnitude = True
     match = "can only be written" if vector else "Invalid value for the 'ftype"
     with pytest.raises(ValueError, match=match):
         stc.save(tmp_path / "tmp.h5", ftype="foo")
@@ -611,12 +631,24 @@ def test_io_stc_h5(tmp_path, is_complex, vector):
     pytest.raises(RuntimeError, read_source_estimate, out_name, subject="bar")
     for stc_new in stc3, stc4, stc5:
         assert_equal(stc_new.subject, stc.subject)
+        assert stc_new.method == stc.method
+        assert stc_new.is_magnitude is stc.is_magnitude
         assert_array_equal(stc_new.data, stc.data)
         assert_array_equal(stc_new.tmin, stc.tmin)
         assert_array_equal(stc_new.tstep, stc.tstep)
         assert_equal(len(stc_new.vertices), len(stc.vertices))
         for v1, v2 in zip(stc_new.vertices, stc.vertices):
             assert_array_equal(v1, v2)
+    # Legacy .h5 files without provenance keys default to None
+    h5_data = h5io.read_hdf5(
+        out_name.with_name(out_name.name + "-stc.h5"), title="mnepython"
+    )
+    del h5_data["method"], h5_data["is_magnitude"]
+    legacy_fname = tmp_path / "legacy-stc.h5"
+    h5io.write_hdf5(legacy_fname, h5_data, title="mnepython", overwrite=True)
+    stc_legacy = read_source_estimate(legacy_fname)
+    assert stc_legacy.method is None
+    assert stc_legacy.is_magnitude is None
 
 
 def test_io_w(tmp_path):
@@ -677,6 +709,24 @@ def test_stc_arithmetic():
     assert_array_equal(stc_mean.data, stc.data.mean(1, keepdims=True))
     vec_stc_mean = vec_stc.mean()
     assert_array_equal(vec_stc_mean.data, vec_stc.data.mean(2, keepdims=True))
+
+    # Provenance propagation across arithmetic and signal operations
+    stc_signed = SourceEstimate(
+        stc.data.copy(), stc.vertices, 0, 0.1, method="MNE", is_magnitude=False
+    )
+    stc_mag = SourceEstimate(
+        np.abs(stc.data), stc.vertices, 0, 0.1, method="dSPM", is_magnitude=True
+    )
+    for mag_stc in (abs(stc_signed), stc_signed**2, stc_signed.sqrt()):
+        assert mag_stc.method == "MNE"
+        assert mag_stc.is_magnitude is True
+    for same_stc in (stc_mag - stc_mag, -stc_mag, stc_mag * 2, stc_mag.mean()):
+        assert same_stc.method == "dSPM"
+        assert same_stc.is_magnitude is True
+    assert (stc_signed + stc_mag).method is None
+    assert (stc_signed + stc_mag).is_magnitude is None
+    assert (stc_signed * stc_signed).is_magnitude is None
+    assert stc_signed.copy().apply_hilbert(envelope=True).is_magnitude is True
 
 
 @pytest.mark.slowtest
@@ -863,6 +913,9 @@ def test_extract_label_time_course(kind, vector):
     # test some invalid inputs
     with pytest.raises(ValueError, match="Invalid value for the 'mode'"):
         extract_label_time_course(stcs, labels, src, mode="notamode")
+    vol_label = mne.VolLabel([0], (1, 1, 1), mne.Transform("mri_voxel", "mri"))
+    with pytest.raises(ValueError, match="only be used with volume source spaces"):
+        extract_label_time_course(stcs, labels + [vol_label], src)
 
     # have an empty label
     empty_label = labels[0].copy()
@@ -882,6 +935,34 @@ def test_extract_label_time_course(kind, vector):
 
     # test the different modes
     modes = ["mean", "mean_flip", "pca_flip", "max", "auto", None]
+    if not vector:
+        stc_mag = stcs[0].copy()
+        stc_mag.is_magnitude = True
+        stc_signed = stcs[0].copy()
+        stc_signed.is_magnitude = False
+        assert_allclose(
+            extract_label_time_course(stc_mag, labels, src, mode="auto"),
+            extract_label_time_course(stc_mag, labels, src, mode="mean"),
+        )
+        assert_allclose(
+            stc_signed.extract_label_time_course(labels, src, mode="auto"),
+            stc_signed.extract_label_time_course(labels, src, mode="mean_flip"),
+        )
+        with pytest.raises(ValueError, match="Invalid value for the 'on_bad_mode'"):
+            extract_label_time_course(stc_mag, labels, src, on_bad_mode="bad")
+        for bad_mode in ("mean_flip", "pca_flip"):
+            with pytest.raises(ValueError, match=f"Cannot use mode='{bad_mode}'"):
+                stc_mag.extract_label_time_course(labels, src, mode=bad_mode)
+            with pytest.warns(RuntimeWarning, match=f"Cannot use mode='{bad_mode}'"):
+                out_warn = extract_label_time_course(
+                    stc_mag, labels, src, mode=bad_mode, on_bad_mode="warn"
+                )
+            assert_allclose(
+                out_warn,
+                stc_mag.extract_label_time_course(
+                    labels, src, mode=bad_mode, on_bad_mode="ignore"
+                ),
+            )
 
     for mode in modes:
         if vector and mode not in ("mean", "max", "auto"):
@@ -945,10 +1026,11 @@ def test_extract_label_time_course(kind, vector):
         (str, True, False, False, "mri", "func"),  # mri_resolution
         (list, True, False, False, "mri", "func"),  # volume label as list
         (dict, True, False, False, "mri", "func"),  # volume label as dict
+        (VolLabel, True, False, False, "mri", "func"),  # list of VolLabel
     ],
 )
 def test_extract_label_time_course_volume(
-    src_volume_labels, label_type, mri_res, vector, test_label, cf, call
+    src_volume_labels, label_type, mri_res, vector, test_label, cf, call, tmp_path
 ):
     """Test extraction of label time courses from Vol(Vector)SourceEstimate."""
     src_labels, volume_labels, lut = src_volume_labels
@@ -981,12 +1063,17 @@ def test_extract_label_time_course_volume(
     data = np.repeat(data[..., np.newaxis], n_times, -1)
     stcs = [klass(data.astype(float), vertices, 0, 1)]
 
-    def eltc(*args, **kwargs):
-        if call == "func":
-            return extract_label_time_course(stcs, *args, **kwargs)
-        else:
-            assert call == "meth"
-            return [stcs[0].extract_label_time_course(*args, **kwargs)]
+    def eltc(labels, *args, **kwargs):
+        deprecated = not (isinstance(labels, list) and isinstance(labels[0], VolLabel))
+        ctx = nullcontext()
+        if deprecated:  # an atlas path or an (atlas, names) pair
+            ctx = pytest.warns(FutureWarning, match="read_vol_labels")
+        with ctx:
+            if call == "func":
+                return extract_label_time_course(stcs, labels, *args, **kwargs)
+            else:
+                assert call == "meth"
+                return [stcs[0].extract_label_time_course(labels, *args, **kwargs)]
 
     with pytest.raises(RuntimeError, match="atlas vox_mri_t does not match"):
         eltc(fname_fs_t1, src, mri_resolution=mri_res)
@@ -1021,6 +1108,41 @@ def test_extract_label_time_course_volume(
         labels = fname_aseg
     elif label_type is list:
         labels = (fname_aseg, volume_labels)
+    elif label_type is VolLabel:
+        kw = dict(subjects_dir=subjects_dir)
+        labels = mne.read_vol_labels("sample", volume_labels=volume_labels, **kw)
+        all_labels = mne.read_vol_labels("sample", **kw)
+        assert [lab.name for lab in all_labels] == list(volume_labels[1:])  # no Unknown
+        (hip,) = mne.read_vol_labels("sample", fname_aseg, {"foo": 17}, **kw)
+        assert hip.name == "foo" and hip.subject == "sample"
+        nib = pytest.importorskip("nibabel")
+        bad = tmp_path / "bad_aseg.mgz"
+        nib.save(nib.MGHImage(np.full((2, 2, 2), 0.5, np.float32), np.eye(4)), bad)
+        with pytest.raises(RuntimeError, match="Non-integer values"):
+            mne.read_vol_labels("sample", bad, **kw)
+        assert_array_equal(
+            hip.voxel_indices,
+            labels[volume_labels.index("Left-Hippocampus")].voxel_indices,
+        )
+        with pytest.raises(ValueError, match="1D integer"):
+            mne.VolLabel(np.zeros((1, 3), int), hip.mri_shape, hip.vox_mri_t)
+        with pytest.raises(ValueError, match="within mri_shape"):
+            mne.VolLabel([1], (1, 1, 1), hip.vox_mri_t)
+        with pytest.raises(ValueError, match="must not overlap"):
+            eltc(labels + [hip], src)
+        # unnamed labels are okay
+        args = (hip.mri_shape, hip.vox_mri_t)
+        unnamed = [mne.VolLabel(lab.voxel_indices, *args) for lab in labels[1:3]]
+        assert_array_equal(eltc(unnamed, src), eltc(labels[1:3], src))
+        bad = mne.VolLabel(
+            hip.voxel_indices, hip.mri_shape, mne.Transform("mri_voxel", "mri")
+        )
+        with pytest.raises(ValueError, match="same MRI voxel grid"):
+            eltc(labels + [bad], src)
+        src_bad = src.copy()
+        src_bad[0]["subject_his_id"] = "foo"
+        with pytest.raises(ValueError, match="did not match source space subject"):
+            eltc(labels, src_bad)
     else:
         assert label_type is dict
         labels = (fname_aseg, {k: lut[k] for k in volume_labels})
@@ -1048,14 +1170,15 @@ def test_extract_label_time_course_volume(
                 verbose=True,
             )
         log = log.getvalue()
-        assert re.search("^Reading atlas.*aseg\\.mgz\n", log) is not None
+        if label_type is not VolLabel:  # no file read at extraction
+            assert re.search("^Reading atlas.*aseg\\.mgz$", log, re.M) is not None
         if len(missing):
             # assert that the missing ones get logged
             assert "does not contain" in log
             assert repr(missing) in log
         else:
             assert "does not contain" not in log
-        assert f"\n{n_want}/{n_tot} atlas regions had at least" in log
+        assert re.search(f"^{n_want}/{n_tot} atlas regions had at least", log, re.M)
         assert len(label_tc) == 1
         label_tc = label_tc[0]
         assert label_tc.shape == (n_tot,) + end_shape
@@ -1106,7 +1229,10 @@ def test_extract_label_time_course_volume(
                 ctx = pytest.warns(RuntimeWarning, match="does not contain")
             else:
                 ctx = nullcontext()
-            with ctx:
+            dep = nullcontext()
+            if label_type is not VolLabel:
+                dep = pytest.warns(FutureWarning, match="read_vol_labels")
+            with ctx, dep:
                 stc_back = labels_to_stc(labels, label_tc, src=src)
             assert stc_back.data.shape == stcs[0].data.shape
             corr = np.corrcoef(stc_back.data.ravel(), stcs[0].data.ravel())[0, 1]
@@ -1487,12 +1613,15 @@ def test_vec_stc_basic(tmp_path, klass, kind, dtype):
         magnitudes = np.tile(magnitudes, 2)
         normals = np.tile(normals, 2)
         directions = np.tile(directions, (2, 1))
-    stc = klass(data, verts, 0, 1, "foo")
+    stc = klass(data, verts, 0, 1, "foo", method="LCMV", is_magnitude=False)
     amplitudes = amplitudes[:, np.newaxis]
     magnitudes = magnitudes[:, np.newaxis]
 
     # Magnitude of the vectors
-    assert_array_equal(stc.magnitude().data, magnitudes)
+    stc_mag = stc.magnitude()
+    assert_array_equal(stc_mag.data, magnitudes)
+    assert stc_mag.method == "LCMV"
+    assert stc_mag.is_magnitude is True
 
     # Vector components projected onto the vertex normals
     if kind in ("vol", "mixed"):
@@ -1501,11 +1630,15 @@ def test_vec_stc_basic(tmp_path, klass, kind, dtype):
     else:
         normal = stc.project("normal", src)[0]
         assert_allclose(normal.data[:, 0], normals)
+        assert normal.method == "LCMV"
+        assert normal.is_magnitude is False
 
     # Maximal-variance component, either to keep amps pos or to align to src-nn
     projected, got_directions = stc.project("pca")
     assert_allclose(got_directions, directions)
     assert_allclose(projected.data, amplitudes)
+    assert projected.method == "LCMV"
+    assert projected.is_magnitude is False
     projected, got_directions = stc.project("pca", src)
     flips = np.array([[1], [1], [-1.0], [1]])
     if klass is MixedVectorSourceEstimate:
@@ -1516,6 +1649,8 @@ def test_vec_stc_basic(tmp_path, klass, kind, dtype):
     out_name = tmp_path / "temp.h5"
     stc.save(out_name)
     stc_read = read_source_estimate(out_name)
+    assert stc_read.method == "LCMV"
+    assert stc_read.is_magnitude is False
     assert_allclose(stc.data, stc_read.data)
     assert len(stc.vertices) == len(stc_read.vertices)
     for v1, v2 in zip(stc.vertices, stc_read.vertices):
@@ -1623,6 +1758,8 @@ def test_vec_stc_inv_free(invs, pick_ori):
     """Test vector STC behavior with two free-orientation inverses."""
     evoked, free, free_surf, _, _, _ = invs
     stc_free = apply_inverse(evoked, free, pick_ori=pick_ori)
+    assert stc_free.method == "dSPM"
+    assert stc_free.is_magnitude is (pick_ori is None)
     stc_free_surf = apply_inverse(evoked, free_surf, pick_ori=pick_ori)
     assert_allclose(stc_free.data, stc_free_surf.data, atol=1e-5)
 
@@ -1641,6 +1778,8 @@ def test_vec_stc_inv_fixed(invs, pick_ori):
     """Test vector STC behavior with fixed-orientation inverses."""
     evoked, _, _, _, fixed, fixedish = invs
     stc_fixed = apply_inverse(evoked, fixed)
+    assert stc_fixed.method == "dSPM"
+    assert stc_fixed.is_magnitude is False
     stc_fixed_vector = apply_inverse(evoked, fixed, pick_ori="vector")
     assert_allclose(
         stc_fixed.data, stc_fixed_vector.project("normal", fixed["src"])[0].data
@@ -1970,9 +2109,11 @@ def test_scale_morph_labels(kind, scale, monkeypatch, tmp_path):
         pytest.importorskip("dipy")
         src_from = read_source_spaces(fname_src_vol)
         src_from[0]["subject_his_id"] = subject_from
-        labels_from = tmp_path / subject_from / "mri" / "aseg.mgz"
+        aseg = tmp_path / subject_from / "mri" / "aseg.mgz"
+        names = mne.get_volume_labels_from_aseg(aseg)  # includes "Unknown"
+        labels_from = mne.read_vol_labels(subject_from, aseg, names)
         n_labels = 46
-        assert labels_from.is_file()
+        assert len(labels_from) == n_labels
         klass = VolSourceEstimate
         assert len(src_from) == 1
         assert src_from[0]["nuse"] == 4157
@@ -2000,7 +2141,8 @@ def test_scale_morph_labels(kind, scale, monkeypatch, tmp_path):
         src_to = read_source_spaces(
             tmp_path / subject_to / "bem" / f"{subject_to}-vol20-src.fif"
         )
-        labels_to = tmp_path / subject_to / "mri" / "aseg.mgz"
+        aseg = tmp_path / subject_to / "mri" / "aseg.mgz"
+        labels_to = mne.read_vol_labels(subject_to, aseg, names)
     # 1. Label->STC->Label for the given subject should be identity
     #    (for surfaces at least; for volumes it's not as clean as this
     #     due to interpolation)
@@ -2126,8 +2268,10 @@ def test_label_extraction_subject(kind):
         pytest.importorskip("nibabel")
         inv = read_inverse_operator(fname_inv_vol)
         inv["src"][0]["subject_his_id"] = "sample"  # modernize
-        labels = subjects_dir / "sample" / "mri" / "aseg.mgz"
-        labels_fs = subjects_dir / "fsaverage" / "mri" / "aseg.mgz"
+        names = mne.get_volume_labels_from_aseg(fname_aseg)  # includes "Unknown"
+        labels = mne.read_vol_labels("sample", fname_aseg, names)
+        aseg_fs = subjects_dir / "fsaverage" / "mri" / "aseg.mgz"
+        labels_fs = mne.read_vol_labels("fsaverage", aseg_fs, names)
         n_labels = 46
     src = inv["src"]
     assert src.kind == kind
@@ -2143,7 +2287,7 @@ def test_label_extraction_subject(kind):
     stc.subject = "sample"
     assert ltc.shape == (n_labels, 4)
     if kind == "volume":
-        with pytest.raises(RuntimeError, match="atlas.*not match.*source spa"):
+        with pytest.raises(ValueError, match=r"subject.*not match source space"):
             extract_label_time_course(stc, labels_fs, src)
     else:
         with pytest.raises(ValueError, match=r"label\.sub.*not match.* stc\."):

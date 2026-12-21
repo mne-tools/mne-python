@@ -845,6 +845,14 @@ class BaseRaw(
         -------
         self : instance of Raw
             The raw object with annotations.
+
+        Notes
+        -----
+        When ``raw.info['meas_date'] is None`` and ``raw.first_samp != 0``,
+        ``annotations`` with ``orig_time=None`` are assumed to be relative to
+        ``raw.first_samp``, so ``raw.first_time`` is added to ``onset``. See
+        the :class:`~mne.Annotations` warning for how to reattach annotations
+        saved separately on a cropped ``Raw`` without shifting ``onset``.
         """
         meas_date = _handle_meas_date(self.info["meas_date"])
         if annotations is None:
@@ -2376,7 +2384,7 @@ class BaseRaw(
             If True the data is saved with the projections applied (active).
 
             .. note:: If ``apply_proj()`` was used to apply the projections,
-                      the projectons will be active even if ``proj`` is False.
+                      the projections will be active even if ``proj`` is False.
         fmt : 'single' | 'double' | 'int' | 'short'
             Format to use to save raw data. Valid options are 'double',
             'single', 'int', and 'short' for 64- or 32-bit float, or 32- or
@@ -2703,6 +2711,7 @@ class BaseRaw(
         splash: bool = True,
         verbose: bool | str | int | None = None,
         figure_class: type | None = None,
+        overlay: "BaseRaw | None" = None,
     ) -> "Figure | MNEQtBrowser":
         """Plot raw data.
 
@@ -2952,6 +2961,15 @@ class BaseRaw(
             used to pass a subclass in order to customize the plot. This parameter
             requires cooperation from the backend, and is currently only supported by
             the ``matplotlib`` backend.
+        overlay : instance of Raw | None
+            Another :class:`~mne.io.Raw` instance representing an equivalent
+            recording span (matching number of time points, sampling frequency,
+            ``first_samp``, and channel names) whose traces will be
+            superimposed on top of ``raw``. Useful for comparing processed vs.
+            unprocessed data on identical scales. Requires the ``matplotlib``
+            backend or ``mne-qt-browser`` 0.7.6 or newer.
+
+            .. versionadded:: 1.14
 
         Returns
         -------
@@ -3045,6 +3063,7 @@ class BaseRaw(
             splash=splash,
             verbose=verbose,
             figure_class=figure_class,
+            overlay=overlay,
         )
 
     @property

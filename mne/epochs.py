@@ -4657,7 +4657,7 @@ def make_metadata(
 
         - if applicable, additional columns ``first_{event_type}`` and
           ``last_{event_type}`` for ``keep_first`` and ``keep_last`` event
-          types, respetively; the values will be strings indicating which event
+          types, respectively; the values will be strings indicating which event
           types were matched by the provided HED patterns
 
     events : array, shape (n, 3)
@@ -4821,7 +4821,7 @@ def make_metadata(
     start_idx = stop_idx
     metadata[columns[start_idx:]] = None
 
-    # We're all set, let's iterate over all events and fill in in the
+    # We're all set, let's iterate over all events and fill in the
     # respective cells in the metadata. We will subset this to include only
     # `row_events` later
     for row_event in events_df.itertuples(name="RowEvent"):
@@ -6270,6 +6270,7 @@ class EpochsFIF(BaseEpochs):
     @_verbose_control
     def __init__(self, fname, proj=True, preload=True, verbose=None):
         from .io.base import _get_fname_rep
+        from .io.fiff.raw import _path_from_fname
 
         fname = _check_bids_path_split(fname)
         if _path_like(fname):
@@ -6289,7 +6290,7 @@ class EpochsFIF(BaseEpochs):
         for fname in fnames:
             logger.info(f"Reading {fname_rep} ...")
             fid, tree, _ = fiff_open(fname, preload=preload)
-            next_fname = _get_next_fname(fid, fname, tree)
+            next_fname = _get_next_fname(fid, _path_from_fname(fname), tree)
             (
                 info,
                 data,
@@ -6421,7 +6422,7 @@ class EpochsFIF(BaseEpochs):
             on_missing="ignore",
             selection=selection,
             drop_log=drop_log,
-            filename=fname_rep,
+            filename=_path_from_fname(fnames[0]),
             metadata=metadata,
             verbose=verbose,
             raw_sfreq=raw_sfreq,
@@ -6880,7 +6881,7 @@ def average_movements(
     return_mapping : bool
         If True, return the mapping matrix.
     mag_scale : float | str
-        The magenetometer scale-factor used to bring the magnetometers
+        The magnetometer scale-factor used to bring the magnetometers
         to approximately the same order of magnitude as the gradiometers
         (default 100.), as they have different units (T vs T/m).
         Can be ``'auto'`` to use the reciprocal of the physical distance

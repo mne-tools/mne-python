@@ -520,7 +520,7 @@ not require a deprecation cycle.
 Note that any new API elements should be added to the main reference;
 classes, functions, methods, and attributes cannot be cross-referenced unless
 they are included in the :ref:`api_reference`
-(:file:`doc/python_reference.rst`).
+(:file:`doc/api/python_reference.rst` and the per-topic files it includes).
 
 
 .. _deprecating:
@@ -948,7 +948,7 @@ documentation page.
 
     Some API elements have multiple exposure points (for example,
     ``mne.set_config`` and ``mne.utils.set_config``). For cross-references to
-    work, they must match an entry in :file:`doc/python_reference.rst` (thus
+    work, they must match an entry in the files under :file:`doc/api/` (thus
     ``:func:`mne.set_config``` will work but ``:func:`mne.utils.set_config```
     will not).
 

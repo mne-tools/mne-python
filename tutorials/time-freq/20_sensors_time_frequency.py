@@ -281,10 +281,10 @@ itc.plot_topo(title="Inter-Trial coherence", vmin=0.0, vmax=1.0, cmap="Reds")
 #   skewness while providing a interpretable scale for comparing relative changes.
 #   However, Kinley et al. (2026; :footcite:`KinleyEtAl2026`) show that this approach
 #   introduces a negative bias, which can make unchanged power appear as a decrease and
-#   understimate genuine increases. Note that single-trial correction (on ``EpochsTFR``)
-#   is more affected by the logratio bias than correction of trial-averaged data
-#   (``AverageTFR``), because the bias scales with the variance of the quantity being
-#   corrected.
+#   underestimate genuine increases. Note that single-trial correction (on
+#   ``EpochsTFR``) is more affected by the logratio bias than correction of
+#   trial-averaged data (``AverageTFR``), because the bias scales with the variance of
+#   the quantity being corrected.
 #
 # ``"meanlogratio”``
 #   Provides a logarithmic (dB) interpretation but avoids its negative bias by averaging

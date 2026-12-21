@@ -382,19 +382,10 @@ def plot_head_positions(
         scale = (maxs - mins).max() / 2.0
         xlim, ylim, zlim = (maxs + mins)[:, np.newaxis] / 2.0 + [-scale, scale]
         ax.set(xlabel="x", ylabel="y", zlabel="z", xlim=xlim, ylim=ylim, zlim=zlim)
-        _set_aspect_equal(ax)
+        ax.set_aspect("equal")
         ax.view_init(30, 45)
     plt_show(show)
     return fig
-
-
-def _set_aspect_equal(ax):
-    # XXX recent MPL throws an error for 3D axis aspect setting, not much
-    # we can do about it at this point
-    try:
-        ax.set_aspect("equal")
-    except NotImplementedError:
-        pass
 
 
 @verbose_static("n_jobs", "interpolation_brain_time", "interaction_scene")
@@ -775,7 +766,7 @@ def plot_alignment(
     """
     # Update the backend
     from ..bem import ConductorModel, _bem_find_surface, _ensure_bem_surfaces
-    from ..source_space._source_space import _ensure_src
+    from ..source_space._source_space import _ensure_src, _is_subcortical
     from .backends.renderer import _get_renderer
 
     meg, eeg, fnirs, warn_meg, sensor_alpha = _handle_sensor_types(meg, eeg, fnirs)
@@ -1074,18 +1065,15 @@ def plot_alignment(
             src_rr = apply_trans(src_trans, src_rr)
             src_nn = apply_trans(src_trans, src_nn, move=False)
 
-            # volume sources
-            if ss["type"] == "vol":
-                seg_name = ss.get("seg_name", None)
-                if seg_name is not None and seg_name in colors:
-                    color = colors[seg_name][:3]
-                    color = tuple(i / 256.0 for i in color)
-                else:
-                    color = (1.0, 1.0, 0.0)
-
-            # surface and discrete sources
+            # volume and subcortical surface sources use the segmentation color
+            seg_name = ss.get("seg_name", None)
+            if seg_name is not None and seg_name in colors:
+                color = tuple(i / 256.0 for i in colors[seg_name][:3])
             else:
                 color = (1.0, 1.0, 0.0)
+            if _is_subcortical(ss):
+                rr = apply_trans(src_trans, ss["rr"])
+                renderer.mesh(*rr.T, triangles=ss["tris"], color=color, opacity=0.3)
 
             if len(src_rr) > 0:
                 renderer.quiver3d(
@@ -1096,7 +1084,7 @@ def plot_alignment(
                     v=src_nn[:, 1],
                     w=src_nn[:, 2],
                     color=color,
-                    mode="cylinder",
+                    mode="arrow" if _is_subcortical(ss) else "cylinder",
                     scale=3e-3,
                     opacity=0.75,
                     glyph_height=0.25,

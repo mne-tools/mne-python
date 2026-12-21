@@ -153,7 +153,7 @@ metadata
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 #
 # We can slightly simplify the above code: Since ``tmin`` shall be set to the
-# ``row_events``, we can paass ``tmin=None``, which is a more convenient way to express
+# ``row_events``, we can pass ``tmin=None``, which is a more convenient way to express
 # ``tmin=row_events``. The resulting metadata looks the same as in the previous example.
 
 metadata_tmin = None  # <-- new

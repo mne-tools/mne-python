@@ -110,7 +110,7 @@ epochs["not-face"].average().plot()
 
 ##############################################################################
 # Representational Similarity Analysis (RSA) is a neuroimaging-specific
-# appelation to refer to statistics applied to the confusion matrix
+# appellation to refer to statistics applied to the confusion matrix
 # also referred to as the representational dissimilarity matrices (RDM).
 #
 # Compared to the approach from Cichy et al. we'll use a multiclass

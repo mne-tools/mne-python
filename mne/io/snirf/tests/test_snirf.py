@@ -309,6 +309,14 @@ def test_snirf_nonstandard(tmp_path):
 
     with h5py.File(fname, "r+") as f:
         f.create_dataset("nirs/metaDataTags/MNE_coordFrame", data=[1])
+        # UTC offset
+        del f["nirs/metaDataTags/MeasurementDate"]
+        del f["nirs/metaDataTags/MeasurementTime"]
+        f["nirs/metaDataTags/MeasurementDate"] = [b"2023-11-22"]
+        f["nirs/metaDataTags/MeasurementTime"] = [b"14:19:51.0+01:00"]
+    raw = read_raw_snirf(fname)
+    want = datetime.datetime(2023, 11, 22, 13, 19, 51, tzinfo=datetime.UTC)
+    assert raw.info["meas_date"] == want
 
 
 @requires_testing_data

@@ -332,7 +332,7 @@ def test_discrete_source_space(tmp_path):
 
 @pytest.mark.slowtest
 @testing.requires_testing_data
-def test_volume_source_space(tmp_path):
+def test_volume_source_space(tmp_path, monkeypatch):
     """Test setting up volume source spaces."""
     pytest.importorskip("nibabel")
     src = read_source_spaces(fname_vol)
@@ -393,6 +393,11 @@ def test_volume_source_space(tmp_path):
     sphere = make_sphere_model(head_radius=None)
     with pytest.raises(ValueError, match="be spherical with multiple layers"):
         setup_volume_source_space(sphere=sphere)
+    # a bare file name that also exists in the current directory is ambiguous
+    (tmp_path / "T1.mgz").touch()
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(OSError, match="Ambiguous filename"):
+        setup_volume_source_space("sample", mri="T1.mgz", subjects_dir=subjects_dir)
 
 
 @testing.requires_testing_data

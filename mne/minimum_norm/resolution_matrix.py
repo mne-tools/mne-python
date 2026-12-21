@@ -191,6 +191,7 @@ def _get_psf_ctf(
             subject=subject,
             vector=vector,
             source_nn=nn,
+            is_magnitude=not vector and n_verts != n_r,
         )
         stcs.append(stc)
         pca_vars.append(pca_var)
@@ -403,7 +404,7 @@ def get_point_spread(
     stcs : instance of SourceEstimate | list of instances of SourceEstimate
         The PSFs or CTFs as STC objects. All PSFs/CTFs will be returned as
         successive samples in STC objects, in the order they are specified
-        in idx. STCs for different labels willbe returned as a list.
+        in idx. STCs for different labels will be returned as a list.
         If resmat was computed with n_orient_inv==3 for CTFs or
         n_orient_fwd==3 for PSFs then 3 functions per vertex will be returned
         as successive samples (i.e. one function per orientation).
@@ -521,7 +522,7 @@ def get_cross_talk(
     stcs : instance of SourceEstimate | list of instances of SourceEstimate
         The PSFs or CTFs as STC objects. All PSFs/CTFs will be returned as
         successive samples in STC objects, in the order they are specified
-        in idx. STCs for different labels willbe returned as a list.
+        in idx. STCs for different labels will be returned as a list.
         If resmat was computed with n_orient_inv==3 for CTFs or
         n_orient_fwd==3 for PSFs then 3 functions per vertex will be returned
         as successive samples (i.e. one function per orientation).

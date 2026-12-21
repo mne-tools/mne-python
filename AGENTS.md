@@ -32,9 +32,11 @@ Two rules for agents on top of that policy:
 A big diff is a cost, not an accomplishment. Aim for the smallest change that delivers the
 user-visible behavior; anything else can be added later, when something actually needs it.
 
-- **Sketch before you generate.** For anything beyond a local fix, summarize the design in a few
-  sentences for the human you are working with, and confirm with them that it is the smallest one
-  that works before writing code. Getting agreement on a design for larger work is worthwhile, but
+- **Sketch before you generate.** Before writing code for a change that you expect to need
+  roughly 150 or more new lines of implementation, a new module, a new test file, a new
+  dependency, or anything on the "ask the human first" list under Boundaries, summarize the design
+  in a few sentences for the human you are working with, and confirm with them that it is the
+  smallest one that works. Smaller changes can proceed without confirmation. Getting agreement on a design for larger work is worthwhile, but
   the human decides whether and how to raise it publicly, and writes it in their own words — as
   CONTRIBUTING.md says, do not paste agent-written text into issues, PRs, or comments. Prefer
   landing a minimal version and iterating in follow-ups over one large PR.
@@ -55,6 +57,11 @@ user-visible behavior; anything else can be added later, when something actually
   not reusable as it stands, factor the shared part out into a private helper (or generalize an
   existing private function) and call it from both places, rather than copying it and editing the
   copy. Near-duplicate blocks that drift apart are a long-term maintenance cost here.
+- **Before adding a workaround, look for the existing one.** If you are about to write a comment
+  explaining that some library or subsystem does not do what you need (e.g. "`plt.close()` doesn't
+  trigger `close_event` on Agg"), first grep the whole repo, including `doc/` and `tools/`, for the
+  key terms of that comment (here, `close_event`). The limitation has often been handled already,
+  possibly in a private helper. A passing test does not show that your fix is the right one.
 - **Implement at the highest layer that already exists.** Adding behavior once to a base class
   (e.g. `BaseRaw`) is usually both smaller and broader than adding it to three subclasses, and it
   covers formats added later for free.
@@ -71,6 +78,16 @@ user-visible behavior; anything else can be added later, when something actually
   standalone test became fewer than 10 lines added to the existing parametrized
   `test_anonymize_with_io`, which already had the fixture, the save/load round trip, and the
   `daysback` parametrization that exposed the bug.
+- **Write the cheapest test that fails without the change.** A regression test only has to
+  distinguish fixed from unfixed code, so look for the smallest observable that does: one
+  assertion on a value the existing test already computes, or one `pytest.raises` on an input
+  that used to be silently accepted, usually beats recomputing and comparing results. For a
+  typical bug fix this is a handful of lines in an existing test and adds no noticeable run time.
+  Do not parametrize over cases that take the same code path, assert on private attributes or
+  object identity beyond what the bug needs, or split checks that share setup across several
+  test functions. In mne-tools/mne-python#14715 (a parameter that was not forwarded) a 22-line,
+  5 s test comparing two full runs became two lines in an existing test asserting that an
+  invalid value now raises.
 - **Check that a new API spelling does not already mean something else.** A new sentinel or
   keyword value (`preload="auto"`, `memmap="auto"`, ...) must not collide with an existing meaning
   of the same string on a related argument.
@@ -87,7 +104,7 @@ what should have been written first.
 
 Install an editable dev environment (see `pyproject.toml` dependency groups):
 ```bash
-pip install -e ".[test_extra,doc]"   # or use `uv sync` with the [dependency-groups] in pyproject.toml
+pip install -e . --group test_extra --group doc   # or use `uv sync`; these are [dependency-groups] in pyproject.toml, not extras
 pre-commit install --install-hooks
 ```
 
@@ -145,7 +162,8 @@ Ask the human first before:
   deprecating anything.
 
 Never:
-- add AI co-authorship trailers or agent-written text to commits, issues, or PRs (see above);
+- add AI co-authorship trailers to commits, or agent-written text to issues, PRs, or comments
+  (see above);
 - skip, `xfail`, loosen, or delete an existing test to make a change pass;
 - bypass hooks (`git commit --no-verify`) or silence warnings/lint rules instead of fixing them;
 - commit data files or large binaries — test data belongs in the external `testing` dataset;
@@ -159,7 +177,8 @@ Never:
 the actual source of truth for what's in `mne.__all__` and lazily importable, not the `.py` file.
 Many subpackages (`mne/io`, `mne/utils`, etc.) follow the same `__init__.py` + `__init__.pyi`
 pattern. When adding a new public function/class, it typically needs to be added to the relevant
-`__init__.pyi` (and, for docs, to `doc/python_reference.rst`) as well as implemented.
+`__init__.pyi` (and, for docs, under `doc/api/`: `python_reference.rst` and the per-topic files
+beside it) as well as implemented.
 
 ### I/O readers: one subpackage per format
 `mne/io/<format>/` subpackages each implement a `read_raw_<format>` function and a
@@ -226,8 +245,8 @@ create multiple fragments, which use the optional `<count>` suffix,
   `str | None` instead of "str or None", no `Raises`/`Warns` sections, citations via
   `sphinxcontrib-bibtex` (`:footcite:`/`footbibliography::`, keys defined in `doc/references.bib`).
 - Cross-reference liberally in docstrings/docs using Sphinx roles (`:func:`, `:class:`, `:meth:`,
-  `:attr:`, `:mod:`, `:ref:`) — but note an API element must appear in `doc/python_reference.rst`
-  for the cross-reference to resolve.
+  `:attr:`, `:mod:`, `:ref:`) — but note an API element must appear under `doc/api/`
+  (`python_reference.rst` and the per-topic files beside it) for the cross-reference to resolve.
 - Imports: Use absolute imports for new code (historical relative imports are tolerated in
   existing code). Optional/heavy deps (matplotlib, scipy, sklearn, pandas, ...) are imported lazily
   inside the function/method that needs them, not at module level.
