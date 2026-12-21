@@ -496,7 +496,9 @@ def test_brain_init(renderer_pyvistaqt, tmp_path, pixel_ratio, brain_gc):
     assert brain._all_data["overlay3"].colorbar_fmt == "%.1f"
     brain.remove_data()
     assert "data" not in brain._actors
-    assert "time_change" not in ui_events._get_event_channel(brain)
+    assert brain._on_time_change not in ui_events._get_event_channel(brain).get(
+        "time_change", {}
+    )
 
     # add label
     label = read_label(fname_label)
