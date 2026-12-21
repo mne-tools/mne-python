@@ -948,7 +948,9 @@ def shift_time_events(events, ids, tshift, sfreq):
     new_events : array of int, shape (n_new_events, 3)
         The new events.
     """
-    events = events.copy()
+    # Widen narrow integers before shifting without losing precision for uint64.
+    dtype = np.int64 if np.can_cast(events.dtype, np.int64) else events.dtype
+    events = events.astype(dtype)
     if ids is None:
         mask = slice(None)
     else:
