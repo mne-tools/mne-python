@@ -34,6 +34,7 @@ surrounding "BAD" annotation.
 import matplotlib.pyplot as plt
 import numpy as np
 
+from mne import make_fixed_length_epochs
 from mne.datasets.brainstorm import bst_auditory
 from mne.io import read_raw_ctf
 from mne.preprocessing import annotate_muscle_zscore
@@ -85,87 +86,82 @@ ax.set(xlabel="time, (s)", ylabel="zscore", title="Muscle activity")
 # View the annotations
 # --------------------------------------------------------------------------
 order = np.arange(144, 164)
-# Keep the original recording available for channelwise detection.
 raw.copy().set_annotations(annot_muscle).plot(start=5, duration=20, order=order)
 
 # %%
-# Choose a channelwise threshold
-# ------------------------------
-# Muscle activity affecting a small group of sensors can be difficult to
-# identify in the global score. We can also examine each channel separately
-# by setting ``method="channelwise"``.
-#
-# The global method sums the channel scores and divides by the square root
-# of the number of channels. Since the channelwise method omits this step,
-# a threshold chosen for the global score may be unsuitable here.
-_, channel_scores = annotate_muscle_zscore(raw, ch_type="mag", method="channelwise")
+# Inspect individual sensors
+# --------------------------
+# Activity confined to a few sensors can be diluted in the combined score.
+# Use one-second windows to see whether high power persists over time.
+# Compare magnetometers with each other and inspect the three with the
+# highest average power in the muscle band.
+mag = raw.copy().pick("mag", exclude="bads")
+epochs = make_fixed_length_epochs(mag, duration=1, proj=False, preload=True)
+spectrum = epochs.compute_psd(method="welch", fmin=80, fmax=145, n_fft=300)
+psd, freqs = spectrum.get_data(return_freqs=True)
+band = (freqs >= 110) & (freqs <= 140)
+mean_psd = psd.mean(axis=0)
+picks = np.argsort(mean_psd[:, band].mean(axis=1))[-3:][::-1]
 
 # %%
-# Inspect the distribution of scores across all good magnetometers.
-# We use the 99th and 99.9th percentiles to explore two points in the
-# upper tail. Even clean recordings have an upper tail, so these values
-# are starting points for visual inspection.
-scores = channel_scores[np.isfinite(channel_scores)]
-thresholds = np.percentile(scores, [99, 99.9])
-
-fig, ax = plt.subplots(layout="constrained")
-ax.hist(scores, bins=100, log=True)
-for percentile, threshold, color in zip((99, 99.9), thresholds, ("C1", "C2")):
-    ax.axvline(
-        threshold,
-        color=color,
-        label=f"{percentile}th percentile ({threshold:.2f})",
-    )
-ax.set(xlabel="Channelwise score", ylabel="Channel samples (log scale)")
-ax.legend()
+# Check for narrow peaks in the spectrum. The notch filter suppresses
+# power near 120 Hz. Taking the median across frequency bins in each window
+# reduces the influence of narrow peaks in the time plot. A noisy sensor
+# can also show persistently elevated power, so inspect the traces too.
+times = (epochs.events[:, 0] - mag.first_samp) / mag.info["sfreq"] + 0.5
+power = np.median(psd[:, :, band], axis=2)
+fig, (left, right) = plt.subplots(1, 2, figsize=(10, 4), layout="constrained")
+left.axvspan(110, 140, color="0.9")
+left.semilogy(freqs, np.median(mean_psd, axis=0), "k--", label="Sensor median")
+right.semilogy(times, np.median(power, axis=1), "kx")
+for idx in picks:
+    left.semilogy(freqs, mean_psd[idx], label=mag.ch_names[idx])
+    right.semilogy(times, power[:, idx], "o", ms=4)
+left.set(xlabel="Frequency (Hz)", ylabel="Mean PSD (T²/Hz)")
+right.set(xlabel="Time (s)", ylabel="Median PSD in 110-140 Hz (T²/Hz)")
+left.legend(loc="lower center", bbox_to_anchor=(0.5, 1), ncols=2)
+right.set_title("Crosses show the sensor median")
+mag.pick(picks)
 
 # %%
-# Compare the resulting annotations
-# ---------------------------------
-# Several sensors show elevated scores around 15 to 16 seconds into the
-# cropped recording. Inspect the same three sensors at both thresholds
-# to see which intervals remain flagged as the threshold increases.
-picks = ["MLT22-4408", "MLT31-4408", "MRF46-4408"]
-data, times = raw.get_data(picks=picks, tmin=14, tmax=17, return_times=True, units="fT")
-
-# Remove the mean of each displayed trace to make fluctuations easier to see.
-data -= data.mean(axis=1, keepdims=True)
+# Score each sensor separately. We use two percentiles of the pooled
+# scores to see how the choice of threshold affects the annotations.
+# Even clean data have an upper tail, so these thresholds can flag
+# clean segments. Use them only to illustrate how the results change.
+sensors = [mag.copy().pick([name]) for name in mag.ch_names]
+scores = [annotate_muscle_zscore(sensor)[1] for sensor in sensors]
+thresholds = np.nanpercentile(scores, [99, 99.9])
 
 fig, axes = plt.subplots(
-    len(picks), 2, sharex=True, sharey="row", figsize=(10, 6), layout="constrained"
+    3, 3, figsize=(11, 6), sharex="col", width_ratios=[1, 2, 2], layout="constrained"
 )
-
-for column, threshold, color in zip(axes.T, thresholds, ("C1", "C2")):
-    annotations, _ = annotate_muscle_zscore(
-        raw,
-        ch_type="mag",
-        method="channelwise",
-        threshold=threshold,
-        min_length_good=0.2,
-    )
-    flagged = {name for names in annotations.ch_names for name in names}
-    column[0].set_title(
-        f"Threshold {threshold:.2f}\n"
-        f"{len(flagged)} channels, {len(annotations)} segments overall"
-    )
-
-    # Align the annotations with the cropped recording and shade only
-    # the intervals assigned to each displayed sensor.
-    annotated = raw.copy().set_annotations(annotations)
-    for ax, name, trace in zip(column, picks, data):
-        ax.plot(times, trace, color="k", lw=0.6)
+for row, sensor, score in zip(axes, sensors, scores):
+    row[0].hist(score[np.isfinite(score)], bins=50, log=True)
+    row[0].set_ylabel(sensor.ch_names[0])
+    trace = sensor.get_data(units="fT")[0]
+    for ax, threshold, color in zip(row[1:], thresholds, ("C1", "C2")):
+        row[0].axvline(threshold, color=color)
+        annotations, _ = annotate_muscle_zscore(
+            sensor, threshold=threshold, min_length_good=0.2
+        )
+        ax.plot(sensor.times, trace, color="k", lw=0.5)
+        annotated = sensor.copy().set_annotations(annotations)
         for ann in annotated.annotations:
-            if name in ann["ch_names"]:
-                start = ann["onset"] - raw.first_time
-                ax.axvspan(start, start + ann["duration"], color=color, alpha=0.3)
-        ax.set_xlim(times[0], times[-1])
+            start = ann["onset"] - sensor.first_time
+            ax.axvspan(
+                start, start + ann["duration"], color=color, alpha=0.45, zorder=3
+            )
+        ax.set_xlim(0, sensor.times[-1])
 
-for ax, name in zip(axes[:, 0], picks):
-    ax.set_ylabel(f"{name}\n(fT)")
-fig.supxlabel("Time (s)")
+axes[0, 0].set_title("Sample count (log scale)")
+axes[-1, 0].set_xlabel("Score")
+for column, threshold in zip(axes.T[1:], thresholds):
+    column[0].set_title(f"Threshold {threshold:.2f}")
+    column[-1].set_xlabel("Time (s)")
 
 # %%
-# The lower threshold flags more channels and longer intervals. Raising
-# it retains stronger peaks but can miss weaker activity. Inspect the
-# flagged intervals alongside neighbouring sensors before deciding which
-# threshold is appropriate for your recording.
+# Compare the shaded intervals with the traces (in fT) and inspect nearby
+# sensors before rejecting data. Each sensor's envelope is standardized
+# over the recording. Persistent activity can therefore raise the mean
+# and standard deviation enough to escape detection at either threshold.
+# If a sensor is contaminated throughout, consider marking it as bad.

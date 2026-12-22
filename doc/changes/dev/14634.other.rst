@@ -1,0 +1,1 @@
+Show how to inspect individual sensors and compare thresholds in :ref:`ex-muscle-artifacts`, by `Vivin Anitha Thambidurai`_.
