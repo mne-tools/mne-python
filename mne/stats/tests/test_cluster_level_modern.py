@@ -176,6 +176,10 @@ def test_new_cluster_api(Inst):
     for clu1, clu2 in zip(result_new_api.clusters, clusters):
         assert_array_equal(clu1, clu2.T)
 
+    if is_tfr:
+        with pytest.raises(ValueError, match=r"\(n_channels, n_times\)"):
+            result_new_api.to_data_frame(info, cond_a.times)
+
     # min_adjacent_channels, for every kind of data. The channels come first in the
     # output, and a cluster can only keep a channel with an adjacent channel in the
     # same cluster at the same time (and frequency).
@@ -388,7 +392,8 @@ def test_cluster_test_adjacency():
         for cond in ("a", "b"):
             data = base + rng.normal(scale=0.5, size=(n_chan, n_times))
             if cond == "b":  # effect on Fz and Cz (neighbors), not on Pz
-                data[:2, 3:6] += 2.0
+                data[0, 3:6] += 2.0
+                data[1, 2:5] += 2.0
             rows.append(dict(data=EvokedArray(data, info), condition=cond, subject=si))
     df = pd.DataFrame(rows)
     kwargs = dict(within_id="subject", n_permutations=128, rng=0, out_type="mask")
@@ -406,6 +411,28 @@ def test_cluster_test_adjacency():
     assert_array_equal(got.stat_obs, want.stat_obs)
     assert_array_equal(got.cluster_p_values, want.cluster_p_values)
 
+    # one row per cluster: the effect (Fz and Cz) and two single points at Pz
+    times = df["data"][0].times
+    table = got.to_data_frame(info, times)
+    stat = got.stat_obs
+    want_table = pd.DataFrame(
+        dict(
+            p_value=got.cluster_p_values,
+            mass=[stat[2, 1], stat[0, 3:6].sum() + stat[1, 2:5].sum(), stat[2, 6]],
+            n_locations=[1, 6, 1],
+            tmin=[0.01, 0.02, 0.06],
+            tmax=[0.01, 0.05, 0.06],
+            peak_time=[0.01, 0.04, 0.06],
+            peak_channel=["Pz", "Cz", "Pz"],
+            channels=[["Pz"], ["Fz", "Cz"], ["Pz"]],
+        )
+    )
+    pd.testing.assert_frame_equal(table, want_table)
+    indices = cluster_test(df, "data ~ condition", **{**kwargs, "out_type": "indices"})
+    pd.testing.assert_frame_equal(indices.to_data_frame(info, times), table)
+    with pytest.raises(ValueError, match=r"= \(5, 9\)"):
+        got.to_data_frame(info, times[:-1])
+
     # ... and unlike a lattice over the channel axis, it does not depend on the
     # order the channels happen to appear in
     order = [3, 0, 4, 1, 2]
@@ -420,6 +447,9 @@ def test_cluster_test_adjacency():
     with pytest.warns(RuntimeWarning, match="No clusters found"):
         empty = cluster_test(df, "data ~ condition", threshold=1e6, **kwargs)
     assert len(empty.clusters) == 0
+    empty_table = empty.to_data_frame(info, times)
+    assert len(empty_table) == 0
+    pd.testing.assert_series_equal(empty_table.dtypes, table.dtypes)
 
     # False means every location is its own cluster
     no_adj = cluster_test(df, "data ~ condition", adjacency=False, **kwargs)
