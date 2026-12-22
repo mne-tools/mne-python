@@ -125,7 +125,7 @@ test_extra_ft = [
 tools = [
   "codespell",
   "gitpython",
-  "numpy",
+  "numpy >= 2.2",  # released 2024-12-08, will become 2.3 on 2027-06-07
   "packaging",
   "prek",
   "pygithub",

@@ -1051,8 +1051,6 @@ def test_annotation_colors(raw, browser_backend):
 def test_overlapping_annotation_deletion(raw, browser_backend, active_annot_idx):
     """Test deletion of annotations via right-click."""
     ismpl = browser_backend.name == "matplotlib"
-    if not ismpl and not check_version("mne_qt_browser", "0.5.2"):
-        pytest.xfail("Old mne-qt-browser")
     with raw.info._unlock():
         raw.info["lowpass"] = 10.0
     annot_labels = list("abc")
@@ -1135,8 +1133,6 @@ def test_merge_annotations(raw, pg_backend):
     dropped the annotation, especially with the 600.614 Hz weird sampling rate.
     -> atol = 10 / raw.info["sfreq"]
     """
-    if not check_version("mne_qt_browser", "0.5.3"):
-        pytest.xfail("mne_qt_browser < 0.5.3 does not merge annotations properly")
     annot = Annotations(
         onset=[1, 3, 4, 5, 7, 8],
         duration=[1, 0.5, 0.8, 1, 0.5, 0.5],
@@ -1471,7 +1467,7 @@ def test_plotting_temperature_gsr(browser_backend):
 @pytest.mark.pgtest
 def test_plotting_memory_garbage_collection(raw, pg_backend):
     """Test that memory can be garbage collected properly."""
-    pytest.importorskip("mne_qt_browser", minversion="0.4")
+    pytest.importorskip("mne_qt_browser")
     raw.plot().close()
     import mne_qt_browser
     from mne_qt_browser._pg_figure import MNEQtBrowser
