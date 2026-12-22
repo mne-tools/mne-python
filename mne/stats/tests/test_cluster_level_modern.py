@@ -508,9 +508,7 @@ def test_cluster_test_signed_stat_fun_tail_symmetry():
 
     results = {}
     for data, tail in ((X, -1), (-X, 1)):
-        df = pd.DataFrame(
-            dict(data=list(data[:, None]), group=["a"] * 15 + ["b"] * 15)
-        )
+        df = pd.DataFrame(dict(data=list(data[:, None]), group=["a"] * 15 + ["b"] * 15))
         results[tail] = cluster_test(
             df,
             "data ~ group",
