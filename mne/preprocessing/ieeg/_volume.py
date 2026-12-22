@@ -98,11 +98,7 @@ def warp_montage(montage, moving, static, reg_affine, sdr_morph, verbose=None):
 
     # now, apply SDR morph
     if sdr_morph is not None:
-        ch_coords = sdr_morph.transform_points(
-            ch_coords,
-            coord2world=sdr_morph.domain_grid2world,
-            world2coord=sdr_morph.domain_world2grid,
-        )
+        ch_coords = sdr_morph.transform_points_inverse(ch_coords)
 
     # back to voxels but now for the static image
     ch_coords = apply_trans(np.linalg.inv(static_mgh.header.get_vox2ras()), ch_coords)

@@ -1,0 +1,1 @@
+Fix SDR point warping in :func:`mne.transforms.apply_volume_registration_points` and :func:`mne.preprocessing.ieeg.warp_montage` by passing world coordinates without grid-to-world affines and using ``transform_points_inverse``, by `Ishaan Maheshwari`_.
