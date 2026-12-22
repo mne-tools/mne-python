@@ -690,3 +690,63 @@ def test_displacement_field():
             fro_ = np.mean(fro[[a, b]], axis=0)
             fro_t = interp(fro_)
             assert_allclose(to_, fro_t, atol=1e-12)
+
+
+def test_apply_volume_registration_points_sdr():
+    """Test that SDR moves points in world coordinates (inverse map)."""
+    nib = pytest.importorskip("nibabel")
+    pytest.importorskip("dipy")
+    from dipy.align import imwarp, metrics
+
+    from mne.preprocessing.ieeg import warp_montage
+
+    static_affine = np.diag([2.0, 2.0, 2.0, 1.0])
+    static_affine[:3, 3] = -20.0
+    reg_affine = np.eye(4)
+    reg_affine[:3, 3] = [6.0, -4.0, 2.0]
+    moving_affine = reg_affine @ static_affine
+    z, y, x = np.mgrid[:20, :20, :20]
+    moving_data = np.exp(
+        -((z - 12) ** 2 + (y - 10) ** 2 + (x - 10) ** 2) / 12.5
+    ).astype(np.float32)
+    static_data = np.exp(
+        -((z - 10) ** 2 + (y - 10) ** 2 + (x - 10) ** 2) / 12.5
+    ).astype(np.float32)
+    moving = nib.MGHImage(moving_data, moving_affine)
+    static = nib.MGHImage(static_data, static_affine)
+    sdr = imwarp.SymmetricDiffeomorphicRegistration(
+        metrics.CCMetric(dim=3, sigma_diff=1.0, radius=2), level_iters=[10, 10]
+    )
+    sdr_morph = sdr.optimize(
+        static_data,
+        moving_data,
+        static_grid2world=static_affine,
+        moving_grid2world=static_affine,
+    )
+    pt_vox = mne.transforms.apply_trans(
+        np.linalg.inv(moving.header.get_vox2ras()),
+        [mne.transforms.apply_trans(moving_affine, [12.0, 10.0, 10.0])],
+    )
+    pt_m = mne.transforms.apply_trans(moving.header.get_vox2ras_tkr(), pt_vox)[0] / 1000
+    fids = dict(
+        lpa=np.array([-0.05, 0.01, 0.01]),
+        nasion=np.array([0.0, 0.06, 0.01]),
+        rpa=np.array([0.05, 0.01, 0.01]),
+    )
+    montage = mne.channels.make_dig_montage({"E1": pt_m}, coord_frame="mri", **fids)
+    warped = warp_montage(montage, moving, static, reg_affine, sdr_morph)
+    assert_allclose(warped.get_positions()["ch_pos"]["E1"], [0, 0, 0], atol=0.001)
+
+    trans = mne.transforms.Transform("head", "mri", np.eye(4))
+    head_m = mne.channels.make_dig_montage({"E1": pt_m}, coord_frame="head", **fids)
+    info = mne.create_info(["E1"], 100.0, "eeg")
+    info.set_montage(head_m)
+    info2, trans2 = mne.transforms.apply_volume_registration_points(
+        info, trans, moving, static, reg_affine, sdr_morph
+    )
+    assert not np.allclose(trans2["trans"], np.eye(4))
+    pos_mri = mne.transforms.apply_trans(
+        np.linalg.inv(trans2["trans"]),
+        info2.get_montage().get_positions()["ch_pos"]["E1"],
+    )
+    assert_allclose(pos_mri, [0, 0, 0], atol=0.001)

@@ -2151,11 +2151,7 @@ def _apply_volume_registration_to_points(locs, moving, static, reg_affine, sdr_m
     )
     if sdr_morph is not None:
         _require_version("dipy", "SDR morph")
-        locs = sdr_morph.transform_points(
-            locs,
-            coord2world=sdr_morph.domain_grid2world,
-            world2coord=sdr_morph.domain_world2grid,
-        )
+        locs = sdr_morph.transform_points_inverse(locs)
     locs = apply_trans(
         Transform(  # to static voxels
             fro="ras",
