@@ -221,29 +221,14 @@ def bootstrap_confidence_interval(
     n_trials = arr.shape[0]
     indices = np.arange(n_trials, dtype=int)  # BCA would be cool to have too
     boot_indices = rng.choice(indices, replace=True, size=(n_bootstraps, len(indices)))
-    ci_percentiles = (((1 - ci) / 2) * 100, (1 - ((1 - ci) / 2)) * 100)
-    if is_mean and arr.size > 0 and np.isfinite(arr).all():
-        offsets = np.arange(n_bootstraps, dtype=np.intp)[:, np.newaxis] * n_trials
-        weights = (
-            np.bincount(
-                (boot_indices + offsets).ravel(),
-                minlength=n_bootstraps * n_trials,
-            )
-            .reshape(n_bootstraps, n_trials)
-            .astype(np.float64)
-            / n_trials
-        )
-        flat = arr.reshape(n_trials, -1)
-        cis = np.empty((2, flat.shape[1]), dtype=np.float64)
-        step = max(1, 2**22 // n_bootstraps)
-        for start in range(0, flat.shape[1], step):
-            stop = start + step
-            # resamples along the last axis so np.percentile partitions contiguously
-            means = flat[:, start:stop].T @ weights.T
-            cis[:, start:stop] = np.percentile(means, ci_percentiles, axis=1)
-        return cis.reshape(2, *arr.shape[1:])
-    stat = np.array([stat_fun(arr[inds]) for inds in boot_indices])
-    ci_low, ci_up = np.percentile(stat, ci_percentiles, axis=0)
+    if is_mean and np.isfinite(arr).all():  # 0 * inf below would give nan
+        # the mean of a resample is a weighted sum over trials
+        counts = [np.bincount(inds, minlength=n_trials) for inds in boot_indices]
+        stat = np.tensordot(np.array(counts) / n_trials, arr, axes=1)
+    else:
+        stat = np.array([stat_fun(arr[inds]) for inds in boot_indices])
+    ci = (((1 - ci) / 2) * 100, (1 - ((1 - ci) / 2)) * 100)
+    ci_low, ci_up = np.percentile(stat, ci, axis=0)
     return np.array([ci_low, ci_up])
 
 
