@@ -1,0 +1,1 @@
+Fix incorrect sample selection when calling :meth:`mne.Epochs.decimate` repeatedly with nonzero offsets on lazy-loaded epochs, by `Vivin Anitha Thambidurai`_.

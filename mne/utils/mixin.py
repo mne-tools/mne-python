@@ -805,9 +805,14 @@ class ExtendedTimeMixin(TimeMixin):
         decim, offset, new_sfreq = _check_decim(
             self.info, decim, offset, check_filter=not hasattr(self, "freqs")
         )
-        start_idx = int(round(-self._raw_times[0] * (self.info["sfreq"] * self._decim)))
+        first = self._decim_slice.start if self._decim > 1 else 0
+        # Compose the new slice with the previous decimation.
+        if self._decim > 1 and first >= len(self._raw_times):
+            i_start = first
+        else:
+            start_idx = int(round(-self._raw_times[first] * self.info["sfreq"]))
+            i_start = first + (start_idx % decim + offset) * self._decim
         self._decim *= decim
-        i_start = start_idx % self._decim + offset
         decim_slice = slice(i_start, None, self._decim)
         with self.info._unlock():
             self.info["sfreq"] = new_sfreq
