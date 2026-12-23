@@ -1746,51 +1746,71 @@ class EpochAnnotationsMixin:
         annot_starts = self._annotations.onset
         annot_stops = annot_starts + self._annotations.duration
 
-        # the first two cases (annot_straddles_epoch_{start|end}) will both
-        # (redundantly) capture cases where an annotation fully encompasses
-        # an epoch (e.g., annot from 1-4s, epoch from 2-3s). The redundancy
-        # doesn't matter because results are summed and then cast to bool (all
-        # we care about is presence/absence of overlap).
-        annot_straddles_epoch_start = np.logical_and(
-            np.atleast_2d(epoch_starts) >= np.atleast_2d(annot_starts).T,
-            np.atleast_2d(epoch_starts) < np.atleast_2d(annot_stops).T,
+        # For each annotation, find the range of epochs it could overlap.
+        # All epochs have the same time window relative to their event, so
+        # ordering the events also orders both epoch starts and epoch stops.
+        # This lets us search the boundaries without comparing every pair.
+        #
+        # Events are normally chronological, but indexing epochs (e.g.,
+        # epochs[[1, 0, 1]]) can change their order. Only sort in that case,
+        # and keep track of where each epoch belongs in the result.
+        sorter = None
+        if np.any(epoch_tzeros[1:] < epoch_tzeros[:-1]):
+            sorter = epoch_tzeros.argsort()
+        epoch_indices = range(len(epoch_tzeros)) if sorter is None else sorter
+
+        # An annotation with a negative duration ends before its onset.
+        # Use the earlier and later times for the search, but retain the
+        # original onset and duration when reporting each overlap.
+        earlier_times = np.minimum(annot_starts, annot_stops)
+        later_times = np.maximum(annot_starts, annot_stops)
+
+        # For each annotation, skip epochs that end before its earlier
+        # boundary. The first remaining epoch is the first possible match.
+        first_epoch_indices = epoch_stops.searchsorted(
+            earlier_times, side="left", sorter=sorter
         )
 
-        annot_straddles_epoch_end = np.logical_and(
-            np.atleast_2d(epoch_stops) > np.atleast_2d(annot_starts).T,
-            np.atleast_2d(epoch_stops) <= np.atleast_2d(annot_stops).T,
+        # Stop at the first epoch that starts after the later boundary.
+        # These indices are exclusive, so the two arrays define one slice
+        # of candidate epochs per annotation.
+        stop_epoch_indices = epoch_starts.searchsorted(
+            later_times, side="right", sorter=sorter
         )
 
-        # this captures the only remaining case we care about: annotations
-        # fully contained within an epoch (or exactly coextensive with it).
-        annot_fully_within_epoch = np.logical_and(
-            np.atleast_2d(epoch_starts) <= np.atleast_2d(annot_starts).T,
-            np.atleast_2d(epoch_stops) >= np.atleast_2d(annot_stops).T,
-        )
+        # An undefined boundary cannot establish an overlap. Give these
+        # annotations an empty slice.
+        stop_epoch_indices[np.isnan(earlier_times)] = 0
 
-        # combine all cases to get array of shape (n_annotations, n_epochs).
-        # Nonzero entries indicate overlap between the corresponding
-        # annotation (row index) and epoch (column index).
-        all_cases = (
-            annot_straddles_epoch_start
-            + annot_straddles_epoch_end
-            + annot_fully_within_epoch
-        )
+        # Visit annotations in their original order so each epoch's list
+        # retains that order, even when epochs have been rearranged.
+        for annot_idx, (start, stop) in enumerate(zip(annot_starts, annot_stops)):
+            first = first_epoch_indices[annot_idx]
+            last = stop_epoch_indices[annot_idx]
+            for epoch_idx in epoch_indices[first:last]:
+                # The searches include exact boundary matches. Two intervals
+                # of positive length that merely touch do not overlap, but
+                # point annotations and single-sample epochs include endpoints.
+                if (
+                    start < stop
+                    and epoch_starts[epoch_idx] < epoch_stops[epoch_idx]
+                    and (
+                        start == epoch_stops[epoch_idx]
+                        or stop == epoch_starts[epoch_idx]
+                    )
+                ):
+                    continue
 
-        # for each Epoch-Annotation overlap occurrence:
-        for annot_ix, epo_ix in zip(*np.nonzero(all_cases)):
-            this_annot = self._annotations[annot_ix]
-            this_tzero = epoch_tzeros[epo_ix]
-            # adjust annotation onset to be relative to epoch tzero...
-            annot = (
-                this_annot["onset"] - this_tzero,
-                this_annot["duration"],
-                this_annot["description"],
-            )
-            if with_extras:
-                annot += (this_annot["extras"],)
-            # ...then add it to the correct sublist of `epoch_annot_list`
-            epoch_annot_list[epo_ix].append(annot)
+                # Express the onset relative to this epoch's event and
+                # append the annotation to the corresponding output list.
+                annot = (
+                    start - epoch_tzeros[epoch_idx],
+                    self._annotations.duration[annot_idx],
+                    self._annotations.description[annot_idx],
+                )
+                if with_extras:
+                    annot += (self._annotations.extras[annot_idx],)
+                epoch_annot_list[epoch_idx].append(annot)
         return epoch_annot_list
 
     def add_annotations_to_metadata(self, overwrite=False, *, with_extras=True):
