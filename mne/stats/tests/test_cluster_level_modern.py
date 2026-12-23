@@ -419,7 +419,7 @@ def test_cluster_test_adjacency():
         dict(
             p_value=got.cluster_p_values,
             mass=[stat[2, 1], stat[0, 3:6].sum() + stat[1, 2:5].sum(), stat[2, 6]],
-            n_locations=[1, 6, 1],
+            n_points=[1, 6, 1],
             tmin=[0.01, 0.02, 0.06],
             tmax=[0.01, 0.05, 0.06],
             peak_time=[0.01, 0.04, 0.06],

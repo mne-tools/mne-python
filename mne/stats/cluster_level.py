@@ -2989,11 +2989,10 @@ class ClusterResult:
             self.stat_name = "test statistic"
 
     @fill_doc_static("info_not_none")
-    def to_data_frame(self, info, times_sec):
+    def to_data_frame(self, info, times):
         """Export clusters in tabular structure as a pandas DataFrame.
 
         Only results of shape ``(n_channels, n_times)`` are supported.
-        dimension.
 
         Parameters
         ----------
@@ -3003,7 +3002,7 @@ class ClusterResult:
 
             Must have the same channels, in the same order, as the data passed to
             :func:`~mne.stats.cluster_test`.
-        times_sec : array-like
+        times : array-like
             The time points of the data passed to :func:`~mne.stats.cluster_test`,
             in seconds.
 
@@ -3015,7 +3014,7 @@ class ClusterResult:
             - ``p_value``: p-value of the cluster.
             - ``mass``: mass of the cluster (see ``cluster_masses``). Its sign is the
               sign of the test statistic in the cluster.
-            - ``n_locations``: number of (channel, time) points in the cluster.
+            - ``n_points``: number of (channel, time) points in the cluster.
             - ``tmin``, ``tmax``: first and last time point in the cluster, across all
               its channels.
             - ``peak_time``, ``peak_channel``: location of the largest absolute test
@@ -3030,11 +3029,11 @@ class ClusterResult:
         """
         pd = _check_pandas_installed()
         ch_names = info["ch_names"]
-        times_sec = np.asarray(times_sec, float)
-        if self.stat_obs.shape != (len(ch_names), len(times_sec)):
+        times = np.asarray(times, float)
+        if self.stat_obs.shape != (len(ch_names), len(times)):
             raise ValueError(
-                f"stat_obs has shape {self.stat_obs.shape}, but info and times_sec "
-                f"give (n_channels, n_times) = ({len(ch_names)}, {len(times_sec)})."
+                f"stat_obs has shape {self.stat_obs.shape}, but info and times "
+                f"give (n_channels, n_times) = ({len(ch_names)}, {len(times)})."
             )
         rows = list()
         for cluster, p_value, mass in zip(
@@ -3049,9 +3048,9 @@ class ClusterResult:
                     p_value,
                     mass,
                     len(ch_idx),
-                    times_sec[time_idx.min()],
-                    times_sec[time_idx.max()],
-                    times_sec[time_idx[peak]],
+                    times[time_idx.min()],
+                    times[time_idx.max()],
+                    times[time_idx[peak]],
                     ch_names[ch_idx[peak]],
                     [ch_names[idx] for idx in np.unique(ch_idx)],
                 )
@@ -3060,7 +3059,7 @@ class ClusterResult:
         dtypes = dict(
             p_value=float,
             mass=float,
-            n_locations=int,
+            n_points=int,
             tmin=float,
             tmax=float,
             peak_time=float,
