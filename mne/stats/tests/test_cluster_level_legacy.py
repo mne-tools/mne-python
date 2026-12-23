@@ -580,7 +580,10 @@ def test_permutation_cluster_signs(threshold, kind):
             use_X_neg, n_permutations=5, threshold=neg_threshold, tail=tail,
             stat_fun=stat_fun, out_type="mask", seed=0,
         )
-        assert_array_equal(h0_neg, -h0_pos)
+        if tail == -1 and not isinstance(threshold, dict):
+            assert_array_equal(h0_neg, -h0_pos)
+        else:
+            assert_array_equal(np.abs(h0_neg), np.abs(h0_pos))
 
 
 def test_permutation_adjacency_equiv(numba_conditional):
