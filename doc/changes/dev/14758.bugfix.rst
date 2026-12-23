@@ -1,0 +1,1 @@
+Fix silent integer overflow when shifting event sample indices stored in narrow integer arrays using :func:`mne.event.shift_time_events`, by `Vivin Anitha Thambidurai`_.

@@ -610,6 +610,11 @@ def test_shift_time_events():
     new_events = shift_time_events(events, ids=[1, 2], tshift=1, sfreq=1)
     assert all(new_events[:, 0] == EXPECTED)
 
+    # Shifting past the int16 limit must not wrap the sample number (#14757).
+    events = np.array([[42, 0, 2], [32760, 0, 1]], dtype=np.int16)
+    shifted = shift_time_events(events, ids=[1], tshift=0.01, sfreq=1000)
+    assert_array_equal(shifted, [[42, 0, 2], [32770, 0, 1]])
+
 
 def test_match_event_names():
     """Test event name / event group matching."""
