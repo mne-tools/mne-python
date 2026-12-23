@@ -1,0 +1,1 @@
+The :func:`~mne.preprocessing.annotate_break` function now ignores BrainVision ``New Segment`` markers by default, so those markers no longer split gaps between annotations (which may have prevented some breaks from being detected), by `Tanveer Rajput`_.

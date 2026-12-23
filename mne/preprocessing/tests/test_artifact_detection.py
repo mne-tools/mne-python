@@ -280,20 +280,22 @@ def test_annotate_breaks(meas_date):
     # reset before next test
     raw.set_annotations(annots)
 
-    # `ignore` parameter should be respected
-    raw.annotations.description[0] = "BAD_"
-    break_annots = annotate_break(
-        raw=raw,
-        min_break_duration=min_break_duration,
-        t_start_after_previous=t_start_after_previous,
-        t_stop_before_next=t_stop_before_next,
-    )
+    # `ignore` parameter should be respected: "bad" and "new segment"
+    # annotations are ignored by default
+    for description in ("BAD_", "New Segment"):
+        raw.annotations.description[0] = description
+        break_annots = annotate_break(
+            raw=raw,
+            min_break_duration=min_break_duration,
+            t_start_after_previous=t_start_after_previous,
+            t_stop_before_next=t_stop_before_next,
+        )
 
-    assert_allclose(break_annots.onset, expected_onsets[[True, False, True, True]])
-    assert_allclose(
-        break_annots.duration,
-        [15 - raw.first_time - t_stop_before_next] + list(expected_durations[2:]),
-    )
+        assert_allclose(break_annots.onset, expected_onsets[[True, False, True, True]])
+        assert_allclose(
+            break_annots.duration,
+            [15 - raw.first_time - t_stop_before_next] + list(expected_durations[2:]),
+        )
 
     # try setting the annotations, this should not omit anything
     raw.set_annotations(break_annots)
