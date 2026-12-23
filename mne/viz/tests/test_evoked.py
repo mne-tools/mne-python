@@ -499,6 +499,7 @@ def test_plot_compare_evokeds(evoked):
     evoked_dict = {"aud/l": blue, "aud/r": red, "vis": evoked}
     huge_dict = {f"cond{i}": ev for i, ev in enumerate([evoked] * 11)}
     plot_compare_evokeds(evoked_dict)  # dict
+    assert evoked_dict["aud/l"] is blue  # input not modified
     plot_compare_evokeds([[red, evoked], [blue, evoked]])  # list of lists
     figs = plot_compare_evokeds({"cond": [blue, red, evoked]})  # dict of list
     # test that confidence bands are plausible
@@ -522,6 +523,7 @@ def test_plot_compare_evokeds(evoked):
         figs = plot_compare_evokeds(
             dict(orig=evoked_subset, reordered=evoked_reordered), axes="topo"
         )
+    assert evoked_reordered.ch_names == ["MEG 0112", "MEG 0113"]  # not modified
     assert_allclose(
         figs[0].axes[0].lines[0].get_ydata(), figs[0].axes[0].lines[1].get_ydata()
     )

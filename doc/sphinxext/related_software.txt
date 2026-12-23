@@ -87,6 +87,7 @@ pyprep # categories: preproc
 pyriemann # categories: stats
 python-picard # categories: preproc
 rsatoolbox # categories: stats
+seegma # categories: organization, preproc
 sesameeg # categories: connectivity
 sleepecg # categories: modalities
 tensorpac # categories: oscillations
