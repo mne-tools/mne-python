@@ -41,6 +41,7 @@ repos:
           - neo  # for mne/io/neuralynx
           - numpy
           - pandas  # for mne/io/base
+          - pydicom  # for mne/io/dicom
           - pymatreader  # for mne/io/eeglab
           - pymef  # for mne/io/mef
           - quantities  # for mne/io/neuralynx
