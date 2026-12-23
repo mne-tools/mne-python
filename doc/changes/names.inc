@@ -179,6 +179,7 @@
 .. _Hansuja Budhiraja: https://github.com/HansujaB
 .. _Hari Bharadwaj: https://github.com/haribharadwaj
 .. _Harrison Ritz: https://github.com/harrisonritz
+.. _Harshit Singh: https://github.com/vincentKiee
 .. _Hasrat Ali Arzoo: https://github.com/hasrat17
 .. _Henrich Kolkhorst: https://github.com/hekolk
 .. _Himanshu Mahor: https://github.com/1himan
