@@ -339,6 +339,7 @@
 .. _Natalie Klein: https://github.com/natalieklein
 .. _Nataliia Kozhemiako: https://github.com/NataKozh
 .. _Nathalie Gayraud: https://github.com/ngayraud
+.. _Nathan Faivre: https://nfaivre.gitlab.io
 .. _Natneal B: https://github.com/natinew77-creator
 .. _Naveen Srinivasan: https://github.com/naveensrinivasan
 .. _Nick Foti: https://nfoti.github.io
