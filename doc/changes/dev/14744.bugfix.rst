@@ -1,0 +1,1 @@
+Warn in :meth:`mne.preprocessing.ICA.find_bads_eog`, :meth:`~mne.preprocessing.ICA.find_bads_ref`, and :meth:`~mne.preprocessing.ICA.find_bads_ecg` (with ``method="correlation"``) when the z-score ``threshold`` is too high for any component to be flagged given the number of ICA components, by `Shashwat Kumar`_.
