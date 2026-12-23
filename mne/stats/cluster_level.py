@@ -2992,7 +2992,5 @@ class ClusterResult:
             if self.contrast is None
             else f", {self.contrast[0]} - {self.contrast[1]}"
         )
-        return (
-            f"<ClusterResult | p={self.cluster_p_values.min()}, "
-            f"{len(self.clusters)} clusters{contrast}>"
-        )
+        p_value = f"p={self.cluster_p_values.min()}, " if len(self.clusters) else ""
+        return f"<ClusterResult | {p_value}{len(self.clusters)} clusters{contrast}>"
