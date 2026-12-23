@@ -1721,3 +1721,111 @@ def test_plot_raw_overlay(raw, browser_backend):
         assert np.all((ov_y >= row_idx - 0.5) & (ov_y <= row_idx + 0.5))
         assert np.ptp(ov_y) == pytest.approx(1.0)
     browser_backend._close_all()
+
+
+def test_plot_raw_zoom_to_rectangle(raw, browser_backend, monkeypatch):
+    """Test zoom-to-rectangle mode and reset zoom in raw.plot()."""
+    if browser_backend.name != "matplotlib":
+        return  # zoom-to-rectangle is implemented on the matplotlib backend
+    from matplotlib.backend_tools import Cursors
+
+    raw = raw.copy().crop(0, 15).load_data()
+    fig = raw.plot(start=1.0, duration=8.0)
+
+    cursors = []
+    monkeypatch.setattr(fig.canvas, "set_cursor", lambda c: cursors.append(c))
+
+    assert fig.mne.zoom_mode is False
+    assert fig.mne.zoom_selector is None
+    assert_allclose(fig.mne.t_start, 1.0)
+    assert_allclose(fig.mne.duration, 8.0)
+
+    # Help text documents the shortcuts
+    help_text = fig._get_help_text()
+    assert "o" in help_text
+    assert "r" in help_text
+
+    # Toggle zoom mode on
+    fig._fake_keypress("o")
+    assert fig.mne.zoom_mode is True
+    assert fig.mne.zoom_selector is not None
+    assert fig.mne.zoom_selector.active is True
+    assert cursors[-1] == Cursors.SELECT_REGION
+
+    # Dragging in zoom mode zooms the time axis without toggling bads or vline
+    bads_before = list(fig.mne.info["bads"])
+    fig._fake_click(
+        (2.0, 1.0), add_points=[(5.0, 1.0)], xform="data", button=1, kind="drag"
+    )
+    assert_allclose(fig.mne.t_start, 2.0, atol=1e-6)
+    assert_allclose(fig.mne.duration, 3.0, atol=1e-6)
+    assert_allclose(fig.mne.hsel_patch.get_x(), 2.0, atol=1e-6)
+    assert_allclose(fig.mne.hsel_patch.get_width(), 3.0, atol=1e-6)
+    assert fig.mne.info["bads"] == bads_before
+    assert fig.mne.vline_visible is False
+
+    # Right-to-left drag also works (progressive zoom)
+    fig._fake_click(
+        (4.5, 1.0), add_points=[(3.0, 1.0)], xform="data", button=1, kind="drag"
+    )
+    assert_allclose(fig.mne.t_start, 3.0, atol=1e-6)
+    assert_allclose(fig.mne.duration, 1.5, atol=1e-6)
+
+    # Tiny click below minspan does not zoom
+    fig._fake_click(
+        (3.5, 1.0), add_points=[(3.5, 1.0)], xform="data", button=1, kind="drag"
+    )
+    assert_allclose(fig.mne.t_start, 3.0, atol=1e-6)
+    assert_allclose(fig.mne.duration, 1.5, atol=1e-6)
+
+    # Reset zoom returns to initial start and duration
+    fig._fake_keypress("r")
+    assert_allclose(fig.mne.t_start, 1.0, atol=1e-6)
+    assert_allclose(fig.mne.duration, 8.0, atol=1e-6)
+    assert_allclose(fig.mne.hsel_patch.get_x(), 1.0, atol=1e-6)
+    assert_allclose(fig.mne.hsel_patch.get_width(), 8.0, atol=1e-6)
+
+    # Opening annotation mode disables zoom mode
+    fig._fake_keypress("a")
+    assert fig.mne.zoom_mode is False
+    assert fig.mne.zoom_selector.active is False
+    assert fig.mne.fig_annotation is not None
+    assert cursors[-1] == Cursors.POINTER
+
+    # Re-entering zoom mode closes annotation mode
+    fig._fake_keypress("o")
+    assert fig.mne.zoom_mode is True
+    assert fig.mne.zoom_selector.active is True
+    assert fig.mne.fig_annotation is None
+    assert cursors[-1] == Cursors.SELECT_REGION
+
+    # Toggle zoom mode off restores pointer cursor and deactivates selector
+    fig._fake_keypress("o")
+    assert fig.mne.zoom_mode is False
+    assert fig.mne.zoom_selector.active is False
+    assert cursors[-1] == Cursors.POINTER
+    fig._close_event()
+    plt.close(fig)
+
+    # Also verify non-zero first_samp (first_time != 0)
+    raw_offset = RawArray(
+        raw.get_data(), raw.info, first_samp=int(5 * raw.info["sfreq"])
+    )
+    fig2 = raw_offset.plot(duration=8.0, show_first_samp=True)
+    init_t = fig2.mne.t_start
+    assert init_t > 0
+    fig2._fake_keypress("o")
+    fig2._fake_click(
+        (init_t + 1.0, 1.0),
+        add_points=[(init_t + 3.5, 1.0)],
+        xform="data",
+        button=1,
+        kind="drag",
+    )
+    assert_allclose(fig2.mne.t_start, init_t + 1.0, atol=1e-6)
+    assert_allclose(fig2.mne.duration, 2.5, atol=1e-6)
+    fig2._fake_keypress("r")
+    assert_allclose(fig2.mne.t_start, init_t, atol=1e-6)
+    assert_allclose(fig2.mne.duration, 8.0, atol=1e-6)
+    fig2._close_event()
+    plt.close(fig2)

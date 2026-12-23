@@ -222,6 +222,7 @@
 .. _Johannes Herforth: https://herforth.net
 .. _Johannes Kasper: https://github.com/jeythekey
 .. _Johannes Niediek: https://github.com/jniediek
+.. _John Amodeo: https://github.com/jmamodeo
 .. _John Griffiths: https://www.grifflab.com
 .. _John Samuelsson: https://github.com/johnsam7
 .. _John Veillette: https://github.com/john-veillette
