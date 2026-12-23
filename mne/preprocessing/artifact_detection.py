@@ -629,9 +629,11 @@ def annotate_break(
     # Now extract the actual break periods
     break_onsets = []
     break_durations = []
+    break_intervals = []
 
     # Handle the time period up until the first annotation
     if 0 < merged_intervals[0][0] and merged_intervals[0][0] >= min_break_duration:
+        break_intervals.append((0, merged_intervals[0][0]))
         onset = 0  # don't add t_start_after_previous here
         offset = merged_intervals[0][0] - t_stop_before_next
         duration = offset - onset
@@ -645,6 +647,7 @@ def annotate_break(
         if this_start - previous_stop < min_break_duration:
             continue
 
+        break_intervals.append((previous_stop, this_start))
         onset = previous_stop + t_start_after_previous
         offset = this_start - t_stop_before_next
         duration = offset - onset
@@ -656,6 +659,7 @@ def annotate_break(
         raw.times[-1] > merged_intervals[-1][1]
         and raw.times[-1] - merged_intervals[-1][1] >= min_break_duration
     ):
+        break_intervals.append((merged_intervals[-1][1], raw.times[-1]))
         onset = merged_intervals[-1][1] + t_start_after_previous
         offset = raw.times[-1]  # don't subtract t_stop_before_next here
         duration = offset - onset
@@ -673,8 +677,9 @@ def annotate_break(
     # Log some info
     n_breaks = len(break_annotations)
     break_times = [
-        f"{o:.1f} – {o + d:.1f} s [{d:.1f} s]"
-        for o, d in zip(break_annotations.onset, break_annotations.duration)
+        f"{start:.1f} – {stop:.1f} s [{stop - start:.1f} s] "
+        f"--> Annotating range: {o:.1f} – {o + d:.1f} s [{d:.1f} s]"
+        for (start, stop), o, d in zip(break_intervals, break_onsets, break_durations)
     ]
     break_times = "\n    ".join(break_times)
     total_break_dur = sum(break_annotations.duration)
