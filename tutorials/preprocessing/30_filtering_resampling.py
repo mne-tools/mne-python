@@ -30,9 +30,11 @@ sample_data_folder = mne.datasets.sample.data_path()
 sample_data_raw_file = os.path.join(
     sample_data_folder, "MEG", "sample", "sample_audvis_raw.fif"
 )
-raw_all = mne.io.read_raw_fif(sample_data_raw_file)
+raw = mne.io.read_raw_fif(sample_data_raw_file).crop(0, 60)
+# Set aside 20 seconds for the power line noise example before picking channels.
+raw_noise = raw.copy().crop(0, 20)
 # Keep the stimulus channels for the resampling example.
-raw = raw_all.copy().crop(0, 60).pick(["mag", "stim"]).load_data()
+raw.pick(["mag", "stim"]).load_data()
 
 # %%
 # Background on filtering
@@ -147,20 +149,21 @@ def add_arrows(axes):
             )
 
 
-raw_noise = raw_all.copy().crop(0, 20).pick(["meg", "eeg"]).load_data()
+raw_noise.pick(["meg", "eeg"]).load_data()
 fig = raw_noise.compute_psd(fmax=250).plot(
     average=True, amplitude=False, picks="data", exclude="bads"
 )
 add_arrows(fig.axes)
 
 # %%
-# It should be evident that MEG channels are more susceptible to this kind of
-# interference than EEG that is recorded in the magnetically shielded room.
-# Removing power-line noise can be done with a notch filter,
-# applied directly to the :class:`~mne.io.Raw` object, specifying an array of
-# frequencies to be attenuated. Since the EEG channels are relatively
-# unaffected by the power line noise, we'll also specify a ``picks`` argument
-# so that only the magnetometers and gradiometers get filtered:
+# Power line noise can be strong in both EEG and MEG recordings. In this
+# example, the EEG channels show little power line noise because the data
+# were recorded in a magnetically shielded room. The peaks are much more
+# prominent in the MEG channels.
+#
+# We'll use a notch filter to attenuate the frequencies marked by the arrows.
+# For this recording, we'll use ``picks`` to filter only the magnetometers
+# and gradiometers:
 
 meg_picks = mne.pick_types(raw_noise.info, meg=True)
 freqs = np.arange(60, 241, 60)
