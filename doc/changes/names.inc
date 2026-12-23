@@ -418,6 +418,7 @@
 .. _Ryan Law: https://github.com/rmc-law
 .. _Sagun Pai: https://github.com/Famguy
 .. _Saket Choudhary: https://github.com/saketkc
+.. _Saifullah Fayyaz: https://github.com/SaifullahFayyaz12300
 .. _Sam Perry: https://github.com/Pezz89
 .. _Samarth D N: https://github.com/TheGreatApollyon
 .. _sametseckın: https://github.com/sametSeckiiin
