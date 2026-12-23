@@ -19,9 +19,8 @@ from ..utils import _check_option, fill_doc_static, logger, pinv, warn
 def _construct_signal_from_epochs(epochs, events, sfreq, tmin):
     """Reconstruct pseudo continuous signal from epochs."""
     n_epochs, n_channels, n_times = epochs.shape
-    tmax = tmin + n_times / float(sfreq)
     start = np.min(events[:, 0]) + int(tmin * sfreq)
-    stop = np.max(events[:, 0]) + int(tmax * sfreq) + 1
+    stop = np.max(events[:, 0]) + int(tmin * sfreq) + n_times
 
     n_samples = stop - start
     n_epochs, n_channels, n_times = epochs.shape
@@ -60,7 +59,6 @@ def _least_square_evoked(epochs_data, events, tmin, sfreq):
         An concatenated array of toeplitz matrix for each event type.
     """
     n_epochs, n_channels, n_times = epochs_data.shape
-    tmax = tmin + n_times / float(sfreq)
 
     # Deal with shuffled epochs
     events = events.copy()
@@ -71,8 +69,8 @@ def _least_square_evoked(epochs_data, events, tmin, sfreq):
 
     # Compute the independent evoked responses per condition, while correcting
     # for event overlaps.
-    n_min, n_max = int(tmin * sfreq), int(tmax * sfreq)
-    window = n_max - n_min
+    n_min = int(tmin * sfreq)
+    window = n_times
     n_samples = raw.shape[1]
     toeplitz = list()
     classes = np.unique(events[:, 2])
