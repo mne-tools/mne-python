@@ -138,7 +138,7 @@ def write_complex128(
     """Write a 128 bit complex floating point tag to a fif file."""
     data_size = 16
     data = np.array(data, dtype=">c16").T
-    _write(fid, data, kind, data_size, FIFF.FIFFT_COMPLEX_FLOAT, ">c16")
+    _write(fid, data, kind, data_size, FIFF.FIFFT_COMPLEX_DOUBLE, ">c16")
 
 
 def write_julian(fid: IO[bytes], kind: int, data: datetime.date) -> None:
