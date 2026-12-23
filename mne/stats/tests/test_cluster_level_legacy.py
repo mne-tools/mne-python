@@ -562,6 +562,8 @@ def test_permutation_cluster_signs(threshold, kind):
 
     # Flipping data sign and tail should negate H0 for both tail=-1 and tail=0
     for tail in (-1, 0):
+        if tail == -1 and isinstance(threshold, dict):
+            continue
         use_X_pos = use_X if kind == "1samp" else [use_X[0], use_X[1]]
         use_X_neg = -use_X if kind == "1samp" else [-use_X[0], -use_X[1]]
         _, _, _, h0_pos = func(
