@@ -4,6 +4,7 @@
 # License: BSD-3-Clause
 # Copyright the MNE-Python contributors.
 
+from io import BytesIO
 from pathlib import Path
 from shutil import copyfile
 
@@ -100,6 +101,17 @@ def test_read_raw_multiple_dots(tmp_path):
     dst = tmp_path / "test.this.file.edf"
     copyfile(src, dst)
     read_raw(dst)
+
+
+@pytest.mark.parametrize(
+    "fname", ["edf/tests/data/test.edf", "tests/data/test_raw.fif"]
+)
+def test_read_raw_file_like(fname):
+    """Test reading a file-like object, using its name to choose the reader."""
+    src = base / fname
+    fid = BytesIO(src.read_bytes())
+    fid.name = src.name  # not a file on disk
+    assert read_raw(fid, preload=True).n_times == read_raw(src).n_times
 
 
 reader_excluded_from_read_raw = {
