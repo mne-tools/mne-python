@@ -1,0 +1,1 @@
+Fix :class:`mne.preprocessing.Xdawn` with overlap correction returning ``evokeds_`` one sample shorter than the input epochs due to floating-point truncation, by `Aditya Kumar Singh`_.
