@@ -233,6 +233,42 @@ def test_plot_topomap_animation(capsys, tmp_path):
         evoked.animate_topomap(axes=["test", "test"])
 
 
+@pytest.mark.parametrize("colorbar", (False, True))
+@pytest.mark.parametrize("butterfly", (False, True))
+def test_animate_topomap_custom_axes(colorbar, butterfly):
+    """Test animation with custom axes and optional panels."""
+    montage = make_standard_montage("biosemi16")
+    info = create_info(montage.ch_names, 100.0, "eeg")
+    rng = np.random.default_rng(42)
+    evoked = EvokedArray(
+        rng.standard_normal((len(montage.ch_names), 21)) * 1e-6,
+        info,
+    )
+    evoked.set_montage(montage)
+
+    n_axes = 1 + colorbar + butterfly
+    fig, axes = plt.subplots(1, n_axes, squeeze=False)
+    axes = list(axes.ravel())
+
+    result, anim = evoked.animate_topomap(
+        times=[0.0, 0.1],
+        axes=axes,
+        colorbar=colorbar,
+        butterfly=butterfly,
+        show=False,
+        contours=0,
+        res=8,
+    )
+    assert result is fig
+    assert result.axes == axes
+    assert len(axes[0].images) == 1
+
+    anim.mne_frame_func(1)
+
+    if butterfly:
+        assert_array_equal(axes[-1].lines[-1].get_xdata(), [0.1])
+
+
 def test_plot_topomap_animation_csd(capsys):
     """Test topomap plotting of CSD data."""
     # evoked
