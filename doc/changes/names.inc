@@ -521,6 +521,7 @@
 .. _Xiaokai Xia: https://github.com/dddd1007
 .. _Xuzhou Qin: https://github.com/qxzzxq
 .. _Yaroslav Halchenko: http://haxbylab.dartmouth.edu/ppl/yarik.html
+.. _Yashas Sadananda: https://github.com/yxshas565
 .. _Yiping Zuo: https://github.com/frostime
 .. _Yixiao Shen: https://github.com/SYXiao2002
 .. _Young Truong: https://github.com/dungscout96
