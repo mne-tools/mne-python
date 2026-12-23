@@ -568,12 +568,8 @@ def test_permutation_cluster_signs(threshold, kind):
             use_X_pos, n_permutations=5, threshold=threshold, tail=-tail,
             stat_fun=stat_fun, out_type="mask", seed=0,
         )
-        if tail == -1:
-            neg_threshold = (
-                {"start": -threshold["start"], "step": -threshold["step"]}
-                if isinstance(threshold, dict)
-                else -threshold
-            )
+        if tail == -1 and not isinstance(threshold, dict):
+            neg_threshold = -threshold
         else:
             neg_threshold = threshold
         _, _, _, h0_neg = func(
