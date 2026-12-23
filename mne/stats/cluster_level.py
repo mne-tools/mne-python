@@ -2993,8 +2993,6 @@ class ClusterResult:
         """Export clusters in tabular structure as a pandas DataFrame.
 
         Only results of shape ``(n_channels, n_times)`` are supported.
-
-        For array input to :func:`~mne.stats.cluster_test`, channels must be the last
         dimension.
 
         Parameters
