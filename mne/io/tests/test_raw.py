@@ -666,6 +666,13 @@ def _test_concat(reader, *args):
                 assert_allclose(data, raw1[:, :][0])
 
 
+def test_time_as_index_no_times(fail_if_times_materialized):
+    """Test time indexing without constructing the full time vector (#14766)."""
+    raw = read_raw_fif(raw_fname, preload=False, verbose="error")
+    times = np.array([0, 1, 2]) / raw.info["sfreq"]
+    assert_array_equal(raw.time_as_index(times, use_rounding=True), [0, 1, 2])
+
+
 def test_time_as_index():
     """Test indexing of raw times."""
     raw = read_raw_fif(raw_fname)
