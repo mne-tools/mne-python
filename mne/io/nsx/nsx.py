@@ -365,7 +365,7 @@ def _read_header_22_and_above(fname):
 
     data_header = list()
     index = 0
-    offset = basic_header["bytes_in_headers"]
+    offset = int(basic_header["bytes_in_headers"])
     filesize = _file_size(fname)
     if float(basic_header["spec"]) < 3.0:
         dtype2 = nsx_header_dict["data>2.1<3"]
