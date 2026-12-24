@@ -68,6 +68,7 @@ def test_nsx_ver_31():
     assert raw.info["meas_date"].day == 31
     assert raw.info["meas_date"].year == 2023
     assert raw.info["meas_date"].month == 1
+    assert raw.info["meas_date"].microsecond == 600_000
     assert raw.info["chs"][0]["cal"] == 0.6103515625
     assert raw.info["chs"][0]["range"] == 0.001
 
