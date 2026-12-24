@@ -30,9 +30,11 @@ sample_data_folder = mne.datasets.sample.data_path()
 sample_data_raw_file = os.path.join(
     sample_data_folder, "MEG", "sample", "sample_audvis_raw.fif"
 )
-raw = mne.io.read_raw_fif(sample_data_raw_file)
-# use just 60 seconds of data and mag channels, to save memory
-raw.crop(0, 60).pick(picks=["mag", "stim"]).load_data()
+raw = mne.io.read_raw_fif(sample_data_raw_file).crop(0, 60)
+# Set aside 20 seconds for the power line noise example before picking channels.
+raw_noise = raw.copy().crop(0, 20)
+# Keep the stimulus channels for the resampling example.
+raw.pick(["mag", "stim"]).load_data()
 
 # %%
 # Background on filtering
@@ -114,7 +116,9 @@ mne.viz.plot_filter(filter_params, raw.info["sfreq"], flim=(0.01, 5))
 #
 # Power line noise is an environmental artifact that manifests as persistent
 # oscillations centered around the `AC power line frequency`_. Power line
-# artifacts are easiest to see on plots of the spectrum, so we'll use
+# artifacts are easiest to see on plots of the spectrum. To compare
+# magnetometers, gradiometers, and EEG, we'll load all three sensor types
+# for just the first 20 seconds of the recording. We'll use
 # :meth:`~mne.io.Raw.compute_psd` to get a
 # :class:`~mne.time_frequency.Spectrum` object, and use its
 # :meth:`~mne.time_frequency.Spectrum.plot` method to illustrate. We'll also
@@ -123,8 +127,10 @@ mne.viz.plot_filter(filter_params, raw.info["sfreq"], flim=(0.01, 5))
 
 
 def add_arrows(axes):
-    """Add some arrows at 60 Hz and its harmonics."""
+    """Mark 60 Hz and its harmonics on the MEG spectra."""
     for ax in axes:
+        if ax.get_title() == "EEG":
+            continue
         freqs = ax.lines[-1].get_xdata()
         psds = ax.lines[-1].get_ydata()
         for freq in (60, 120, 180, 240):
@@ -143,31 +149,33 @@ def add_arrows(axes):
             )
 
 
-fig = raw.compute_psd(fmax=250).plot(
+raw_noise.pick(["meg", "eeg"]).load_data()
+fig = raw_noise.compute_psd(fmax=250).plot(
     average=True, amplitude=False, picks="data", exclude="bads"
 )
-add_arrows(fig.axes[:2])
+add_arrows(fig.axes)
 
 # %%
-# It should be evident that MEG channels are more susceptible to this kind of
-# interference than EEG that is recorded in the magnetically shielded room.
-# Removing power-line noise can be done with a notch filter,
-# applied directly to the :class:`~mne.io.Raw` object, specifying an array of
-# frequencies to be attenuated. Since the EEG channels are relatively
-# unaffected by the power line noise, we'll also specify a ``picks`` argument
-# so that only the magnetometers and gradiometers get filtered:
+# Power line noise can be strong in both EEG and MEG recordings. In this
+# example, the EEG channels show little power line noise because the data
+# were recorded in a magnetically shielded room. The peaks are much more
+# prominent in the MEG channels.
+#
+# We'll use a notch filter to attenuate the frequencies marked by the arrows.
+# For this recording, we'll use ``picks`` to filter only the magnetometers
+# and gradiometers:
 
-meg_picks = mne.pick_types(raw.info, meg=True)
+meg_picks = mne.pick_types(raw_noise.info, meg=True)
 freqs = np.arange(60, 241, 60)
-raw_notch = raw.copy().notch_filter(
+raw_notch = raw_noise.copy().notch_filter(
     freqs=freqs, notch_widths=freqs / 200.0, picks=meg_picks
 )
-for title, data in zip(["Un", "Notch "], [raw, raw_notch]):
+for title, data in zip(["Un", "Notch "], [raw_noise, raw_notch]):
     fig = data.compute_psd(fmax=250).plot(
         average=True, amplitude=False, picks="data", exclude="bads"
     )
     fig.suptitle(f"{title}filtered", size="xx-large", weight="bold")
-    add_arrows(fig.axes[:2])
+    add_arrows(fig.axes)
 
 # %%
 # :meth:`~mne.io.Raw.notch_filter` also has parameters to control the notch
@@ -181,19 +189,19 @@ for title, data in zip(["Un", "Notch "], [raw, raw_notch]):
 # specify the frequencies to remove, and it does a good job of removing the
 # line noise at those frequencies without affecting neighboring frequencies:
 
-raw_notch_fit = raw.copy().notch_filter(
+raw_notch_fit = raw_noise.copy().notch_filter(
     freqs=freqs,
     notch_widths=freqs / 200.0,
     picks=meg_picks,
     method="spectrum_fit",
     filter_length="10s",
 )
-for title, data in zip(["Un", "spectrum_fit "], [raw, raw_notch_fit]):
+for title, data in zip(["Un", "spectrum_fit "], [raw_noise, raw_notch_fit]):
     fig = data.compute_psd(fmax=250).plot(
         average=True, amplitude=False, picks="data", exclude="bads"
     )
     fig.suptitle(f"{title}filtered", size="xx-large", weight="bold")
-    add_arrows(fig.axes[:2])
+    add_arrows(fig.axes)
 
 # %%
 # Resampling
