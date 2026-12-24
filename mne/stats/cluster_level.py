@@ -505,23 +505,6 @@ def _cluster_mask_to_indices(components, shape):
     return components
 
 
-def _pval_from_histogram(T, H0, tail):
-    """Get p-values from stats values given an H0 distribution.
-
-    For each stat compute a p-value as percentile of its statistics
-    within all statistics in surrogate data
-    """
-    # from pct to fraction
-    if tail == -1:  # up tail
-        pval = np.array([np.mean(H0 <= t) for t in T])
-    elif tail == 1:  # low tail
-        pval = np.array([np.mean(H0 >= t) for t in T])
-    else:  # both tails
-        pval = np.array([np.mean(abs(H0) >= abs(t)) for t in T])
-
-    return pval
-
-
 def _setup_adjacency(adjacency, n_tests, n_times):
     from scipy import sparse
 
@@ -1093,16 +1076,13 @@ def _permutation_cluster_test(
                 for idx, order in split_list(orders, n_jobs, idx=True)
             )
         # include original (true) ordering
-        if tail == -1:  # up tail
-            orig = cluster_stats.min()
-        elif tail == 1:
-            orig = cluster_stats.max()
-        else:
-            orig = abs(cluster_stats).max()
+        # use absolute values: TFCE scores are positive even when tail == -1
+        orig = cluster_stats[np.argmax(np.abs(cluster_stats))]
         H0.insert(0, [orig])
         H0 = np.concatenate(H0)
         logger.debug("Computing cluster p-values")
-        cluster_pv = _pval_from_histogram(cluster_stats, H0, tail)
+        # p-value = fraction of H0 at least as far from zero as the cluster statistic
+        cluster_pv = np.array([np.mean(abs(H0) >= abs(t)) for t in cluster_stats])
 
         # figure out how many new ones will be removed for step-down
         to_remove = np.where(cluster_pv < step_down_p)[0]
