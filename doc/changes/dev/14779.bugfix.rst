@@ -1,0 +1,1 @@
+Fix bug where :func:`mne.stats.cluster_test` gave reversed p-values with threshold-free cluster enhancement (TFCE) and ``tail=-1``, by `Hamza Abdelhedi`_.

@@ -903,10 +903,14 @@ def test_tfce_thresholds(numba_conditional):
         permutation_cluster_1samp_test(
             data, tail=-1, out_type="mask", threshold=dict(start=0, step=0.1)
         )
-    # this works (smoke test)
-    permutation_cluster_1samp_test(
-        data, tail=-1, out_type="mask", threshold=dict(start=0, step=-0.1)
+    # flipping the sign of the data and the tail should give the same p-values
+    p_neg, p_pos = (
+        permutation_cluster_1samp_test(
+            -tail * data, tail=tail, threshold=dict(start=0, step=0.1 * tail)
+        )[2]
+        for tail in (-1, 1)
     )
+    assert_array_equal(p_neg, p_pos)
 
     # thresholds must be monotonically increasing
     with pytest.raises(ValueError, match="must be monotonically increasing"):
