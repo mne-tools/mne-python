@@ -623,7 +623,9 @@ def _do_permutations(
         perm_clusters_sums = out[1]
 
         if len(perm_clusters_sums) > 0:
-            max_cluster_sums[seed_idx] = np.max(perm_clusters_sums)
+            # get max with sign info
+            idx_max = np.argmax(np.abs(perm_clusters_sums))
+            max_cluster_sums[seed_idx] = perm_clusters_sums[idx_max]
         else:
             max_cluster_sums[seed_idx] = 0
 

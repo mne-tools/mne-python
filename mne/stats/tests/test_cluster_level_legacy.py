@@ -560,6 +560,17 @@ def test_permutation_cluster_signs(threshold, kind):
     assert_array_equal(np.sign(tobs), want_signs)
     assert_array_equal(clu_signs, want_signs)
 
+    # flipping the sign of the data and the tail should only flip the sign of H0
+    if isinstance(threshold, dict):
+        return
+    neg_X = -X if kind == "1samp" else [-x for x in use_X]
+    kwargs = dict(n_permutations=20, stat_fun=stat_fun, seed=0, out_type="mask")
+    for tail in (-1, 0):
+        thresh = -threshold if tail == -1 else threshold
+        H0 = func(use_X, threshold=thresh, tail=tail, **kwargs)[3]
+        neg_H0 = func(neg_X, threshold=threshold, tail=-tail, **kwargs)[3]
+        assert_allclose(H0[1:], -neg_H0[1:])  # first is the observed one
+
 
 def test_permutation_adjacency_equiv(numba_conditional):
     """Test cluster level permutations with and without adjacency."""
