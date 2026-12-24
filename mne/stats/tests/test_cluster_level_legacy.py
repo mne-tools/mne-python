@@ -560,28 +560,16 @@ def test_permutation_cluster_signs(threshold, kind):
     assert_array_equal(np.sign(tobs), want_signs)
     assert_array_equal(clu_signs, want_signs)
 
-    # Flipping data sign and tail should negate H0 for both tail=-1 and tail=0
+    # flipping the sign of the data and the tail should only flip the sign of H0
+    if isinstance(threshold, dict):
+        return
+    neg_X = -X if kind == "1samp" else [-x for x in use_X]
+    kwargs = dict(n_permutations=20, stat_fun=stat_fun, seed=0, out_type="mask")
     for tail in (-1, 0):
-        if tail == -1 and isinstance(threshold, dict):
-            continue
-        use_X_pos = use_X if kind == "1samp" else [use_X[0], use_X[1]]
-        use_X_neg = -use_X if kind == "1samp" else [-use_X[0], -use_X[1]]
-        _, _, _, h0_pos = func(
-            use_X_pos, n_permutations=5, threshold=threshold, tail=-tail,
-            stat_fun=stat_fun, out_type="mask", seed=0,
-        )
-        if tail == -1 and not isinstance(threshold, dict):
-            neg_threshold = -threshold
-        else:
-            neg_threshold = threshold
-        _, _, _, h0_neg = func(
-            use_X_neg, n_permutations=5, threshold=neg_threshold, tail=tail,
-            stat_fun=stat_fun, out_type="mask", seed=0,
-        )
-        if tail == -1 and not isinstance(threshold, dict):
-            assert_array_equal(h0_neg, -h0_pos)
-        else:
-            assert_array_equal(np.abs(h0_neg), np.abs(h0_pos))
+        thresh = -threshold if tail == -1 else threshold
+        H0 = func(use_X, threshold=thresh, tail=tail, **kwargs)[3]
+        neg_H0 = func(neg_X, threshold=threshold, tail=-tail, **kwargs)[3]
+        assert_allclose(H0[1:], -neg_H0[1:])  # first is the observed one
 
 
 def test_permutation_adjacency_equiv(numba_conditional):

@@ -1,1 +1,1 @@
-Fix :func:`mne.stats.permutation_cluster_test` to keep the sign of the largest ``|cluster sum|`` in ``_do_permutations`` so ``H0`` matches ``_do_1samp_permutations``, by `Yashas Sadananda`_.
+Fix bug where :func:`mne.stats.cluster_test` gave too small p-values between groups with a signed ``stat_fun`` and ``tail=0`` or ``tail=-1``, by :newcontrib:`Yashas Sadananda`.
