@@ -11,6 +11,7 @@ import re
 import shutil
 import tempfile
 from contextlib import chdir, redirect_stdout
+from datetime import timedelta
 from io import StringIO
 from os import path as op
 from pathlib import Path
@@ -709,6 +710,21 @@ def test_crop_by_annotations(meas_date, first_samp):
     assert len(raws[1].annotations) == 1
     assert raws[1].times[-1] == pytest.approx(annot[1:2].duration[0], rel=5e-3)
     assert raws[1].annotations.description[0] == annot.description[1]
+
+    if raw.info["meas_date"] is not None:
+        for offset in (-1, 1):
+            shifted = Annotations(
+                raw.annotations.onset - offset,
+                annot.duration,
+                annot.description,
+                orig_time=raw.info["meas_date"] + timedelta(seconds=offset),
+            )
+            for actual, expected in zip(raw.crop_by_annotations(shifted), raws):
+                assert_array_equal(actual.get_data(), expected.get_data())
+    else:
+        absolute = Annotations(0, 0.5, "a", orig_time=0)
+        with pytest.raises(ValueError, match="meas_date is None"):
+            raw.crop_by_annotations(absolute)
 
 
 @pytest.mark.parametrize("meas_date", [None, 0])
