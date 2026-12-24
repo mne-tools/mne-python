@@ -52,6 +52,9 @@ def test_search_light_basic():
         sl.fit(X, y)
     sl = SlidingEstimator(Ridge(random_state=0))
     assert not is_classifier(sl)
+    sl.fit(X, y)
+    with pytest.raises(AttributeError, match="does not have `predict_proba`"):
+        sl.predict_proba(X)
     sl = SlidingEstimator(LogisticRegression(random_state=0))
     assert is_classifier(sl.base_estimator)
     assert is_classifier(sl)
