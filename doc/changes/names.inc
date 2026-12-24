@@ -378,6 +378,7 @@
 .. _Pierre-Antoine Bannier: https://github.com/PABannier
 .. _Ping-Keng Jao: https://github.com/nafraw
 .. _Piotr Durka: https://github.com/pjdurka
+.. _Pittala Sandeep: https://github.com/thesandeep-dev
 .. _Pragnya Khandelwal: https://github.com/PragnyaKhandelwal
 .. _Praveen Sripad: https://github.com/pravsripad
 .. _Proloy Das: https://github.com/proloyd
@@ -426,7 +427,6 @@
 .. _Samuel Deslauriers-Gauthier: https://github.com/sdeslauriers
 .. _Samuel Louviot: https://github.com/Sam54000
 .. _Samuel Powell: https://github.com/samuelpowell
-.. _Sandeep: https://github.com/thesandeep-dev
 .. _Santeri Ruuskanen: https://github.com/ruuskas
 .. _Santi Martínez: https://github.com/szz-dvl
 .. _Sara Sommariva: https://github.com/sarasommariva
