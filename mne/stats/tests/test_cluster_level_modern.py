@@ -419,6 +419,7 @@ def test_cluster_test_adjacency():
 
     with pytest.warns(RuntimeWarning, match="No clusters found"):
         empty = cluster_test(df, "data ~ condition", threshold=1e6, **kwargs)
+    assert repr(empty) == "<ClusterResult | 0 clusters, a - b>"
     assert len(empty.clusters) == 0
 
     # False means every location is its own cluster
