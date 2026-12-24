@@ -523,6 +523,11 @@ def test_define_events():
     assert_array_equal(true_lag_fill, lag_fill)
     assert_array_equal(true_lag_nofill, lag_nofill)
 
+    events = np.array([[100, 0, 1], [100, 0, 2]])
+    new_events, lag = define_target_events(events, 1, 2, 250.0, -0.1, 0.1)
+    assert_array_equal(new_events, events[:1])
+    assert_array_equal(lag, [0.0])
+
 
 @testing.requires_testing_data
 def test_acqparser():
