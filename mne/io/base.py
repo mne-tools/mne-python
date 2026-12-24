@@ -2301,6 +2301,8 @@ class BaseRaw(
         annotations : instance of Annotations | None
             The annotations to use for cropping the raw file. If None,
             the annotations from the instance are used.
+            Annotations with a non-None ``orig_time`` are aligned using the
+            recording's measurement date, which must also be set.
         verbose : bool | str | int | None
             Control verbosity of the logging output. If ``None``, use the default
             verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -2315,9 +2317,19 @@ class BaseRaw(
         if annotations is None:
             annotations = self.annotations
 
+        origin_offset = 0.0
+        if annotations.orig_time is not None:
+            if self.info["meas_date"] is None:
+                raise ValueError(
+                    "Cannot align annotations with orig_time when meas_date is None."
+                )
+            origin_offset = (
+                annotations.orig_time - self.info["meas_date"]
+            ).total_seconds()
+
         raws = []
         for annot in annotations:
-            onset = annot["onset"] - self.first_time
+            onset = annot["onset"] + origin_offset - self.first_time
             # be careful about near-zero errors (crop is very picky about this,
             # e.g., -1e-8 is an error)
             if -self.info["sfreq"] / 2 < onset < 0:
