@@ -1081,6 +1081,7 @@ def _permutation_cluster_test(
         H0.insert(0, [orig])
         H0 = np.concatenate(H0)
         logger.debug("Computing cluster p-values")
+        # p-value = fraction of H0 at least as far from zero as the cluster statistic
         cluster_pv = np.array([np.mean(abs(H0) >= abs(t)) for t in cluster_stats])
 
         # figure out how many new ones will be removed for step-down
