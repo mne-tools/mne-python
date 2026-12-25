@@ -20,6 +20,7 @@ from mne import (
     EvokedArray,
     create_info,
     make_ad_hoc_cov,
+    make_fixed_length_epochs,
     pick_channels,
     pick_types,
     read_events,
@@ -233,6 +234,23 @@ def test_set_channel_types():
     assert raw.info["chs"][idx]["unit_mul"] == -6
     raw.set_channel_types({"EEG 003": "misc"}, on_unit_change="ignore")
     assert raw.info["chs"][idx]["unit_mul"] == 0
+
+
+def test_set_channel_types_eyetracking():
+    """Test set_channel_types sets coil_type for eyegaze and pupil channels."""
+    shape = (1, 100)
+    data = np.vstack([np.full(shape, 960.0), np.full(shape, 540.0), np.zeros(shape)])
+    info = create_info(ch_names=["xpos", "ypos", "pupil"], sfreq=100, ch_types="eeg")
+    raw = RawArray(data, info)
+    raw.set_channel_types(
+        {"xpos": "eyegaze", "ypos": "eyegaze", "pupil": "pupil"},
+        on_unit_change="ignore",
+    )
+    assert raw.info["chs"][0]["coil_type"] == FIFF.FIFFV_COIL_EYETRACK_POS
+    assert raw.info["chs"][1]["coil_type"] == FIFF.FIFFV_COIL_EYETRACK_POS
+    assert raw.info["chs"][2]["coil_type"] == FIFF.FIFFV_COIL_EYETRACK_PUPIL
+    epochs = make_fixed_length_epochs(raw)
+    assert len(epochs.events) == 1
 
 
 def test_get_builtin_ch_adjacencies():
