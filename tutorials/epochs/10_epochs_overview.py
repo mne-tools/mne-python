@@ -261,6 +261,11 @@ print(epochs["buttonpress"][:4])  # first 4 "buttonpress" epochs
 print(epochs["buttonpress"][[0, 1, 2, 3]])  # same as previous line
 
 # %%
+# Numerical selection also updates the rejection history. See
+# :ref:`tut-epochs-drop-log-selection` before interpreting rejection percentages
+# after selecting epochs.
+
+# %%
 # Selecting, dropping, and reordering channels
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 #

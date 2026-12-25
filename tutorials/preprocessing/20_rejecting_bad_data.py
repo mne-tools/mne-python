@@ -286,8 +286,8 @@ epochs.plot_drop_log()
 #
 # The :meth:`~mne.Epochs.plot_drop_log` method is a visualization of an
 # :class:`~mne.Epochs` attribute, namely ``epochs.drop_log``, which stores
-# empty lists for retained epochs and lists of strings for dropped epochs, with
-# the strings indicating the reason(s) why the epoch was dropped. For example:
+# an empty tuple for each retained event and a tuple of strings for each dropped
+# or ignored event, with the strings indicating the reason(s). For example:
 
 print(epochs.drop_log)
 
@@ -331,6 +331,65 @@ stronger_reject_criteria = dict(
 
 epochs.drop_bad(reject=stronger_reject_criteria)
 print(epochs.drop_log)
+
+# %%
+# .. _tut-epochs-drop-log-selection:
+#
+# Rejection statistics after selecting epochs
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+#
+# ``drop_log`` records the history of the original events, whereas
+# ``selection`` maps the currently retained epochs to rows in
+# the original events array. Numerical indexing selects positions in the
+# currently retained epochs.
+#
+# To see how this affects statistics, create four candidate epochs from a
+# synthetic recording and add a spike to the second one. All windows fit inside
+# the recording, so only amplitude rejection can remove an epoch here.
+
+demo_sfreq = 100.0
+demo_times = np.arange(2001) / demo_sfreq
+demo_data = 20e-6 * np.sin(2 * np.pi * 10 * demo_times)
+demo_data += 5e-6 * np.sin(2 * np.pi * 3 * demo_times)
+demo_data[800] += 200e-6
+demo_info = mne.create_info(["EEG demo"], demo_sfreq, "eeg")
+demo_raw = mne.io.RawArray(demo_data[np.newaxis], demo_info)
+demo_events = np.array([[500, 0, 1], [800, 0, 1], [1100, 0, 1], [1400, 0, 1]])
+candidate_epochs = mne.Epochs(
+    demo_raw,
+    demo_events,
+    event_id={"cue": 1},
+    tmin=-0.2,
+    tmax=0.5,
+    baseline=None,
+    preload=True,
+)
+demo_reject = dict(eeg=100e-6)
+rejected_epochs = candidate_epochs.copy().drop_bad(reject=demo_reject)
+overall_drop_percent = rejected_epochs.drop_log_stats()
+last_epoch = rejected_epochs[-1:]
+print(f"Overall rejection: {overall_drop_percent}%")
+print(f"After numerical selection: {last_epoch.drop_log_stats()}%")
+print(last_epoch.selection)
+print(last_epoch.drop_log)
+
+# %%
+# The overall rejection is 25%, but selecting the last retained epoch produces
+# 50%. The last epoch still corresponds to original event row 3. The other two
+# good epochs are now marked ``IGNORED``,
+# while the previously rejected epoch keeps its channel-name reason.
+# :meth:`~mne.Epochs.drop_log_stats` excludes ``IGNORED`` entries by default,
+# leaving one rejected event and one retained event in its denominator.
+# The resulting percentage describes these two remaining log entries.
+#
+# Save the overall percentage before selecting retained epochs, as above.
+# To measure rejection within a particular set of candidate events, select
+# that population before rejecting. The slice then acts on the original
+# candidates; after rejection it acts on the survivors. Here, selecting the
+# final candidate first gives 0% because that candidate has no spike:
+
+selected_first = candidate_epochs[-1:].drop_bad(reject=demo_reject)
+print(f"Rejection within the selected candidates: {selected_first.drop_log_stats()}%")
 
 # %%
 # .. _`tut-reject-epochs-func-section`:
