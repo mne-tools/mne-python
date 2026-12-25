@@ -392,8 +392,7 @@ def test_cluster_test_adjacency():
         for cond in ("a", "b"):
             data = base + rng.normal(scale=0.5, size=(n_chan, n_times))
             if cond == "b":  # effect on Fz and Cz (neighbors), not on Pz
-                data[0, 3:6] += 2.0
-                data[1, 2:5] += 2.0
+                data[:2, 3:6] += 2.0
             rows.append(dict(data=EvokedArray(data, info), condition=cond, subject=si))
     df = pd.DataFrame(rows)
     kwargs = dict(within_id="subject", n_permutations=128, rng=0, out_type="mask")
@@ -411,28 +410,6 @@ def test_cluster_test_adjacency():
     assert_array_equal(got.stat_obs, want.stat_obs)
     assert_array_equal(got.cluster_p_values, want.cluster_p_values)
 
-    # one row per cluster: the effect (Fz and Cz) and two single points at Pz
-    times = df["data"][0].times
-    table = got.to_data_frame(info, times)
-    stat = got.stat_obs
-    want_table = pd.DataFrame(
-        dict(
-            p_value=got.cluster_p_values,
-            mass=[stat[2, 1], stat[0, 3:6].sum() + stat[1, 2:5].sum(), stat[2, 6]],
-            n_points=[1, 6, 1],
-            tmin=[0.01, 0.02, 0.06],
-            tmax=[0.01, 0.05, 0.06],
-            peak_time=[0.01, 0.04, 0.06],
-            peak_channel=["Pz", "Cz", "Pz"],
-            channels=[["Pz"], ["Fz", "Cz"], ["Pz"]],
-        )
-    )
-    pd.testing.assert_frame_equal(table, want_table)
-    indices = cluster_test(df, "data ~ condition", **{**kwargs, "out_type": "indices"})
-    pd.testing.assert_frame_equal(indices.to_data_frame(info, times), table)
-    with pytest.raises(ValueError, match=r"= \(5, 9\)"):
-        got.to_data_frame(info, times[:-1])
-
     # ... and unlike a lattice over the channel axis, it does not depend on the
     # order the channels happen to appear in
     order = [3, 0, 4, 1, 2]
@@ -447,9 +424,6 @@ def test_cluster_test_adjacency():
     with pytest.warns(RuntimeWarning, match="No clusters found"):
         empty = cluster_test(df, "data ~ condition", threshold=1e6, **kwargs)
     assert len(empty.clusters) == 0
-    empty_table = empty.to_data_frame(info, times)
-    assert len(empty_table) == 0
-    pd.testing.assert_series_equal(empty_table.dtypes, table.dtypes)
 
     # False means every location is its own cluster
     no_adj = cluster_test(df, "data ~ condition", adjacency=False, **kwargs)
@@ -486,6 +460,45 @@ def test_cluster_test_adjacency():
         cluster_test(df, "data ~ condition", min_adjacent_channels=-1, **kwargs)
     with pytest.raises(TypeError, match="min_adjacent_channels"):
         cluster_test(df, "data ~ condition", min_adjacent_channels=1.5, **kwargs)
+
+
+@pytest.mark.parametrize("out_type", ("mask", "indices"))
+def test_cluster_result_to_data_frame(out_type):
+    """Test exporting clusters to a DataFrame."""
+    info = create_info(["Fz", "Cz", "Pz", "C3", "C4"], sfreq=100.0, ch_types="eeg")
+    info.set_montage("spherical_1020")
+    data = np.random.default_rng(seed=0).normal(size=(10, 5, 6))
+    data[:, 0, 1:3] += 10  # positive cluster: Fz, then Cz with the peak
+    data[:, 1, 2:4] += [10, 50]
+    data[:, 2, :2] -= [50, 10]  # negative cluster: Pz
+    epochs = EpochsArray(data, info)
+    df = pd.DataFrame(dict(data=[epochs], group=["only"]))
+    kwargs = dict(n_permutations=10, rng=0, out_type=out_type)
+
+    result = cluster_test(df, "data ~ group", threshold=8, **kwargs)
+    table = result.to_data_frame(info, epochs.times)
+    stat = result.stat_obs
+    want = pd.DataFrame(
+        dict(
+            p_value=result.cluster_p_values,
+            mass=[stat[0, 1:3].sum() + stat[1, 2:4].sum(), stat[2, :2].sum()],
+            n_points=[4, 2],
+            tmin=[0.01, 0.0],
+            tmax=[0.03, 0.01],
+            peak_time=[0.03, 0.0],
+            peak_channel=["Cz", "Pz"],
+            channels=[["Fz", "Cz"], ["Pz"]],
+        )
+    )
+    pd.testing.assert_frame_equal(table, want)
+
+    with pytest.raises(ValueError, match=r"= \(5, 5\)"):
+        result.to_data_frame(info, epochs.times[:-1])
+
+    # without clusters: no rows, but the same columns and datatypes
+    with pytest.warns(RuntimeWarning, match="No clusters found"):
+        empty = cluster_test(df, "data ~ group", threshold=1e6, **kwargs)
+    pd.testing.assert_frame_equal(empty.to_data_frame(info, epochs.times), want[:0])
 
 
 def test_cluster_test_min_adjacent_channels():
