@@ -176,6 +176,10 @@ def test_new_cluster_api(Inst):
     for clu1, clu2 in zip(result_new_api.clusters, clusters):
         assert_array_equal(clu1, clu2.T)
 
+    if is_tfr:
+        with pytest.raises(ValueError, match=r"\(n_channels, n_times\)"):
+            result_new_api.to_data_frame(info, cond_a.times)
+
     # min_adjacent_channels, for every kind of data. The channels come first in the
     # output, and a cluster can only keep a channel with an adjacent channel in the
     # same cluster at the same time (and frequency).
@@ -456,6 +460,45 @@ def test_cluster_test_adjacency():
         cluster_test(df, "data ~ condition", min_adjacent_channels=-1, **kwargs)
     with pytest.raises(TypeError, match="min_adjacent_channels"):
         cluster_test(df, "data ~ condition", min_adjacent_channels=1.5, **kwargs)
+
+
+@pytest.mark.parametrize("out_type", ("mask", "indices"))
+def test_cluster_result_to_data_frame(out_type):
+    """Test exporting clusters to a DataFrame."""
+    info = create_info(["Fz", "Cz", "Pz", "C3", "C4"], sfreq=100.0, ch_types="eeg")
+    info.set_montage("spherical_1020")
+    data = np.random.default_rng(seed=0).normal(size=(10, 5, 6))
+    data[:, 0, 1:3] += 10  # positive cluster: Fz, then Cz with the peak
+    data[:, 1, 2:4] += [10, 50]
+    data[:, 2, :2] -= [50, 10]  # negative cluster: Pz
+    epochs = EpochsArray(data, info)
+    df = pd.DataFrame(dict(data=[epochs], group=["only"]))
+    kwargs = dict(n_permutations=10, rng=0, out_type=out_type)
+
+    result = cluster_test(df, "data ~ group", threshold=8, **kwargs)
+    table = result.to_data_frame(info, epochs.times)
+    stat = result.stat_obs
+    want = pd.DataFrame(
+        dict(
+            p_value=result.cluster_p_values,
+            mass=[stat[0, 1:3].sum() + stat[1, 2:4].sum(), stat[2, :2].sum()],
+            n_points=[4, 2],
+            tmin=[0.01, 0.0],
+            tmax=[0.03, 0.01],
+            peak_time=[0.03, 0.0],
+            peak_channel=["Cz", "Pz"],
+            channels=[["Fz", "Cz"], ["Pz"]],
+        )
+    )
+    pd.testing.assert_frame_equal(table, want)
+
+    with pytest.raises(ValueError, match=r"= \(5, 5\)"):
+        result.to_data_frame(info, epochs.times[:-1])
+
+    # without clusters: no rows, but the same columns and datatypes
+    with pytest.warns(RuntimeWarning, match="No clusters found"):
+        empty = cluster_test(df, "data ~ group", threshold=1e6, **kwargs)
+    pd.testing.assert_frame_equal(empty.to_data_frame(info, epochs.times), want[:0])
 
 
 def test_cluster_test_min_adjacent_channels():

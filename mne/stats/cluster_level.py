@@ -24,12 +24,14 @@ from ..utils import (
     GetEpochsMixin,
     ProgressBar,
     _check_option,
+    _check_pandas_installed,
     _check_rng,
     _legacy_rng,
     _pl,
     _soft_import,
     _validate_type,
     _verbose_control,
+    fill_doc_static,
     legacy,
     logger,
     split_list,
@@ -2985,6 +2987,86 @@ class ClusterResult:
             self.stat_name = "F-statistic (repeated-measures ANOVA)"
         else:
             self.stat_name = "test statistic"
+
+    @fill_doc_static("info_not_none")
+    def to_data_frame(self, info, times):
+        """Export clusters in tabular structure as a pandas DataFrame.
+
+        Only results of shape ``(n_channels, n_times)`` are supported.
+
+        Parameters
+        ----------
+        info : mne.Info
+            The :class:`mne.Info` object with information about the
+            sensors and methods of measurement.
+
+            Must have the same channels, in the same order, as the data passed to
+            :func:`~mne.stats.cluster_test`.
+        times : array-like
+            The time points of the data passed to :func:`~mne.stats.cluster_test`,
+            in seconds.
+
+        Returns
+        -------
+        df : instance of pandas.DataFrame
+            One row per cluster, in the order of ``clusters``, with columns:
+
+            - ``p_value``: p-value of the cluster.
+            - ``mass``: mass of the cluster (see ``cluster_masses``). Its sign is the
+              sign of the test statistic in the cluster.
+            - ``n_points``: number of (channel, time) points in the cluster.
+            - ``tmin``, ``tmax``: first and last time point in the cluster, across all
+              its channels.
+            - ``peak_time``, ``peak_channel``: location of the largest absolute test
+              statistic in the cluster.
+            - ``channels``: list of the channels in the cluster.
+
+            If there are no clusters, the DataFrame has these columns and no rows.
+
+        Notes
+        -----
+        .. versionadded:: 1.14
+        """
+        pd = _check_pandas_installed()
+        ch_names = info["ch_names"]
+        times = np.asarray(times, float)
+        if self.stat_obs.shape != (len(ch_names), len(times)):
+            raise ValueError(
+                f"stat_obs has shape {self.stat_obs.shape}, but info and times "
+                f"give (n_channels, n_times) = ({len(ch_names)}, {len(times)})."
+            )
+        rows = list()
+        for cluster, p_value, mass in zip(
+            self.clusters, self.cluster_p_values, self.cluster_masses
+        ):
+            # clusters are index tuples or boolean masks, depending on out_type
+            is_indices = isinstance(cluster, tuple)
+            ch_idx, time_idx = cluster if is_indices else np.nonzero(cluster)
+            peak = np.argmax(np.abs(self.stat_obs[ch_idx, time_idx]))
+            rows.append(
+                (
+                    p_value,
+                    mass,
+                    len(ch_idx),
+                    times[time_idx.min()],
+                    times[time_idx.max()],
+                    times[time_idx[peak]],
+                    ch_names[ch_idx[peak]],
+                    [ch_names[idx] for idx in np.unique(ch_idx)],
+                )
+            )
+        # set the types, which pandas cannot infer when there are no rows
+        dtypes = dict(
+            p_value=float,
+            mass=float,
+            n_points=int,
+            tmin=float,
+            tmax=float,
+            peak_time=float,
+            peak_channel=str,
+            channels=object,
+        )
+        return pd.DataFrame(rows, columns=list(dtypes)).astype(dtypes)
 
     def __repr__(self):  # noqa: D105
         contrast = (

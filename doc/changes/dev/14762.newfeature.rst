@@ -1,0 +1,1 @@
+Add :meth:`mne.stats.ClusterResult.to_data_frame` to export the clusters as a table with one row per cluster, by `Hamza Abdelhedi`_.
