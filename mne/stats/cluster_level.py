@@ -2319,6 +2319,13 @@ def _validate_cluster_df(df: DataFrame, dv_name: str, iv_names: list[str]):
             f"{prologue} consistent shape, but {len(all_shapes)} different "
             f"shapes were found: {shape_names}."
         )
+    if not isinstance(inst, np.ndarray):
+        all_ch_names = {tuple(x.ch_names) for x in df[dv_name]}
+        if len(all_ch_names) > 1:
+            raise ValueError(
+                f"{prologue} the same channel names in the same order, "
+                f"but found {len(all_ch_names)} different channel lists."
+            )
     obj_type = all_types.pop()
     is_epo = GetEpochsMixin in obj_type.__mro__
     is_tfr = BaseTFR in obj_type.__mro__
