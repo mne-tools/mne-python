@@ -335,58 +335,45 @@ print(epochs.drop_log)
 # %%
 # .. _tut-epochs-drop-log-selection:
 #
-# Rejection statistics after selecting epochs
-# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# When to calculate rejection rates
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 #
-# ``drop_log`` records the history of the original events, whereas
-# ``selection`` maps the currently retained epochs to rows in
-# the original events array. Numerical indexing selects positions in the
-# currently retained epochs.
+# - For the **overall rejection rate**, call :meth:`~mne.Epochs.drop_log_stats`
+#   on the full set after rejecting bad epochs and before slicing.
+# - For the **rejection rate in a subset**, select the candidates first.
+#   Apply rejection, then call :meth:`~mne.Epochs.drop_log_stats`
+#   on that subset.
 #
-# To see how this affects statistics, create four candidate epochs from a
-# synthetic recording and add a spike to the second one. All windows fit inside
-# the recording, so only amplitude rejection can remove an epoch here.
+# For example, create four EEG epochs with a spike in the second one.
+# Apply the rejection threshold to a copy so we can reuse the original
+# candidates below.
 
-demo_sfreq = 100.0
-demo_times = np.arange(2001) / demo_sfreq
-demo_data = 20e-6 * np.sin(2 * np.pi * 10 * demo_times)
-demo_data += 5e-6 * np.sin(2 * np.pi * 3 * demo_times)
-demo_data[800] += 200e-6
-demo_info = mne.create_info(["EEG demo"], demo_sfreq, "eeg")
-demo_raw = mne.io.RawArray(demo_data[np.newaxis], demo_info)
-demo_events = np.array([[500, 0, 1], [800, 0, 1], [1100, 0, 1], [1400, 0, 1]])
-candidate_epochs = mne.Epochs(
-    demo_raw,
-    demo_events,
-    event_id={"cue": 1},
-    tmin=-0.2,
-    tmax=0.5,
-    baseline=None,
-    preload=True,
-)
+demo_data = np.zeros((4, 1, 100))  # epochs, channels, samples
+demo_data[1, 0, 50] = 200e-6  # 200 µV
+demo_info = mne.create_info(["EEG demo"], sfreq=100, ch_types="eeg")
+candidate_epochs = mne.EpochsArray(demo_data, demo_info)
 demo_reject = dict(eeg=100e-6)
 rejected_epochs = candidate_epochs.copy().drop_bad(reject=demo_reject)
 overall_drop_percent = rejected_epochs.drop_log_stats()
-last_epoch = rejected_epochs[-1:]
 print(f"Overall rejection: {overall_drop_percent}%")
+
+# %%
+# One of the four epochs was rejected (25%). What happens if we calculate
+# the rate on a slice containing only the last retained epoch?
+
+last_epoch = rejected_epochs[-1:]
 print(f"After numerical selection: {last_epoch.drop_log_stats()}%")
-print(last_epoch.selection)
 print(last_epoch.drop_log)
 
 # %%
-# The overall rejection is 25%, but selecting the last retained epoch produces
-# 50%. The last epoch still corresponds to original event row 3. The other two
-# good epochs are now marked ``IGNORED``,
-# while the previously rejected epoch keeps its channel-name reason.
-# :meth:`~mne.Epochs.drop_log_stats` excludes ``IGNORED`` entries by default,
-# leaving one rejected event and one retained event in its denominator.
-# The resulting percentage describes these two remaining log entries.
+# The slice marks the other two good epochs as ``IGNORED`` in its ``drop_log``.
+# The rejected epoch keeps its channel name as the reason for rejection.
+# By default, :meth:`~mne.Epochs.drop_log_stats` excludes ``IGNORED`` entries,
+# leaving one rejected epoch and one retained epoch (1 out of 2, or 50%).
 #
-# Save the overall percentage before selecting retained epochs, as above.
-# To measure rejection within a particular set of candidate events, select
-# that population before rejecting. The slice then acts on the original
-# candidates; after rejection it acts on the survivors. Here, selecting the
-# final candidate first gives 0% because that candidate has no spike:
+# To find the rejection rate for the last candidate alone, select it from
+# the original four epochs first. It passes the threshold, so the rate is 0%.
+# Both slices contain the fourth epoch, but their logs count different events.
 
 selected_first = candidate_epochs[-1:].drop_bad(reject=demo_reject)
 print(f"Rejection within the selected candidates: {selected_first.drop_log_stats()}%")
