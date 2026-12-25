@@ -40,7 +40,7 @@ from mne._fiff.write import (
 )
 from mne.evoked import Evoked, EvokedArray, _get_peak
 from mne.io import read_raw_fif
-from mne.utils import _record_warnings, grand_average
+from mne.utils import _record_warnings, catch_logging, grand_average
 
 base_dir = Path(__file__).parents[1] / "io" / "tests" / "data"
 fname = base_dir / "test-ave.fif"
@@ -66,6 +66,11 @@ def test_get_data():
     )
 
     assert evoked.get_data(tmin=0, tmax=0).size == 0
+
+    for name, value in (("tmin", -1e6), ("tmax", 1e6)):
+        with catch_logging("info") as log:
+            assert_array_equal(evoked.get_data(**{name: value}), evoked.data)
+        assert f"{name} ({value} s) is outside the data range" in log.getvalue()
 
     with pytest.raises(TypeError, match="tmin .* float, None"):
         evoked.get_data(tmin=[1], tmax=1)

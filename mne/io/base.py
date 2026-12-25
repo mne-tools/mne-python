@@ -1080,12 +1080,12 @@ class BaseRaw(
             .. versionadded:: 1.13
         tmin : int | float | None
             Start time of data to get in seconds. The ``tmin`` parameter is
-            ignored if the ``start`` parameter is bigger than 0.
+            ignored if ``start`` is nonzero.
 
             .. versionadded:: 0.24.0
         tmax : int | float | None
             End time of data to get in seconds. The ``tmax`` parameter is
-            ignored if the ``stop`` parameter is defined.
+            ignored if ``stop`` is not ``None``.
 
             .. versionadded:: 0.24.0
         verbose : bool | str | int | None
@@ -1104,6 +1104,10 @@ class BaseRaw(
 
         Notes
         -----
+        If the sample index for ``tmin`` or ``tmax`` falls outside the available
+        slice boundaries, it is clipped to the nearest boundary and an INFO
+        message is logged. The stop index is exclusive.
+
         .. versionadded:: 0.14.0
         """
         # validate types
@@ -1129,16 +1133,7 @@ class BaseRaw(
         picks = np.atleast_1d(np.arange(self.info["nchan"])[picks])
 
         # handle start/tmin stop/tmax
-        tmin_start, tmax_stop = self._handle_tmin_tmax(tmin, tmax)
-
-        # tmin/tmax are ignored if start/stop are defined to
-        # something other than their defaults
-        start = tmin_start if start == 0 else start
-        stop = tmax_stop if stop is None else stop
-
-        # truncate start/stop to the open interval [0, n_times]
-        start = min(max(0, start), self.n_times)
-        stop = min(max(0, stop), self.n_times)
+        start, stop = self._handle_tmin_tmax(tmin, tmax, start=start, stop=stop)
 
         if len(self.annotations) == 0 or reject_by_annotation is None:
             getitem = self._getitem(
