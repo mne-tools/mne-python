@@ -2445,6 +2445,10 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
             this_event_times = self.mne.event_times[mask] + self.mne.first_time
             this_event_nums = self.mne.event_nums[mask]
             n_visible_events = len(this_event_times)
+            if self.mne.instance_type == "epochs":
+                time_locked = self.mne.event_is_time_locked[mask]
+            else:
+                time_locked = np.zeros(n_visible_events, dtype=bool)
             colors = to_rgba_array(
                 [self.mne.event_color_dict[n] for n in this_event_nums]
             )
@@ -2461,7 +2465,7 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
             # create event labels
             while len(self.mne.event_texts):
                 self.mne.event_texts.pop().remove()
-            for _t, _n, _c in zip(this_event_times, this_event_nums, colors):
+            for _t, _n, _locked in zip(this_event_times, this_event_nums, time_locked):
                 label = self.mne.event_id_rev.get(_n, _n)
                 this_text = self.mne.ax_main.annotate(
                     label,
@@ -2473,6 +2477,8 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
                     textcoords="offset points",
                     fontsize=8,
                 )
+                if _locked:
+                    this_text.set_fontweight("bold")
                 self.mne.event_texts.append(this_text)
 
     def _recompute_epochs_vlines(self, xdata):

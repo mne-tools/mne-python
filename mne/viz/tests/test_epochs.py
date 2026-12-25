@@ -10,6 +10,7 @@ import pytest
 
 from mne import Epochs, EpochsArray, create_info
 from mne.datasets import testing
+from mne.epochs import combine_event_ids
 from mne.event import make_fixed_length_events
 from mne.utils import _record_warnings
 from mne.viz import plot_drop_log
@@ -243,10 +244,24 @@ def test_plot_overlapping_epochs_with_events(browser_backend, event_id, expected
     # TODO: Qt browser doesn't show event names, only integers
     if browser_backend.name == "matplotlib":
         assert set(texts) == expected_texts
+
+        # Each event is visible three times but time-locks only its own epoch.
+        def check_labels(fig):
+            labels = fig.mne.event_texts
+            bold = [t.xy[0] for t in labels if t.get_fontweight() == "bold"]
+            assert len(labels) == 9
+            np.testing.assert_allclose(sorted(bold), [0.4, 1.4, 2.4])
+
+        check_labels(fig)
+        if event_id is False:
+            # Original markers should still work after merging conditions.
+            combined = combine_event_ids(epochs, ["a", "b"], dict(ab=12))
+            fig = combined.plot(events=events, picks="misc", event_id=False)
+            check_labels(fig)
     # plot one epoch with its defining event plus events at its first & last sample
     # (regression test for https://mne.discourse.group/t/6334) and one event outside
     # it, 30 samples after its last sample, which must not be drawn
-    events = np.vstack(([[0, 0, 4]], events[[0]], [[99, 0, 4]], [[130, 0, 5]]))
+    events = np.vstack(([[0, 0, 1]], events[[0]], [[99, 0, 4]], [[130, 0, 5]]))
     fig = epochs[0].plot(events=events, picks="misc", event_id=event_id)
     expected_texts.add("4")
     for text in ("2", "3", "b", "c"):
@@ -256,6 +271,11 @@ def test_plot_overlapping_epochs_with_events(browser_backend, event_id, expected
     # TODO: Qt browser doesn't show event names, only integers
     if browser_backend.name == "matplotlib":
         assert set(texts) == expected_texts
+        assert [text.get_fontweight() for text in fig.mne.event_texts] == [
+            "normal",
+            "bold",
+            "normal",
+        ]
 
 
 def test_epochs_plot_sensors(epochs):
