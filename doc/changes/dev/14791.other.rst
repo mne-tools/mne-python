@@ -1,0 +1,1 @@
+Improved the performance of :func:`mne.concatenate_events` when combining large numbers of event arrays by avoiding repeated concatenation, by `Vivin Anitha Thambidurai`_.

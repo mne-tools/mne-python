@@ -32,6 +32,7 @@ from mne import (
 from mne.datasets import testing
 from mne.event import (
     AcqParserFIF,
+    concatenate_events,
     define_target_events,
     match_event_names,
     merge_events,
@@ -649,6 +650,22 @@ def test_match_event_names():
 
     matches = match_event_names(event_names=event_names, keys=keys, on_missing="ignore")
     assert matches == []
+
+
+def test_concatenate_events_offsets():
+    """Test event offsets across a recording with no events."""
+    # Regression test for gh-14790.
+    events = [
+        np.array([[12, 0, 1]]),
+        np.empty((0, 3), dtype=int),
+        np.array([[51, 0, 2], [54, 2, 3]]),
+    ]
+    original = [e.copy() for e in events]
+    assert concatenate_events(events[:1], [10], [19]) is events[0]
+    result = concatenate_events(events, [10, 20, 50], [19, 24, 59])
+    assert_array_equal(result, [[12, 0, 1], [26, 0, 2], [29, 2, 3]])
+    for before, after in zip(original, events):
+        assert_array_equal(before, after)
 
 
 def test_count_events():
