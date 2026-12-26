@@ -1240,8 +1240,8 @@ CHANNEL_LOC_ALIASES = {
     "T2": "T10",
     "T3": "T7",
     "T4": "T8",
-    "T5": "T9",
-    "T6": "T10",
+    "T5": "P7",
+    "T6": "P8",
     "M1": "TP9",
     "M2": "TP10",
     # EGI ref chan is named VREF/Vertex Ref.

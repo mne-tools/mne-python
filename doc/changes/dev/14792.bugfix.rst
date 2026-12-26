@@ -1,0 +1,1 @@
+Fix the channel aliases for ``T5`` and ``T6``, which are now matched to ``P7`` and ``P8`` instead of ``T9`` and ``T10`` when using ``match_alias=True`` in :meth:`mne.io.Raw.set_montage`, by `Stefan Appelhoff`_.
