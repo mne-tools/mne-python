@@ -1755,7 +1755,7 @@ def test_set_montage_with_sub_super_set_of_ch_names():
 def test_set_montage_with_known_aliases():
     """Test matching unrecognized channel locations to known aliases."""
     # montage and info match
-    mock_montage_ch_names = ["POO7", "POO8"]
+    mock_montage_ch_names = ["POO7", "POO8", "P7", "P8"]
     n_channels = len(mock_montage_ch_names)
 
     montage = make_dig_montage(
@@ -1768,12 +1768,12 @@ def test_set_montage_with_known_aliases():
         coord_frame="head",
     )
 
-    mock_info_ch_names = ["Cb1", "Cb2"]
+    mock_info_ch_names = ["Cb1", "Cb2", "T5", "T6"]
     info = create_info(ch_names=mock_info_ch_names, sfreq=1, ch_types="eeg")
     info.set_montage(montage, match_alias=True)
 
     # work with match_case
-    mock_info_ch_names = ["cb1", "cb2"]
+    mock_info_ch_names = ["cb1", "cb2", "t5", "t6"]
     info = create_info(ch_names=mock_info_ch_names, sfreq=1, ch_types="eeg")
     info.set_montage(montage, match_case=False, match_alias=True)
 
