@@ -801,6 +801,41 @@ def test_compute_covariance_auto_reg(rank):
     )
 
 
+def test_shrunk_covariance_slogdet(monkeypatch):
+    """Ignore backend floating-point flags without changing shrinkage scores."""
+    sklearn_cov = pytest.importorskip("sklearn.covariance")
+    rng = np.random.default_rng(0)
+    data = rng.standard_normal((100, 2))
+    est = sklearn_cov.ShrunkCovariance().fit(data)
+    score = est.score(data)
+    slogdet = np.linalg.slogdet
+
+    def flagged_slogdet(matrix):
+        result = slogdet(matrix)
+        # Simulate spurious floating-point flags from Accelerate's LAPACK.
+        np.divide(1.0, 0.0)
+        np.multiply(1e300, 1e300)
+        np.divide(0.0, 0.0)
+        return result
+
+    monkeypatch.setattr(np.linalg, "slogdet", flagged_slogdet)
+    with _record_warnings() as warnings, np.errstate(all="raise"):
+        raw = RawArray(data.T, create_info(2, 100.0, "eeg"))
+        epochs = Epochs(
+            raw, make_fixed_length_events(raw), tmin=0, tmax=0.2, baseline=(0, 0.2)
+        )
+        cov = compute_covariance(
+            epochs, method="shrunk", method_params=dict(shrunk=dict(shrinkage=[0.1]))
+        )
+        assert not warnings
+        from mne.cov import _shrunk_covariance_scorer
+
+        assert_allclose(_shrunk_covariance_scorer(est, data), score)
+        est.precision_ = np.diag([1.0, 0.0])
+        assert _shrunk_covariance_scorer(est, data) == -np.inf
+    assert np.isfinite(cov.data).all()
+
+
 def _cov_rank(cov, info, proj=True):
     # ignore warnings about rank mismatches: sometimes we will intentionally
     # violate the computed/info assumption, such as when using SSS with
