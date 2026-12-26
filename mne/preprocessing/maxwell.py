@@ -391,7 +391,7 @@ def maxwell_filter(
 
         .. versionadded:: 0.12
     mag_scale : float | str
-        The magenetometer scale-factor used to bring the magnetometers
+        The magnetometer scale-factor used to bring the magnetometers
         to approximately the same order of magnitude as the gradiometers
         (default 100.), as they have different units (T vs T/m).
         Can be ``'auto'`` to use the reciprocal of the physical distance
@@ -1761,7 +1761,7 @@ def _sph_harm_norm(order, degree):
 
 
 def _concatenate_sph_coils(coils):
-    """Concatenate MEG coil parameters for spherical harmoncs."""
+    """Concatenate MEG coil parameters for spherical harmonics."""
     rs = np.concatenate([coil["r0_exey"] for coil in coils])
     wcoils = np.concatenate([coil["w"] for coil in coils])
     ezs = np.concatenate(
@@ -2894,7 +2894,7 @@ def find_bad_channels_maxwell(
         The array should be of shape (N, 10), holding the position
         parameters as returned by e.g. ``read_head_pos``.
     mag_scale : float | str
-        The magenetometer scale-factor used to bring the magnetometers
+        The magnetometer scale-factor used to bring the magnetometers
         to approximately the same order of magnitude as the gradiometers
         (default 100.), as they have different units (T vs T/m).
         Can be ``'auto'`` to use the reciprocal of the physical distance
@@ -3356,7 +3356,7 @@ def compute_maxwell_basis(
         How to deal with ill-conditioned SSS matrices. Can be ``"error"``
         (default), ``"warning"``, ``"info"``, or ``"ignore"``.
     mag_scale : float | str
-        The magenetometer scale-factor used to bring the magnetometers
+        The magnetometer scale-factor used to bring the magnetometers
         to approximately the same order of magnitude as the gradiometers
         (default 100.), as they have different units (T vs T/m).
         Can be ``'auto'`` to use the reciprocal of the physical distance

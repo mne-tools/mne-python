@@ -1509,8 +1509,9 @@ def _picks_to_idx(
         raise TypeError(msg)
     del extra_repr
     # Fast path: an integer ndarray with all values already in range needs no
-    # copy or further checks. This matters for callers resolving picks on
-    # every access (e.g., Raw.get_data in deep-learning training loops).
+    # further checks. This matters for callers resolving picks on every access
+    # (e.g., Raw.get_data in deep-learning training loops). We still return a
+    # copy so that callers storing the result do not alias the user's array.
     if picks.dtype.kind == "i" and len(picks):
         sorted_picks = np.unique(picks)
         if (
@@ -1520,6 +1521,7 @@ def _picks_to_idx(
         ):
             # Benchmark (64 ch EDF, picks=None per call): ~65 -> ~25 us saved
             # per resolve; scales with n_channels.
+            picks = picks.copy()
             if return_kind:
                 return picks, picked_ch_type_or_generic
             return picks

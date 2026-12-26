@@ -277,7 +277,7 @@ raw.plot_sensors()
 # To validate the positions were loaded correctly it is also possible to view
 # the location of the sources (red), detectors (black), and channels (white
 # lines and orange dots) in a 3D representation.
-# The ficiduals are marked in blue, green and red.
+# The fiducials are marked in blue, green and red.
 # See :ref:`tut-source-alignment` for more details.
 
 subjects_dir = mne.datasets.sample.data_path() / "subjects"

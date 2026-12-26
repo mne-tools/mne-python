@@ -39,6 +39,7 @@ def _unsupported(renderer):
     "backend",
     [
         pytest.param("pyvistaqt"),
+        pytest.param("offscreen"),
         pytest.param("foo", marks=pytest.mark.xfail(raises=ValueError)),
     ],
 )
@@ -46,6 +47,8 @@ def test_backend_environment_setup(backend, monkeypatch):
     """Test set up 3d backend based on env."""
     if backend == "pyvistaqt":
         pytest.importorskip("pyvistaqt")
+    elif backend == "offscreen":
+        pytest.importorskip("pyvista")
     monkeypatch.setenv("MNE_3D_BACKEND", backend)
     monkeypatch.setattr("mne.viz.backends.renderer.MNE_3D_BACKEND", None)
     assert os.environ["MNE_3D_BACKEND"] == backend  # just double-check
@@ -197,10 +200,11 @@ def test_3d_backend(renderer):
     # use tube
     rend.tube(origin=np.array([[0, 0, 0]]), destination=np.array([[0, 1, 0]]))
     _, tube = rend.tube(
-        origin=np.array([[1, 0, 0]]),
-        destination=np.array([[1, 1, 0]]),
-        scalars=np.array([[1.0, 1.0]]),
+        origin=np.array([[1, 0, 0], [2, 0, 0], [3, 0, 0]]),
+        destination=np.array([[1, 1, 0], [2, 1, 0], [3, 1, 0]]),
+        scalars=np.array([[1.0, 1.0], [2.0, 2.0], [3.0, 3.0]]),
     )
+    assert np.ptp(tube.points[:, 0]) > 1.5  # all tubes in one mesh
 
     # scalar bar
     rend.scalarbar(source=tube, title="Scalar Bar", bgcolor=[1, 1, 1])
@@ -324,7 +328,7 @@ def test_renderer(renderer, monkeypatch):
 
 def test_set_3d_backend_bad(monkeypatch, tmp_path):
     """Test that the error emitted when a bad backend name is used."""
-    match = "Allowed values are 'pyvistaqt', 'notebook', and 'notebook_js'"
+    match = "are 'pyvistaqt', 'notebook', 'offscreen', and 'notebook_js'"
     with pytest.raises(ValueError, match=match):
         set_3d_backend("invalid")
     with pytest.warns(
@@ -338,7 +342,7 @@ def test_set_3d_backend_bad(monkeypatch, tmp_path):
 
     monkeypatch.setattr("mne.viz.backends.renderer._reload_backend", fail)
     monkeypatch.setattr("mne.viz.backends.renderer.MNE_3D_BACKEND", None)
-    match = "Could not load any valid 3D.*\npyvistaqt: .*"
+    match = r"(?s)Could not load any valid 3D.*\npyvistaqt: .*offscreen"
     assert get_3d_backend() is None
     with pytest.raises(RuntimeError, match=match):
         _get_renderer()
@@ -448,6 +452,10 @@ def test_lite_primitives(renderer_lite):
     actor = rend.plotter.actors[-1]
     assert (actor["color"], actor["opacity"]) == ((1.0, 1.0, 1.0), 1.0)
     assert len(rend.plotter.actors) == 5
+    # with scalars each tube gets its own color from the colormap
+    rend.tube([[0.0, 0, 0]] * 2, [[1.0, 0, 0], [0, 2.0, 0]], scalars=[[0, 0], [1, 1]])
+    colors = rend.plotter.actors[-1]["mesh"]["Data"]
+    assert len(colors) == 2 and not np.array_equal(colors[0], colors[1])
 
 
 @pytest.mark.parametrize("mode", ("arrow", "cone", "cylinder", "sphere"))

@@ -590,6 +590,7 @@ def test_picks_to_idx():
     picks = np.arange(info["nchan"])
     # Array and list
     assert_array_equal(picks, _picks_to_idx(info, picks))
+    assert not np.shares_memory(_picks_to_idx(info, picks), picks)
     assert_array_equal(picks, _picks_to_idx(info, list(picks)))
     with pytest.raises(TypeError, match="data type float64 is invalid"):
         _picks_to_idx(info, 1.0)

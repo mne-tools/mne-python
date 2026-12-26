@@ -194,9 +194,15 @@ docdict["adjacency_clust_st1"] = _adjacency_clust_template.format(**st).format(*
 docdict["adjacency_clust_stn"] = _adjacency_clust_template.format(**st).format(**groups)
 
 docdict["adjust_dig_chpi"] = """
-adjust_dig : bool
+adjust_dig : bool | str
     If True, adjust the digitization locations used for fitting based on
-    the positions localized at the start of the file.
+    the positions localized at the start of the file. Coils that were not used
+    in the initial fit but were fit well are adjusted only when the summed
+    discrepancy over all coils exceeds the stored limit. If ``"per-coil"``,
+    adjust every such coil regardless of the total.
+
+    .. versionchanged:: 1.14
+       Added the ``"per-coil"`` option.
 """
 
 docdict["agg_fun_psd_topo"] = """
@@ -252,8 +258,9 @@ Specifically for each of the following we use:
         ``None``.
 - proj_id
         Zeros.
-- proc_history
-        Dates use the ``meas_date`` logic, and experimenter a default string.
+- proc_history, hpi_meas
+        Dates and IDs use the ``meas_date`` logic, and experimenter a default
+        string.
 - helium_info, device_info
         Dates use the ``meas_date`` logic, meta info uses defaults.
 
@@ -1370,10 +1377,10 @@ Valid values for ``mode`` are:
     sign-flip ensures that extracting time courses from the same label in
     similar STCs does not result in 180° direction/phase changes.
 - ``'auto'`` (default)
-    Uses ``'mean_flip'`` when a standard source estimate is applied, and
-    ``'mean'`` when a vector source estimate is supplied. Standard source
-    estimates include non-negative ones, for which ``'mean'`` is usually
-    preferable (see ``'mean_flip'`` above).
+    Uses ``'mean_flip'`` when a signed (or unknown) scalar surface or
+    subcortical source estimate is applied, and ``'mean'`` when a vector,
+    volume, or magnitude (``stc.is_magnitude is True``) source estimate is
+    supplied.
 - ``None``
     No aggregation is performed, and an array of shape ``(n_vertices, n_times)``
     is returned.
@@ -1672,7 +1679,7 @@ docdict["export_warning_note_raw"] = _export_warning_note_base.format("io.Raw")
 
 docdict["ext_order_chpi"] = """
 ext_order : int
-    The external order for SSS-like interfence suppression.
+    The external order for SSS-like interference suppression.
     The SSS bases are used as projection vectors during fitting.
 
     .. versionchanged:: 0.20
@@ -2079,7 +2086,7 @@ mode : {'pos', 'neg', 'abs'}
     be considered. If 'abs' absolute values will be considered.
     Defaults to 'abs'.
 vert_as_index : bool
-    Whether to return the vertex index (True) instead of of its ID
+    Whether to return the vertex index (True) instead of its ID
     (False, default).
 time_as_index : bool
     Whether to return the time index (True) instead of the latency
@@ -2401,6 +2408,15 @@ inversion : 'single' | 'matrix'
     Defaults to ``'matrix'``.
 """
 
+docdict["is_magnitude_stc"] = """
+is_magnitude : bool | None
+    Whether the source estimate values are orientation-free magnitudes such as
+    amplitudes, power, or envelopes (``True``), signed values whose sign
+    reflects the source orientation (``False``), or unknown (``None``).
+
+    .. versionadded:: 1.14
+"""
+
 docdict["item"] = """
 item : int | slice | array-like | str
 """
@@ -2539,17 +2555,14 @@ labels : list of str | None
     ``None``, all labels that are defined in the segmentation file are used.
 """
 docdict["labels_eltc"] = """
-labels : Label | BiHemiLabel | list | tuple | str | None
+labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
     If using a surface or mixed source space, this should be the
     :class:`~mne.Label`'s for which to extract the time course.
-    If working with whole-brain volume source estimates, this must be one of:
-
-    - a string path to a FreeSurfer atlas for the subject (e.g., their
-      'aparc.a2009s+aseg.mgz') to extract time courses for all volumes in the
-      atlas
-    - a two-element list or tuple, the first element being a path to an atlas,
-      and the second being a list or dict of ``volume_labels`` to extract
-      (see :func:`mne.setup_volume_source_space` for details).
+    If working with whole-brain volume source estimates, this must be a
+    :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
+    grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
+    or a two-element list or tuple of an atlas path and the ``volume_labels`` to
+    extract, is deprecated.
 
     Each structure of a :func:`mne.setup_subcortical_source_space` source space
     adds one time course after those of the labels, extracted using ``mode`` like
@@ -2559,7 +2572,8 @@ labels : Label | BiHemiLabel | list | tuple | str | None
        Support for volume source estimates.
 
     .. versionchanged:: 1.14
-       Support for subcortical surface source spaces.
+       Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
+       Atlas paths and (atlas, volume_labels) pairs are deprecated.
 """
 docdict["layout_scale"] = """
 layout_scale : float
@@ -2621,7 +2635,7 @@ loose : float | 'auto' | dict
 
 docdict["mag_scale_maxwell"] = """
 mag_scale : float | str
-    The magenetometer scale-factor used to bring the magnetometers
+    The magnetometer scale-factor used to bring the magnetometers
     to approximately the same order of magnitude as the gradiometers
     (default 100.), as they have different units (T vs T/m).
     Can be ``'auto'`` to use the reciprocal of the physical distance
@@ -2870,6 +2884,14 @@ method : str
     respectively.
 """
 
+docdict["method_stc"] = """
+method : str | None
+    The inverse or estimation method used to compute the source estimate
+    (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+    .. versionadded:: 1.14
+"""
+
 _method_tfr_template = """
 method : ``'morlet'`` | ``'multitaper'``{literals} | None
     Spectrotemporal power estimation method. ``'morlet'`` uses Morlet wavelets,
@@ -2952,7 +2974,7 @@ docdict["mri_resolution_eltc"] = """
 mri_resolution : bool
     If True (default), the volume source space will be upsampled to the
     original MRI resolution via trilinear interpolation before the atlas values
-    are extracted. This ensnures that each atlas label will contain source
+    are extracted. This ensures that each atlas label will contain source
     activations. When False, only the original source space points are used,
     and some atlas labels thus may not contain any source space vertices.
 
@@ -3221,6 +3243,17 @@ on_bad_hpi_match : str
     Can be ``'raise'`` to raise an error, ``'warn'`` (default) to emit a warning, or
     ``'ignore'`` to ignore when there is poor matching of HPI coordinates (>10mm
     difference) for device - head transform.
+"""
+
+docdict["on_bad_mode_eltc"] = """
+on_bad_mode : 'raise' | 'warn' | 'ignore'
+    What to do if ``mode`` is incompatible with the source estimate's
+    ``is_magnitude`` attribute (for example, ``mode='mean_flip'`` or
+    ``mode='pca_flip'`` when ``stc.is_magnitude is True``). Can be ``'raise'``
+    (default) to raise an error, ``'warn'`` to emit a warning, or ``'ignore'``
+    to ignore.
+
+    .. versionadded:: 1.14
 """
 
 docdict["on_baseline_ica"] = """
@@ -4144,6 +4177,15 @@ res : int
     The resolution of the topomap image (number of pixels along each side).
 """
 
+docdict["return_generator_psd"] = """
+return_generator : bool
+    If ``True``, return the spectra as a generator over the first dimension of
+    ``x``. This avoids holding the spectra of all items in memory at once. Has no
+    effect if ``x`` is 1-D array of shape ``(times, )``.
+
+    .. versionadded:: 1.14
+"""
+
 docdict["return_pca_vars_pctf"] = """
 return_pca_vars : bool
     Whether or not to return the explained variances across the specified
@@ -4688,7 +4730,7 @@ docdict["stcs_pctf"] = """
 stcs : instance of SourceEstimate | list of instances of SourceEstimate
     The PSFs or CTFs as STC objects. All PSFs/CTFs will be returned as
     successive samples in STC objects, in the order they are specified
-    in idx. STCs for different labels willbe returned as a list.
+    in idx. STCs for different labels will be returned as a list.
     If resmat was computed with n_orient_inv==3 for CTFs or
     n_orient_fwd==3 for PSFs then 3 functions per vertex will be returned
     as successive samples (i.e. one function per orientation).
@@ -5611,7 +5653,7 @@ def copy_function_doc_to_method_doc_static(source):
 def copy_doc(source):
     """Copy the docstring from another function (decorator).
 
-    The docstring of the source function is prepepended to the docstring of the
+    The docstring of the source function is prepended to the docstring of the
     function wrapped by this decorator.
 
     This is useful when inheriting from a class and overloading a method. This
@@ -5672,7 +5714,7 @@ def _copy_doc(source, func):
 def copy_function_doc_to_method_doc(source):
     """Use the docstring from a function as docstring for a method.
 
-    The docstring of the source function is prepepended to the docstring of the
+    The docstring of the source function is prepended to the docstring of the
     function wrapped by this decorator. Additionally, the first parameter
     specified in the docstring of the source function is removed in the new
     docstring.

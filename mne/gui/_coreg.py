@@ -65,7 +65,7 @@ from ..viz._3d import (
     _plot_mri_fiducials,
     _plot_sensors_3d,
 )
-from ..viz.backends._utils import _qt_block, _qt_safe_window
+from ..viz.backends._utils import _check_window_backend, _qt_block, _qt_safe_window
 from ..viz.utils import safe_event
 
 
@@ -183,6 +183,8 @@ class CoregistrationUI(HasTraits):
         The opacity of the sensors between ``0`` and ``1``. Defaults to ``1.``.
     trans : path-like | Transform
         The Head<->MRI transform or the path to its FIF file (``"-trans.fif"``).
+        A path is also used as the default file name when saving the transform.
+        If the file does not exist yet, it is only used for saving.
     size : tuple
         The dimensions (width, height) of the rendering view. The default is
         ``(800, 600)``.
@@ -290,7 +292,9 @@ class CoregistrationUI(HasTraits):
     ):
         from matplotlib.colors import to_rgb
 
-        from ..viz.backends.renderer import _get_renderer
+        from ..viz.backends.renderer import _get_3d_backend, _get_renderer
+
+        _check_window_backend(_get_3d_backend(), "The coregistration GUI")
 
         def _get_default(var, val):
             return var if var is not None else val
@@ -421,6 +425,11 @@ class CoregistrationUI(HasTraits):
         self._set_icp_fid_match(self._defaults["icp_fid_match"])
 
         # configure UI
+        self._trans_file = None
+        if trans is not None and not isinstance(trans, Transform):
+            self._trans_file = Path(trans).expanduser().absolute()
+            if not self._trans_file.is_file():
+                trans = None  # only used as the default path for saving
         self._reset_fitting_parameters()
         self._configure_dialogs()
         self._configure_status_bar()
@@ -2143,7 +2152,7 @@ class CoregistrationUI(HasTraits):
             tooltip="Save the transform file to disk",
             layout=save_trans_layout,
             filter_="Head->MRI transformation (*-trans.fif *_trans.fif)",
-            initial_directory=self._info_file.parent,
+            initial_directory=self._trans_file or self._info_file.parent,
         )
         self._widgets["load_trans"] = self._renderer._dock_add_file_button(
             name="load_trans",

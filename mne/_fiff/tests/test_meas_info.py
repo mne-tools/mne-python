@@ -823,13 +823,17 @@ def _test_anonymize_info(base_info, tmp_path):
     delta_t = timedelta(days=3653)
 
     def _adjust_back(e_i, dt):
-        for key in ("file_id", "meas_id"):
-            value = e_i.get(key)
+        id_dicts = [e_i.get("file_id"), e_i.get("meas_id")] + [
+            hm.get(k)
+            for hm in e_i.get("hpi_meas") or ()
+            for k in ("block_id", "parent_id")
+        ]
+        for value in id_dicts:
             if value is not None:
                 assert "msecs" not in value
-                tmp = _add_timedelta_to_stamp((value["secs"], value["usecs"]), -dt)
-                value["secs"] = tmp[0]
-                value["usecs"] = tmp[1]
+                value["secs"], value["usecs"] = _add_timedelta_to_stamp(
+                    (value["secs"], value["usecs"]), -dt
+                )
                 value["machid"][:] = 0
         e_i["helium_info"]["meas_date"] -= dt
         ds = int(round(dt.total_seconds()))
@@ -837,7 +841,10 @@ def _test_anonymize_info(base_info, tmp_path):
             e_i["proc_history"][0]["date"][0] - ds,
             e_i["proc_history"][0]["date"][1],
         )
-        e_i["proc_history"][0]["block_id"]["secs"] -= ds
+        for key in ("block_id", "parent_file_id", "parent_block_id"):
+            value = e_i["proc_history"][0][key]
+            value["secs"] -= ds
+            value["machid"][:] = 0
 
     _adjust_back(exp_info, delta_t)
 
@@ -933,10 +940,18 @@ def _test_anonymize_info(base_info, tmp_path):
         for var in (
             exp_info_3["file_id"],
             exp_info_3["meas_id"],
-            exp_info_3["proc_history"][0]["block_id"],
+            *(
+                exp_info_3["proc_history"][0][k]
+                for k in ("block_id", "parent_file_id", "parent_block_id")
+            ),
+            *(
+                hm[k]
+                for hm in exp_info_3.get("hpi_meas") or ()
+                for k in ("block_id", "parent_id")
+                if k in hm
+            ),
         ):
-            var["secs"] = DATE_NONE[0]
-            var["usecs"] = DATE_NONE[1]
+            var["secs"], var["usecs"] = DATE_NONE
         exp_info_3["subject_info"].pop("birthday", None)
         exp_info_3["proc_history"][0]["date"] = DATE_NONE
 
@@ -1029,14 +1044,12 @@ def _complete_info(info):
         info["proj_name"] = "h"
         info["utc_offset"] = "+01:00"
         d = (1717707794, 2)
+        block_id = dict(version=4, machid=np.ones(2, int), secs=d[0], usecs=d[1])
         info["proc_history"] = [
             dict(
-                block_id=dict(
-                    version=4,
-                    machid=np.ones(2, int),
-                    secs=d[0],
-                    usecs=d[1],
-                ),
+                block_id=block_id,
+                parent_file_id={**block_id, "machid": np.ones(2, int)},
+                parent_block_id={**block_id, "machid": np.ones(2, int)},
                 experimenter="j",
                 max_info=dict(
                     max_st=dict(),
@@ -1117,7 +1130,7 @@ def test_anonymize(tmp_path):
 
 
 @pytest.mark.parametrize("daysback", [None, 28826])
-def test_anonymize_with_io(tmp_path, daysback):
+def test_anonymize_with_io(tmp_path, daysback, monkeypatch):
     """Test that IO does not break anonymization and all fields."""
     raw = read_raw_fif(raw_fname).crop(0, 1)
     _complete_info(raw.info)
@@ -1141,10 +1154,40 @@ def test_anonymize_with_io(tmp_path, daysback):
     record = raw2.info["proc_history"][0]
     assert (record["block_id"]["secs"], record["block_id"]["usecs"]) == DATE_NONE
     assert record["date"] == DATE_NONE
+    for hpi_meas in raw2.info["hpi_meas"]:
+        for key in ("block_id", "parent_id"):
+            assert_array_equal(hpi_meas[key]["machid"], [0, 0])
+    monkeypatch.setattr("uuid.getnode", lambda: 0x123456789ABC)
     raw2.save(temp_path, overwrite=True)
     raw3 = read_raw_fif(temp_path)
+    assert raw3.info["file_id"]["machid"].astype(">i4").tobytes() == bytes.fromhex(
+        "123456789abc0000"
+    )
     d = object_diff(raw2.info, raw3.info)
     assert d == "['file_id']['machid'] array mismatch\n"
+
+
+def test_anonymize_nested_id_overflow():
+    """Test that nested IDs that would overflow become DATE_NONE."""
+    info = read_info(raw_fname)
+    _complete_info(info)
+    i4_min = np.iinfo(">i4").min
+    nested = [
+        *(info["proc_history"][0][k] for k in ("block_id", "parent_block_id")),
+        *(hm["block_id"] for hm in info["hpi_meas"]),
+    ]
+    assert len(nested) > 2
+    for value in nested:
+        value["secs"] = i4_min + 10
+    file_secs = info["file_id"]["secs"]
+    anonymize_info(info, daysback=1)
+    for value in nested:
+        assert (value["secs"], value["usecs"]) == DATE_NONE
+    assert info["file_id"]["secs"] == file_secs - 86400
+    # top-level IDs still raise
+    info["file_id"]["secs"] = i4_min + 10
+    with pytest.raises(RuntimeError, match="daysback parameter was too large"):
+        anonymize_info(info, daysback=1)
 
 
 @testing.requires_testing_data

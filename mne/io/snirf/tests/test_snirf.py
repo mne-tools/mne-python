@@ -309,6 +309,18 @@ def test_snirf_nonstandard(tmp_path):
 
     with h5py.File(fname, "r+") as f:
         f.create_dataset("nirs/metaDataTags/MNE_coordFrame", data=[1])
+        # UTC offset
+        del f["nirs/metaDataTags/MeasurementDate"]
+        del f["nirs/metaDataTags/MeasurementTime"]
+        f["nirs/metaDataTags/MeasurementDate"] = [b"2023-11-22"]
+        f["nirs/metaDataTags/MeasurementTime"] = [b"14:19:51.0+01:00"]
+    raw = read_raw_snirf(fname)
+    want = datetime.datetime(2023, 11, 22, 13, 19, 51, tzinfo=datetime.UTC)
+    assert raw.info["meas_date"] == want
+    # UTC offset without fractional seconds
+    with h5py.File(fname, "r+") as f:
+        f["nirs/metaDataTags/MeasurementTime"][0] = b"14:19:51+01:00"
+    assert read_raw_snirf(fname).info["meas_date"] == want
 
 
 @requires_testing_data
@@ -537,8 +549,8 @@ def test_snirf_kernel_basic(kind, shape, fname):
     assert np.sum(bad_nans) == 0
 
     assert len(raw.annotations.description) == 8
-    assert raw.annotations.onset[0] == 4.988107
-    assert raw.annotations.onset[1] == 5.988107
+    assert raw.annotations.onset[0] == 4.988107204437256
+    assert raw.annotations.onset[1] == 5.988107204437256
     assert raw.annotations.description[0] == "StartBlock"
     assert raw.annotations.description[1] == "StartTrial"
 

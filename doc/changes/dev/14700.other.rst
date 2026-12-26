@@ -1,0 +1,1 @@
+Whitespace fixes to the cortical signal suppression example, by `Purvajit Patil`_.

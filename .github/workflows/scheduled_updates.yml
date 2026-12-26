@@ -60,13 +60,13 @@ jobs:
         timeout-minutes: 10
         with:
           detached: true
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: ">=0.9"
           activate-environment: true
           python-version: "3.14"  # keep in sync with `tool.ty.environment` in pyproject.toml
       - name: Install dependencies
-        run: uv pip install -e . packaging requests tomlkit prek
+        run: uv pip install -e . --group tools
       - name: Update tracked dependencies
         if: matrix.id == 'spec_zero'
         uses: mne-tools/mne-tools/actions/spec-zero-update-versions@main
@@ -83,7 +83,7 @@ jobs:
             echo "dirty=true" >> $GITHUB_OUTPUT
           fi
         id: status
-      - uses: j178/prek-action@v3.1.1
+      - uses: j178/prek-action@v3.1.2
         if: steps.status.outputs.dirty == 'true'
       - name: Create PR
         env:

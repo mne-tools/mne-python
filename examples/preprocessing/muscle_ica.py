@@ -75,7 +75,7 @@ ica.plot_properties(raw, picks=muscle_idx, log_scale=True)
 blink_idx = [0]
 heartbeat_idx = [5]
 ica.apply(raw, exclude=blink_idx + heartbeat_idx)
-ica.plot_overlay(raw, exclude=muscle_idx)
+ica.plot_overlay(raw, exclude=muscle_idx, mode="browser")
 
 # %%
 # Finally, let's try an automated algorithm to find muscle components

@@ -1,7 +1,6 @@
 name: Bot auto-merge
 on:  # yamllint disable-line rule:truthy
-  pull_request_target:
-    types: [opened]
+  pull_request
 
 permissions:
   contents: write

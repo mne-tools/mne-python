@@ -178,7 +178,7 @@ mne.preprocessing.eyetracking.interpolate_blinks(
 # --------------------------------------------
 #
 # In this experiment, a photodiode attached to the display screen was connected to both
-# the EEG and eye-tracking systems. The photodiode was triggered by the the light flash
+# the EEG and eye-tracking systems. The photodiode was triggered by the light flash
 # stimuli, causing a signal to be sent to both systems simultaneously, signifying the
 # onset of the flash. The photodiode signal was recorded as a digital input channel in
 # the EEG and eye-tracking data. MNE loads these data as a :term:`stim channel`.

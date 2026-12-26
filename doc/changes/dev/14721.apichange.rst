@@ -1,0 +1,1 @@
+Passing an atlas path or an ``(atlas, volume_labels)`` pair as ``labels`` to :func:`mne.extract_label_time_course`, :meth:`mne.VolSourceEstimate.extract_label_time_course` and :func:`mne.labels_to_stc` is deprecated and will be removed in MNE 1.15; pass :class:`mne.VolLabel` instances from :func:`mne.read_vol_labels` instead, by `Payam Sadeghi-Shabestari`_.

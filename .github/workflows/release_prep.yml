@@ -12,9 +12,9 @@ on:  # yamllint disable-line rule:truthy
         options: [minor, major, patch]
         default: minor
 
-permissions:
-  contents: read
+permissions: {}
 
+# Actions here are pinned to commit SHAs (enforced by .github/zizmor-release.yml)
 jobs:
   prep:
     runs-on: ubuntu-latest
@@ -27,11 +27,13 @@ jobs:
       KIND: ${{ inputs.kind }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: true
           fetch-depth: 0  # for the tags, the maint branches, and git shortlog
-      - uses: actions/setup-python@v7.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: tools/.python-version
       - run: sudo apt-get update -q && sudo apt-get install -yq pandoc
       - name: Choose the version and check out its branch
         run: |

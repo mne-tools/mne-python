@@ -769,6 +769,10 @@ class BaseSpectrum(ContainsMixin, UpdateChannelsMixin):
         # so we do it manually to save compute time if any are invalid.
         psd_funcs = dict(welch=psd_array_welch, multitaper=psd_array_multitaper)
         _check_method_kwargs(psd_funcs[method], method_kw, msg=f'PSD method "{method}"')
+        if method_kw.get("return_generator", False):
+            raise ValueError(
+                "`return_generator=True` is not supported with `compute_psd()` methods."
+            )
         self._psd_func = partial(psd_funcs[method], remove_dc=remove_dc, **method_kw)
 
         # apply proj if desired
@@ -1208,10 +1212,7 @@ class BaseSpectrum(ContainsMixin, UpdateChannelsMixin):
         # Must nest this _mpl_figure import because of the BACKEND global
         # stuff
         from ..viz._mpl_figure import _line_figure, _split_picks_by_type
-        from ..viz.utils import (
-            _plot_psd,
-            plt_show,
-        )
+        from ..viz.utils import _plot_psd, plt_show
 
         # arg checking
         ci = _check_ci(ci)
@@ -1338,9 +1339,7 @@ class BaseSpectrum(ContainsMixin, UpdateChannelsMixin):
             Figure distributing one image per channel across sensor topography.
         """
         from ..viz.topo import _plot_timeseries, _plot_timeseries_unified, _plot_topo
-        from ..viz.utils import (
-            plt_show,
-        )
+        from ..viz.utils import plt_show
 
         if layout is None:
             layout = find_layout(self.info)
@@ -1652,10 +1651,7 @@ class BaseSpectrum(ContainsMixin, UpdateChannelsMixin):
             _prepare_topomap_plot,
             plot_psds_topomap,
         )
-        from ..viz.utils import (
-            _get_plot_ch_type,
-            _prepare_sensor_names,
-        )
+        from ..viz.utils import _get_plot_ch_type, _prepare_sensor_names
 
         ch_type = _get_plot_ch_type(self, ch_type)
         if units is None:
@@ -1902,9 +1898,7 @@ class BaseSpectrum(ContainsMixin, UpdateChannelsMixin):
             Mapping from channel type to a string representation of the units
             for that channel type.
         """
-        from ..viz.utils import (
-            _format_units_psd,
-        )
+        from ..viz.utils import _format_units_psd
 
         units = _handle_default("si_units", None)
         return {
@@ -2528,9 +2522,7 @@ class EpochsSpectrum(BaseSpectrum, GetEpochsMixin):
         spectrum : instance of Spectrum
             The aggregated spectrum object.
         """
-        from ..viz.utils import (
-            _make_combine_callable,
-        )
+        from ..viz.utils import _make_combine_callable
 
         _validate_type(method, ("str", "callable"), "method")
         method = _make_combine_callable(

@@ -169,7 +169,7 @@ def test_find_centroid():
     pos = montage.get_positions()
     assert pos["coord_frame"] == "head"
 
-    # look for centroid between T7 and TP7, an average in spehrical coordinate
+    # look for centroid between T7 and TP7, an average in spherical coordinate
     # fails and places the average on the wrong side of the head between T8 and
     # TP8
     ch_names = ["T7", "TP7"]

@@ -18,6 +18,7 @@ from ...utils import (
     _validate_type,
     fill_doc_static,
 )
+from ..backends._utils import _check_window_backend
 from ..ui_events import (
     PlaybackSpeed,
     VertexSelect,
@@ -67,6 +68,7 @@ class _TimeViewerMixin:
         an entry from that menu switches which overlay's ``fmin`` / ``fmid``
         / ``fmax`` sliders and smoothing control are active.
         """
+        _check_window_backend(self._renderer._kind)
         if self.time_viewer:
             return
         if not self._all_data:
@@ -581,6 +583,8 @@ class _TimeViewerMixin:
             modes = [
                 m for m in modes if m not in self.default_label_extract_modes["src"]
             ]
+        if stc.is_magnitude:  # flip modes are invalid for magnitudes
+            modes = [m for m in modes if m not in ("mean_flip", "pca_flip")]
         self.label_extract_mode = modes[-1]
         if self.traces_mode == "vertex":
             _set_annot("None")

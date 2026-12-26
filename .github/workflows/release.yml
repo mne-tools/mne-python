@@ -7,24 +7,28 @@ on:  # yamllint disable-line rule:truthy
   push:
     branches: ["main", "maint/*"]
 
-permissions:
-  contents: read
+permissions: {}
 
+# Actions here are pinned to commit SHAs (enforced by .github/zizmor-release.yml)
 jobs:
   package:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-python@v7.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: tools/.python-version
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip packaging build twine
       - run: python -m build --sdist --wheel
       - run: twine check --strict dist/*
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: dist
           path: dist
@@ -39,12 +43,14 @@ jobs:
       name: pypi
       url: https://pypi.org/p/mne
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: dist
           path: dist
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
         if: github.event_name == 'release'
+        with:
+          print-hash: true
 
   # Asks the conda-forge bot to open the version-bump PR on the feedstock right
   # away rather than waiting for its next scheduled scan
@@ -77,7 +83,7 @@ jobs:
       BRANCH: ${{ github.ref_name }}
       SHA: ${{ github.sha }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
       - name: Draft the release if this commit sets a new version
@@ -122,7 +128,7 @@ jobs:
       TAG: ${{ github.event.release.tag_name }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: main
           persist-credentials: true
@@ -179,7 +185,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.event.release.tag_name }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.event.release.tag_name }}
           persist-credentials: true

@@ -13,13 +13,19 @@ from pathlib import Path
 import numpy as np
 from scipy import linalg
 
-from ._freesurfer import get_volume_labels_from_aseg
+from ._freesurfer import (
+    _check_mri,
+    _get_mri_info_data,
+    get_volume_labels_from_aseg,
+    read_freesurfer_lut,
+)
 from .fixes import _safe_svd
 from .morph_map import read_morph_map
 from .parallel import parallel_func
 from .source_estimate import (
     SourceEstimate,
     VolSourceEstimate,
+    _atlas_to_vol_labels,
     _center_of_mass,
     _volume_labels,
     extract_label_time_course,
@@ -27,6 +33,7 @@ from .source_estimate import (
 )
 from .source_space._source_space import (
     SourceSpaces,
+    _check_volume_labels,
     _ensure_src,
     add_source_space_distances,
 )
@@ -39,10 +46,12 @@ from .surface import (
     mesh_edges,
     read_surface,
 )
+from .transforms import _ensure_trans
 from .utils import (
     _check_fname,
     _check_option,
     _check_subject,
+    _ensure_int,
     _import_nibabel,
     _legacy_rng,
     _validate_type,
@@ -175,8 +184,20 @@ def _n_colors(n, bytes_=False, cmap="hsv"):
     return colors
 
 
+class BaseLabel:
+    """Base class for anatomical regions of interest (labels).
+
+    .. warning:: This class should not be instantiated directly. Use, e.g.,
+                 :class:`~mne.Label` or :class:`~mne.BiHemiLabel` instead.
+
+    Notes
+    -----
+    .. versionadded:: 1.14
+    """
+
+
 @fill_doc_static("subject_label", "verbose")
-class Label:
+class Label(BaseLabel):
     """A FreeSurfer/MNE label with vertices restricted to one hemisphere.
 
     Labels can be combined with the ``+`` operator:
@@ -906,7 +927,7 @@ class Label:
             it could be any vertex from surf. If an array of int, the
             returned vertex will come from that array. If instance of
             SourceSpaces (as of 0.13), the returned vertex will be from
-            the given source space. For most accuruate estimates, do not
+            the given source space. For most accurate estimates, do not
             restrict vertices.
         subjects_dir : path-like | None
             The path to the directory containing the FreeSurfer subjects
@@ -1080,7 +1101,7 @@ def _get_label_src(label, src):
     return hemi_src
 
 
-class BiHemiLabel:
+class BiHemiLabel(BaseLabel):
     """A freesurfer/MNE label with vertices in both hemispheres.
 
     Parameters
@@ -1201,6 +1222,145 @@ class BiHemiLabel:
         else:
             name = f"{self.name} - {other.name}"
             return BiHemiLabel(lh, rh, name, self.color)
+
+
+class VolLabel(BaseLabel):
+    """A region of an MRI volume, such as a structure of ``aseg.mgz``.
+
+    Parameters
+    ----------
+    voxel_indices : ndarray of int, shape (n_voxels,)
+        The flat indices of the region's voxels in the MRI volume of shape
+        ``mri_shape``, in Fortran order. The (i, j, k) voxel indices are
+        ``np.unravel_index(voxel_indices, mri_shape, order="F")``. These index the
+        MRI volume, not the source space grid, so they are not comparable to
+        ``stc.vertices`` or ``src[0]["vertno"]``.
+    mri_shape : tuple of int
+        The shape of the MRI volume the voxel indices refer to.
+    vox_mri_t : instance of Transform
+        The transformation from MRI voxels to FreeSurfer MRI surface RAS
+        coordinates (in meters).
+    name : str
+        The name of the region.
+    subject : str | None
+        The subject the MRI volume belongs to.
+
+    Attributes
+    ----------
+    voxel_indices : ndarray of int, shape (n_voxels,)
+        The flat Fortran-order indices of the region's voxels in the MRI volume.
+    mri_shape : tuple of int
+        The shape of the MRI volume.
+    vox_mri_t : instance of Transform
+        The transformation from MRI voxels to MRI surface RAS coordinates.
+    name : str
+        The name of the region.
+    subject : str | None
+        The subject the MRI volume belongs to.
+
+    See Also
+    --------
+    read_vol_labels
+
+    Notes
+    -----
+    Volume labels are typically created with :func:`mne.read_vol_labels`.
+    Currently, they can be used with :func:`mne.extract_label_time_course` for
+    volume source spaces.
+
+    .. versionadded:: 1.14
+    """
+
+    def __init__(self, voxel_indices, mri_shape, vox_mri_t, *, name="", subject=None):
+        voxel_indices = np.asarray(voxel_indices)
+        mri_shape = tuple(_ensure_int(s, "mri_shape") for s in mri_shape)
+        if len(mri_shape) != 3:
+            raise ValueError(f"mri_shape must have 3 elements, got {mri_shape}")
+        if voxel_indices.ndim != 1 or voxel_indices.dtype.kind not in "iu":
+            raise ValueError(
+                "voxel_indices must be a 1D integer array, got "
+                f"{voxel_indices.dtype} array of shape {voxel_indices.shape}"
+            )
+        if not ((voxel_indices >= 0) & (voxel_indices < np.prod(mri_shape))).all():
+            raise ValueError(f"voxel_indices must be within mri_shape {mri_shape}")
+        _validate_type(name, str, "name")
+        _validate_type(subject, (str, None), "subject")
+        self.voxel_indices = voxel_indices
+        self.mri_shape = mri_shape
+        self.vox_mri_t = _ensure_trans(vox_mri_t, "mri_voxel", "mri")
+        self.name = name
+        self.subject = subject
+
+    def __repr__(self):  # noqa: D105
+        name = "unknown, " if self.subject is None else self.subject + ", "
+        return f"<VolLabel | {name}{self.name!r} : {len(self.voxel_indices)} voxels>"
+
+
+@fill_doc_static("subjects_dir")
+def read_vol_labels(
+    subject, segmentation="aseg.mgz", volume_labels=None, *, subjects_dir=None
+):
+    """Read volume labels from a segmentation.
+
+    Parameters
+    ----------
+    subject : str
+        The FreeSurfer subject name.
+    segmentation : path-like
+        A file name in the subject's ``mri`` directory or a path to a segmentation
+        file.
+    volume_labels : str | list of str | dict | None
+        The regions to read. Names are looked up in the FreeSurfer lookup table,
+        which requires a ``*aseg.mgz`` segmentation; a dict mapping names to
+        segmentation values works for any segmentation. If ``None``, all regions
+        of the FreeSurfer lookup table present in the segmentation are read,
+        except the background (value 0, ``"Unknown"``).
+    subjects_dir : path-like | None
+        The path to the directory containing the FreeSurfer subjects
+        reconstructions. If ``None``, defaults to the ``SUBJECTS_DIR`` environment
+        variable.
+
+    Returns
+    -------
+    labels : list of VolLabel
+        The volume labels, one per region.
+
+    See Also
+    --------
+    VolLabel
+    read_labels_from_annot
+
+    Notes
+    -----
+    .. versionadded:: 1.14
+    """
+    fname = _check_mri(segmentation, subject, subjects_dir)
+    vol_info = _get_mri_info_data(str(fname), data=True)
+    data = vol_info["data"]
+    if data.dtype.kind == "f":  # MGZ is usually "i"
+        finite = data[np.isfinite(data)]
+        if not (finite == np.round(finite)).all():
+            raise RuntimeError(
+                f"Non-integer values present in {op.basename(fname)}, cannot create "
+                "labels"
+            )
+    if volume_labels is None:
+        values = np.unique(data)
+        volume_labels = {
+            k: v for k, v in read_freesurfer_lut()[0].items() if v != 0 and v in values
+        }
+    volume_labels = _check_volume_labels(volume_labels, fname, name="volume_labels")
+    flat = data.ravel(order="F")
+    return [
+        VolLabel(
+            np.flatnonzero(flat == value),
+            data.shape,
+            vol_info["vox_mri_t"],
+            name=name,
+            subject=subject,
+        )
+        for name, value in volume_labels.items()
+    ]
 
 
 @verbose_static("subject_label")
@@ -2267,7 +2427,7 @@ def _read_annot_cands(dir_name, raise_error=True):
 def _get_annot_fname(annot_fname, subject, hemi, parc, subjects_dir):
     """Get the .annot filenames and hemispheres."""
     if annot_fname is not None:
-        # we use use the .annot file specified by the user
+        # we use the .annot file specified by the user
         hemis = [op.basename(annot_fname)[:2]]
         if hemis[0] not in ["lh", "rh"]:
             raise ValueError(
@@ -2560,17 +2720,14 @@ def labels_to_stc(
 
     Parameters
     ----------
-    labels : Label | BiHemiLabel | list | tuple | str | None
+    labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
         If using a surface or mixed source space, this should be the
         :class:`~mne.Label`'s for which to extract the time course.
-        If working with whole-brain volume source estimates, this must be one of:
-
-        - a string path to a FreeSurfer atlas for the subject (e.g., their
-          'aparc.a2009s+aseg.mgz') to extract time courses for all volumes in the
-          atlas
-        - a two-element list or tuple, the first element being a path to an atlas,
-          and the second being a list or dict of ``volume_labels`` to extract
-          (see :func:`mne.setup_volume_source_space` for details).
+        If working with whole-brain volume source estimates, this must be a
+        :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
+        grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
+        or a two-element list or tuple of an atlas path and the ``volume_labels`` to
+        extract, is deprecated.
 
         Each structure of a :func:`mne.setup_subcortical_source_space` source space
         adds one time course after those of the labels, extracted using ``mode`` like
@@ -2580,7 +2737,8 @@ def labels_to_stc(
            Support for volume source estimates.
 
         .. versionchanged:: 1.14
-           Support for subcortical surface source spaces.
+           Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
+           Atlas paths and (atlas, volume_labels) pairs are deprecated.
     values : ndarray, shape (n_labels, ...)
         The values in each label. Can be 1D or 2D.
     tmin : float
@@ -3274,7 +3432,8 @@ def volume_label_adjacency(src, subject, subjects_dir, *, aseg="auto", labels=No
     if labels is None:
         labels = get_volume_labels_from_aseg(aseg)
 
-    vol_labels = _volume_labels(src, (aseg, labels), mri_resolution=False)
+    vol_labels = _atlas_to_vol_labels((aseg, labels), src._subject)
+    vol_labels = _volume_labels(src, vol_labels, mri_resolution=False)
     src_adjacency = spatial_src_adjacency(src)
     label_src_ind = [
         np.searchsorted(src[0]["vertno"], label.vertices) for label in vol_labels

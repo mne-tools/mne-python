@@ -102,6 +102,27 @@ _src_kind_dict = {
 }
 
 
+def _is_subcortical(s):
+    """Check if a source space is a subcortical surface one."""
+    return (
+        s.get("type") == "surf"
+        and s.get("id", FIFF.FIFFV_MNE_SURF_UNKNOWN)
+        >= FIFF.FIFFV_MNE_SURF_SUBCORTICAL_OFFSET
+    )
+
+
+def _subcortical_head_mri_t(src, trans):
+    """Get the head->MRI transform if subcortical source spaces are in head coords."""
+    if not any(s["coord_frame"] == FIFF.FIFFV_COORD_HEAD for s in src):
+        return None
+    if trans is None:
+        raise ValueError(
+            "The subcortical source spaces are in head coordinates, so the "
+            "head<->MRI transform must be provided with the trans parameter"
+        )
+    return _get_trans(trans, "head", "mri")[0]
+
+
 class SourceSpaces(list):
     """Represent a list of source space.
 
@@ -301,7 +322,6 @@ class SourceSpaces(list):
     @property
     def kind(self):
         types = list()
-        ids = list()
         for si, s in enumerate(self):
             _validate_type(s, dict, f"source_spaces[{si}]")
             types.append(s.get("type", None))
@@ -310,12 +330,8 @@ class SourceSpaces(list):
                 types[-1],
                 ("surf", "discrete", "vol"),
             )
-            ids.append(s.get("id", FIFF.FIFFV_MNE_SURF_UNKNOWN))
         n = len(types)
-        is_subcortical = [
-            t == "surf" and i >= FIFF.FIFFV_MNE_SURF_SUBCORTICAL_OFFSET
-            for t, i in zip(types, ids)
-        ]
+        is_subcortical = [_is_subcortical(s) for s in self]
         leading_surf_pair = n >= 2 and types[0] == "surf" and types[1] == "surf"
         leading_subcortical_pair = (
             leading_surf_pair and is_subcortical[0] and is_subcortical[1]
@@ -369,8 +385,8 @@ class SourceSpaces(list):
         brain : bool | str
             If True, show the brain surfaces. Can also be a str for
             surface type (e.g., ``'pial'``, same as True). Default is None,
-            which means ``'white'`` for surface source spaces and ``False``
-            otherwise.
+            which means ``'white'`` if there are cortical surface source spaces
+            and ``False`` otherwise.
         skull : bool | str | list of str | list of dict | None
             Whether to plot skull surface. If string, common choices would be
             ``'inner_skull'``, or ``'outer_skull'``. Can also be a list to plot
@@ -378,8 +394,8 @@ class SourceSpaces(list):
             contain the complete surface info (such as you get from
             :func:`mne.make_bem_model`). True is an alias of 'outer_skull'.
             The subjects bem and bem/flash folders are searched for the 'surf'
-            files. Defaults to None, which is False for surface source spaces,
-            and True otherwise.
+            files. Defaults to None, which is False for cortical or subcortical
+            surface source spaces, and True otherwise.
         subjects_dir : path-like | None
             Path to ``SUBJECTS_DIR`` if it is not set in the environment.
         trans : path-like | ``'auto'`` | dict | None
@@ -415,7 +431,10 @@ class SourceSpaces(list):
         bem = None
 
         if brain is None:
-            brain = "white" if any(ss["type"] == "surf" for ss in self) else False
+            cortex = any(
+                ss["type"] == "surf" and not _is_subcortical(ss) for ss in self
+            )
+            brain = "white" if cortex else False
 
         if isinstance(brain, str):
             surfaces.append(brain)
@@ -423,7 +442,7 @@ class SourceSpaces(list):
             surfaces.append("brain")
 
         if skull is None:
-            skull = False if self.kind == "surface" else True
+            skull = self.kind not in ("surface", "subcortical_surf")
 
         if isinstance(skull, str):
             surfaces.append(skull)
@@ -1314,7 +1333,7 @@ def label_src_vertno_sel(label, src):
     vertices : list of length 2
         Vertex numbers for lh and rh.
     src_sel : array of int (len(idx) = len(vertices[0]) + len(vertices[1]))
-        Indices of the selected vertices in sourse space.
+        Indices of the selected vertices in source space.
     """
     if src[0]["type"] != "surf":
         raise ValueError(
@@ -2167,13 +2186,9 @@ def setup_subcortical_source_space(
     provided.
 
     .. warning::
-        This is **experimental** functionality. :class:`~mne.SourceSpaces`
-        created by this function are not (yet) compatible with morphing
-        (:class:`~mne.SourceMorph`), :func:`mne.extract_label_time_course`
-        gives one time course per structure but cannot yet select vertices
-        within one, and plotting support is limited (for example,
-        :meth:`~mne.MixedSourceEstimate.plot` shows these source spaces, but
-        picking time courses on them is not supported).
+        This is experimental functionality.
+        :func:`mne.extract_label_time_course` gives one time course per structure
+        but cannot yet select vertices within one.
 
     Parameters
     ----------
@@ -3272,7 +3287,7 @@ def _get_hemi(s):
         return "lh", 0, s["id"]
     elif s["id"] == FIFF.FIFFV_MNE_SURF_RIGHT_HEMI:
         return "rh", 1, s["id"]
-    elif s["id"] >= FIFF.FIFFV_MNE_SURF_SUBCORTICAL_OFFSET:
+    elif _is_subcortical(s):
         return s.get("seg_name", "subcortical"), None, s["id"]
     else:
         raise ValueError(f"unknown surface ID {s['id']}")
@@ -3617,8 +3632,7 @@ def _set_source_space_vertices(src, vertices):
         s["nuse"] = len(v)
         s["vertno"] = np.array(v)
         s["inuse"][s["vertno"]] = 1
-        s["use_tris"] = np.array([[]], int)
-        s["nuse_tri"] = np.array([0])
+        # Keep use_tris/nuse_tri intact (like mindist-filtered spaces) for adjacency
         # This will fix 'patch_info' and 'pinfo'
         _adjust_patch_info(s, verbose=False)
     return src

@@ -38,6 +38,8 @@ def test_compute_psd_errors(raw):
         raw.compute_psd(foo=None)
     with pytest.raises(TypeError, match="keyword arguments foo, bar for"):
         raw.compute_psd(foo=None, bar=None)
+    with pytest.raises(ValueError, match="`return_generator=True` is not supported"):
+        raw.compute_psd(return_generator=True)
     raw.set_annotations(Annotations(onset=0.01, duration=0.01, description="bad_foo"))
     with pytest.raises(NotImplementedError, match='Cannot use method="multitaper"'):
         raw.compute_psd(method="multitaper", reject_by_annotation=True)
@@ -734,6 +736,13 @@ def test_plot_spectrum(method, output, average, request):
         bad_color = "0.5" if sc else "r"
         n_bad = sum(same_color(line.get_color(), bad_color) for line in lines)
         assert n_bad == 1
+        if sc:  # find the bad trace and check that it is drawn thicker
+            bad = [line for line in lines if same_color(line.get_color(), bad_color)][0]
+            assert all(
+                bad.get_linewidth() > ln.get_linewidth()
+                for ln in lines
+                if ln is not bad
+            )
     spectrum.plot_topo()
     spectrum.plot_topomap()
 

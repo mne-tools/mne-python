@@ -575,6 +575,41 @@ def test_documented():
             None,
             id="brainvision",
         ),
+        pytest.param(
+            read_dig_captrak,
+            (
+                '<?xml version="1.0"?>'
+                "<CapTrakCoordinateFile><CapTrakElectrodeList>"
+                "<CapTrakElectrode><Name>Nasion</Name><X>0</X><Y>100</Y><Z>0</Z>"
+                "</CapTrakElectrode>"
+                "<CapTrakElectrode><Name>Cz</Name><X>0</X><Y>0</Y><Z>100</Z>"
+                "</CapTrakElectrode>"
+                "</CapTrakElectrodeList></CapTrakCoordinateFile>"
+            ),
+            make_dig_montage(ch_pos={"Cz": [0.0, 0.0, 0.1]}, nasion=[0.0, 0.1, 0.0]),
+            "bvct",
+            None,
+            id="captrak_missing_fiducials",
+        ),
+        pytest.param(
+            read_dig_egi,
+            (
+                '<?xml version="1.0"?>'
+                '<mff xmlns="http://www.egi.com/coordinates_mff">'
+                "<sensorLayout><sensors>"
+                "<sensor><name>Nasion</name><number>0</number><type>2</type>"
+                "<x>0</x><y>10</y><z>0</z></sensor>"
+                "<sensor><name>E1</name><number>1</number><type>0</type>"
+                "<x>1</x><y>2</y><z>3</z></sensor>"
+                "</sensors></sensorLayout></mff>"
+            ),
+            make_dig_montage(
+                ch_pos={"EEG 001": [1.0, 2.0, 3.0]}, nasion=[0.0, 10.0, 0.0]
+            ),
+            "xml",
+            None,
+            id="egi_missing_fiducials",
+        ),
     ],
 )
 def test_montage_readers(reader, file_content, expected_dig, ext, warning, tmp_path):
