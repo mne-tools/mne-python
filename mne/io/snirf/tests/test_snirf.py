@@ -250,7 +250,11 @@ def test_snirf_against_nirx():
     raw_orig = read_raw_nirx(sfnirs_homer_103_wShort_original, preload=True)
 
     # Check annotations are the same
-    assert_allclose(raw_homer.annotations.onset, raw_orig.annotations.onset)
+    # Homer file starts at 1 / sfreq instead of 0 like the original
+    assert_allclose(
+        raw_homer.annotations.onset + 1 / raw_homer.info["sfreq"],
+        raw_orig.annotations.onset,
+    )
     assert_allclose(
         [float(d) for d in raw_homer.annotations.description],
         [float(d) for d in raw_orig.annotations.description],
@@ -614,6 +618,27 @@ def test_annotation_duration_from_stim_groups():
     # a = Snirf(snirf_nirsport2_20219, "r+"); print(a.nirs[0].stim[0].data)
     expected_durations = np.full((10,), 10.0)
     assert_equal(expected_durations, raw.annotations.duration)
+
+
+def test_annotation_onset_with_time_offset(tmp_path):
+    """Test that annotation onsets are relative to the first sample."""
+    fname = tmp_path / "time_offset.snirf"
+    with h5py.File(fname, "w") as f:
+        for key, val in dict(SubjectID="0", TimeUnit="ms", LengthUnit="m").items():
+            f[f"nirs/metaDataTags/{key}"] = val
+        f["nirs/probe/sourcePos3D"] = np.zeros((1, 3))
+        f["nirs/probe/detectorPos3D"] = np.full((1, 3), 0.03)
+        f["nirs/data1/dataTimeSeries"] = np.zeros((100, 1))
+        f["nirs/data1/time"] = [5000.0, 100.0]  # start, spacing (ms)
+        ml = f.create_group("nirs/data1/measurementList1")
+        ml["sourceIndex"] = 1
+        ml["detectorIndex"] = 1
+        ml["dataType"] = 99999
+        ml["dataTypeLabel"] = "HbO"
+        f["nirs/stim1/name"] = "A"
+        f["nirs/stim1/data"] = [[12.0, 1.0, 1.0]]  # onset in s
+    raw = read_raw_snirf(fname)
+    assert_allclose(raw.annotations.onset, [7.0])
 
 
 def test_birthday(tmp_path, monkeypatch):
