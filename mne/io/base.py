@@ -2049,8 +2049,9 @@ class BaseRaw(
 
             return self
         else:
-            # always make a copy of events
-            events = events.copy()
+            # always make a copy of events (in a wide dtype so that resampled
+            # sample numbers cannot overflow, e.g., for int16 input)
+            events = events.astype(np.int64)
 
             events[:, 0] = np.minimum(
                 np.round(events[:, 0] * ratio).astype(int),
