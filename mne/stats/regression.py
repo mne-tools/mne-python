@@ -141,8 +141,8 @@ def _fit_lm(data, design_matrix, names):
         t_val[predictor][stderr_pos] = (
             beta[predictor][stderr_pos] / stderr[predictor][stderr_pos]
         )
-        cdf = stats.t.cdf(np.abs(t_val[predictor][stderr_pos]), df)
-        p_val[predictor][stderr_pos] = np.clip((1.0 - cdf) * 2.0, tiny, 1.0)
+        sf = stats.t.sf(np.abs(t_val[predictor][stderr_pos]), df)
+        p_val[predictor][stderr_pos] = np.clip(sf * 2.0, tiny, 1.0)
         # degenerate cases
         mask = ~stderr_pos & beta_nonzero
         t_val[predictor][mask] = np.inf * np.sign(beta[predictor][mask])
