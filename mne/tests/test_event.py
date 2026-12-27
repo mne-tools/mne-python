@@ -653,8 +653,7 @@ def test_match_event_names():
 
 
 def test_concatenate_events_offsets():
-    """Test event offsets across a recording with no events."""
-    # Regression test for gh-14790.
+    """Test that concatenate_events keeps offsets and does not modify its input."""
     events = [
         np.array([[12, 0, 1]]),
         np.empty((0, 3), dtype=int),
