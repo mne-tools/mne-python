@@ -1,0 +1,1 @@
+Fix integer overflow in :meth:`mne.io.Raw.resample` when resampling ``events`` with a small integer dtype such as ``int16``, by :newcontrib:`Nishit`.
