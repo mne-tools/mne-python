@@ -2623,8 +2623,8 @@ loose : float | 'auto' | dict
         If 0, then the solution is computed with fixed orientation.
         If 1, it corresponds to free orientations.
     - ``'auto'`` (default)
-        Uses 0.2 for surface source spaces (unless ``fixed`` is True) and
-        1.0 for other source spaces (volume or mixed).
+        Uses 0.2 for surface source spaces, cortical or subcortical (unless
+        ``fixed`` is True), and 1.0 otherwise (e.g., volume or mixed with volume).
     - dict
         Mapping from the key for a given source space type (surface, volume,
         discrete) to the loose value. Useful mostly for mixed source spaces.
