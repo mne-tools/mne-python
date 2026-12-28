@@ -1081,6 +1081,7 @@ html_theme_options = {
         "navbar-icon-links",
     ],
     "navbar_align": "left",
+    "header_links_before_dropdown": 4,
     "navbar_persistent": ["search-button"],
     "footer_start": ["copyright"],
     "secondary_sidebar_items": ["page-toc", "edit-this-page"],

@@ -20,17 +20,17 @@ MNE-Python Homepage
 
 .. frontpage gallery is added by a conditional in _templates/layout.html
 
-.. Entries after the first 5 go into the navbar's "More" dropdown.
+.. Entries after the first 4 go into the navbar's "More" dropdown
+   (see header_links_before_dropdown in conf.py).
 
 .. toctree::
    :hidden:
 
    Install <install/index>
-   Documentation <documentation/index>
-   Tutorials <auto_tutorials/index>
+   User Guide <documentation/index>
    API Reference <api/python_reference>
-   What's new <development/whats_new>
    Get Help <help/index>
-   Cite <documentation/cite>
-   Development <development/index>
+   Contribute <development/index>
+   Changelog <development/whats_new>
+   How to Cite <documentation/cite>
    Credits <credits/index>
