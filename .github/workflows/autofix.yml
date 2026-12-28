@@ -41,7 +41,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
       # Run this last, since it can fail the job if moved up
-      - uses: j178/prek-action@v3.1.2
+      - uses: j178/prek-action@v3.1.3
         env:
           # zizmor's online audits, e.g. that a pinned SHA is not from a fork
           GH_TOKEN: ${{ github.token }}
@@ -88,7 +88,7 @@ jobs:
           activate-environment: true
           enable-cache: false
           python-version: "3.13"
-      - uses: prefix-dev/setup-pixi@v0.11.3
+      - uses: prefix-dev/setup-pixi@v0.11.4
         with:
           manifest-path: tools/ci/macos-intel/pixi.toml
           run-install: false
