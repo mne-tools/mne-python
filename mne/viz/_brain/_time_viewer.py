@@ -31,6 +31,89 @@ from .colormap import _CORTEX_PRESETS
 from .view import _lh_views_dict
 
 
+class _TimeViewer:
+    """The interactive time viewer of a Brain.
+
+    The time viewer is being moved here from ``_TimeViewerMixin`` piece by piece,
+    see https://github.com/mne-tools/mne-python/issues/14331.
+    """
+
+    def __init__(self, brain):
+        self._brain = brain
+        self._show_hover_info = False
+        self._hover_caption = None
+
+    def _configure_hover(self):
+        brain = self._brain
+        self._hover_caption = brain._create_caption()
+        brain.plotter.add_actor(
+            self._hover_caption,
+            name=None,
+            culling=False,
+            pickable=False,
+            reset_camera=False,
+            render=False,
+        )
+
+        @_auto_weakref
+        def on_surface_hover(iren, event):
+            self._on_surface_hover(iren, event)
+
+        brain.plotter.iren.add_observer("MouseMoveEvent", on_surface_hover)
+
+    def _on_surface_hover(self, iren, event):  # event == "MouseMoveEvent"
+        if not self._show_hover_info:
+            return
+        from pyvista import DataSetMapper
+
+        brain = self._brain
+        x, y = iren.GetEventPosition()
+        picked_renderer = iren.FindPokedRenderer(x, y)
+        vtk_picker = brain._renderer._hover_picker
+        vtk_picker.Pick(x, y, 0, picked_renderer)
+        cell_id = vtk_picker.GetCellId()
+        mapper = vtk_picker.GetMapper()
+        if not isinstance(mapper, DataSetMapper) or cell_id == -1:
+            if self._hover_caption.GetVisibility():
+                self._hover_caption.SetVisibility(False)
+                brain._renderer._update()
+            return  # didn't find a mesh
+        for _, this_mesh in brain.layered_meshes.items():
+            if this_mesh._polydata is mapper.dataset:
+                mesh = this_mesh._polydata
+                break
+        else:
+            return
+        pos = np.array(vtk_picker.GetPickPosition())
+        vtk_cell = mesh.GetCell(cell_id)
+        cell = [
+            vtk_cell.GetPointId(point_id)
+            for point_id in range(vtk_cell.GetNumberOfPoints())
+        ]
+        vert_pos = mesh.points[cell]
+        vertex_id = cell[np.argmin(np.linalg.norm(vert_pos - pos, axis=1))]
+        _, _, azimuth, elevation, _ = brain._renderer.get_camera(rigid=brain._rigid)
+        text = (
+            f"vertex {vertex_id}\n"
+            f"({pos[0]:.1f}, {pos[1]:.1f}, {pos[2]:.1f}) mm\n"
+            f"az {azimuth:.0f}\N{DEGREE SIGN}  el {elevation:.0f}\N{DEGREE SIGN}"
+        )
+        self._hover_caption.SetCaption(text)
+        self._hover_caption.SetAttachmentPoint(*pos)
+        self._hover_caption.SetVisibility(True)
+        actor = self._hover_caption.GetTextActor()
+        wh = np.zeros(2)
+        actor.GetSize(brain.plotter.renderer, wh)
+        self._hover_caption.SetPosition2(wh)
+        brain._renderer._update()
+
+    def _toggle_hover_info(self):
+        self._show_hover_info = not self._show_hover_info
+        if not self._show_hover_info and self._hover_caption is not None:
+            self._hover_caption.SetVisibility(False)
+            self._brain._renderer._update()
+
+
 class _TimeViewerMixin:
     """Mixin providing the interactive time viewer (GUI) of Brain."""
 
@@ -102,8 +185,7 @@ class _TimeViewerMixin:
         self._trace_meta = {}
         self._label_trace_meta = {}
         self._mouse_no_mvt = -1
-        self._show_hover_info = False
-        self._hover_caption = None
+        self._time_viewer_ui = _TimeViewer(self)
 
         # Derived parameters:
         self.playback_speed = self.default_playback_speed_value
@@ -147,7 +229,7 @@ class _TimeViewerMixin:
         if self._renderer._kind != "notebook_js":
             self._configure_shortcuts()
             self._configure_picking()
-            self._configure_hover()
+            self._time_viewer_ui._configure_hover()
         self._configure_dock()
         self._configure_tool_bar()
         self._configure_status_bar()
@@ -788,74 +870,6 @@ class _TimeViewerMixin:
         )
         subscribe(self, "vertex_select", self._on_vertex_select)
 
-    def _configure_hover(self):
-        self._hover_caption = self._create_caption()
-        self.plotter.add_actor(
-            self._hover_caption,
-            name=None,
-            culling=False,
-            pickable=False,
-            reset_camera=False,
-            render=False,
-        )
-
-        @_auto_weakref
-        def on_surface_hover(iren, event):
-            self._on_surface_hover(iren, event)
-
-        self.plotter.iren.add_observer("MouseMoveEvent", on_surface_hover)
-
-    def _on_surface_hover(self, iren, event):  # event == "MouseMoveEvent"
-        if not self._show_hover_info:
-            return
-        from pyvista import DataSetMapper
-
-        x, y = iren.GetEventPosition()
-        picked_renderer = iren.FindPokedRenderer(x, y)
-        vtk_picker = self._renderer._hover_picker
-        vtk_picker.Pick(x, y, 0, picked_renderer)
-        cell_id = vtk_picker.GetCellId()
-        mapper = vtk_picker.GetMapper()
-        if not isinstance(mapper, DataSetMapper) or cell_id == -1:
-            if self._hover_caption.GetVisibility():
-                self._hover_caption.SetVisibility(False)
-                self._renderer._update()
-            return  # didn't find a mesh
-        for _, this_mesh in self.layered_meshes.items():
-            if this_mesh._polydata is mapper.dataset:
-                mesh = this_mesh._polydata
-                break
-        else:
-            return
-        pos = np.array(vtk_picker.GetPickPosition())
-        vtk_cell = mesh.GetCell(cell_id)
-        cell = [
-            vtk_cell.GetPointId(point_id)
-            for point_id in range(vtk_cell.GetNumberOfPoints())
-        ]
-        vert_pos = mesh.points[cell]
-        vertex_id = cell[np.argmin(np.linalg.norm(vert_pos - pos, axis=1))]
-        _, _, azimuth, elevation, _ = self._renderer.get_camera(rigid=self._rigid)
-        text = (
-            f"vertex {vertex_id}\n"
-            f"({pos[0]:.1f}, {pos[1]:.1f}, {pos[2]:.1f}) mm\n"
-            f"az {azimuth:.0f}\N{DEGREE SIGN}  el {elevation:.0f}\N{DEGREE SIGN}"
-        )
-        self._hover_caption.SetCaption(text)
-        self._hover_caption.SetAttachmentPoint(*pos)
-        self._hover_caption.SetVisibility(True)
-        actor = self._hover_caption.GetTextActor()
-        wh = np.zeros(2)
-        actor.GetSize(self.plotter.renderer, wh)
-        self._hover_caption.SetPosition2(wh)
-        self._renderer._update()
-
-    def _toggle_hover_info(self):
-        self._show_hover_info = not self._show_hover_info
-        if not self._show_hover_info and self._hover_caption is not None:
-            self._hover_caption.SetVisibility(False)
-            self._renderer._update()
-
     def _configure_tool_bar(self):
         if not hasattr(self._renderer, "_tool_bar") or self._renderer._tool_bar is None:
             self._renderer._tool_bar_initialize(name="Toolbar")
@@ -901,7 +915,7 @@ class _TimeViewerMixin:
         self._renderer._tool_bar_add_button(
             name="hover_info",
             desc="Toggle vertex/camera hover info",
-            func=self._toggle_hover_info,
+            func=self._time_viewer_ui._toggle_hover_info,
             icon_name="information",
         )
         self._renderer._tool_bar_add_spacer()
@@ -934,7 +948,7 @@ class _TimeViewerMixin:
         self.plotter.add_key_event("s", self.apply_auto_scaling)
         self.plotter.add_key_event("r", self.restore_user_scaling)
         self.plotter.add_key_event("c", self.clear_glyphs)
-        self.plotter.add_key_event("v", self._toggle_hover_info)
+        self.plotter.add_key_event("v", self._time_viewer_ui._toggle_hover_info)
         self._configure_arrow_keys()
 
     def _configure_arrow_keys(self):
@@ -986,7 +1000,7 @@ class _TimeViewerMixin:
             "mpl_canvas",
             "time_actor",
             "act_data_smooth",
-            "_hover_caption",
+            "_time_viewer_ui",
             "widgets",
         ):
             setattr(self, key, None)
