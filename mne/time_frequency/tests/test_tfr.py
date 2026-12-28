@@ -1972,3 +1972,13 @@ def test_tfr_get_data(average_tfr, epochs_tfr):
             assert_array_equal(sub_data, inst._data[picks, 1:3, 2:6])
         else:
             assert_array_equal(sub_data, inst._data[:, picks, 1:3, 2:6])
+
+
+def test_tfr_crop_freqs():
+    """Test that the frequencies kept by crop don't depend on sfreq (gh #14727)."""
+    freqs = np.arange(1, 21) / 100
+    info = create_info(1, sfreq=1.0, ch_types="hbo")
+    tfr = RawTFRArray(info, np.ones((1, 20, 3)), times=np.arange(3.0), freqs=freqs)
+    tfr.crop(fmin=0.05, fmax=0.1)
+    assert_array_equal(tfr.freqs, freqs[4:10])
+    assert tfr.shape == (1, 6, 3)

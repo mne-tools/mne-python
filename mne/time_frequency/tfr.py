@@ -2197,9 +2197,7 @@ class BaseTFR(ContainsMixin, UpdateChannelsMixin, SizeMixin, ExtendedTimeMixin):
         super().crop(tmin=tmin, tmax=tmax, include_tmax=include_tmax)
 
         if fmin is not None or fmax is not None:
-            freq_mask = _freq_mask(
-                self.freqs, sfreq=self.info["sfreq"], fmin=fmin, fmax=fmax
-            )
+            freq_mask = _freq_mask(self.freqs, fmin=fmin, fmax=fmax)
         else:
             freq_mask = slice(None)
 

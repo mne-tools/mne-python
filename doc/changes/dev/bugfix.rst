@@ -1,0 +1,1 @@
+Fix bug where the ``crop`` method of :class:`~mne.time_frequency.RawTFR`, :class:`~mne.time_frequency.EpochsTFR`, and :class:`~mne.time_frequency.AverageTFR` kept frequencies outside ``fmin`` and ``fmax`` when the sampling frequency was low, by :newcontrib:`Rishav Singh`.
