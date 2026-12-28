@@ -68,9 +68,8 @@ mne.viz.set_3d_view(fig, azimuth=120, elevation=60, distance=0.15, focalpoint="a
 # Forward and inverse
 # -------------------
 # Subcortical surface sources are treated like cortical ones. Their orientations
-# follow the surface normals, and ``loose`` applies to them too. We pass
-# ``loose=0.2`` explicitly because the default ``"auto"`` only uses it for a purely
-# cortical source space, and would use free orientations (``loose=1.``) here.
+# follow the surface normals, and the default ``loose="auto"`` uses 0.2 for them
+# as for the cortex.
 # With the default ``pick_ori=None``, the estimate is the magnitude of the
 # activity at each source.
 
@@ -78,7 +77,7 @@ evoked = mne.read_evokeds(fname_evoked, condition="Left Auditory", baseline=(Non
 evoked.pick("meg")
 fwd = mne.make_forward_solution(evoked.info, trans, src, fname_bem, mindist=5.0)
 noise_cov = mne.read_cov(fname_cov)
-inverse_operator = make_inverse_operator(evoked.info, fwd, noise_cov, loose=0.2)
+inverse_operator = make_inverse_operator(evoked.info, fwd, noise_cov)
 stc = apply_inverse(evoked, inverse_operator, lambda2=1.0 / 9.0, method="dSPM")
 print(stc)
 
