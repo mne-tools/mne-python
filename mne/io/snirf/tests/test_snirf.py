@@ -620,27 +620,6 @@ def test_annotation_duration_from_stim_groups():
     assert_equal(expected_durations, raw.annotations.duration)
 
 
-def test_annotation_onset_with_time_offset(tmp_path):
-    """Test that annotation onsets are relative to the first sample."""
-    fname = tmp_path / "time_offset.snirf"
-    with h5py.File(fname, "w") as f:
-        for key, val in dict(SubjectID="0", TimeUnit="ms", LengthUnit="m").items():
-            f[f"nirs/metaDataTags/{key}"] = val
-        f["nirs/probe/sourcePos3D"] = np.zeros((1, 3))
-        f["nirs/probe/detectorPos3D"] = np.full((1, 3), 0.03)
-        f["nirs/data1/dataTimeSeries"] = np.zeros((100, 1))
-        f["nirs/data1/time"] = [5000.0, 100.0]  # start, spacing (ms)
-        ml = f.create_group("nirs/data1/measurementList1")
-        ml["sourceIndex"] = 1
-        ml["detectorIndex"] = 1
-        ml["dataType"] = 99999
-        ml["dataTypeLabel"] = "HbO"
-        f["nirs/stim1/name"] = "A"
-        f["nirs/stim1/data"] = [[12.0, 1.0, 1.0]]  # onset in s
-    raw = read_raw_snirf(fname)
-    assert_allclose(raw.annotations.onset, [7.0])
-
-
 def test_birthday(tmp_path, monkeypatch):
     """Test birthday parsing."""
     try:
@@ -808,12 +787,14 @@ def test_snirf_processed_mixed_dataunits(tmp_path):
     units = ["%", "uM", "uM", "uM"]
     data = np.arange(10.0 * len(labels)).reshape(10, -1) + 10.0
     with h5py.File(fname, "w") as f:
-        for key, val in dict(SubjectID=b"0", TimeUnit=b"s", LengthUnit=b"m").items():
+        for key, val in dict(SubjectID=b"0", TimeUnit=b"ms", LengthUnit=b"m").items():
             f[f"nirs/metaDataTags/{key}"] = val
         f["nirs/probe/sourcePos3D"] = np.zeros((1, 3))
         f["nirs/probe/detectorPos3D"] = np.full((1, 3), 0.03)
         f["nirs/data1/dataTimeSeries"] = data
-        f["nirs/data1/time"] = np.arange(10) / 10.0
+        f["nirs/data1/time"] = [5000.0, 100.0]  # start and spacing (ms)
+        f["nirs/stim1/name"] = "A"
+        f["nirs/stim1/data"] = [[5.3, 1.0, 1.0]]  # onset in s, from the time origin
         for ii, (label, unit) in enumerate(zip(labels, units), 1):
             ml = f.create_group(f"nirs/data1/measurementList{ii}")
             ml["sourceIndex"] = 1
@@ -826,6 +807,7 @@ def test_snirf_processed_mixed_dataunits(tmp_path):
     assert raw.get_channel_types() == ["misc", "hbo", "hbr", "misc"]
     want = data.T * np.array([1.0, 1e-6, 1e-6, 1e-6])[:, np.newaxis]
     assert_allclose(raw.get_data(), want)
+    assert_allclose(raw.annotations.onset, [0.3])  # relative to the first sample
 
 
 @requires_testing_data
