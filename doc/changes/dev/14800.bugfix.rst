@@ -1,1 +1,1 @@
-Keep the channels of channel-specific markers when reading BrainVision files with :func:`mne.io.read_raw_brainvision`, by `Stefan Appelhoff`_.
+Keep the channels of channel-specific markers when reading BrainVision files with :func:`mne.io.read_raw_brainvision`, merging markers that differ only in their channel into one annotation, by `Stefan Appelhoff`_.

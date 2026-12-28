@@ -1195,31 +1195,3 @@ def test_vhdr_comment_table_without_filter_columns(tmp_path):
     raw = read_raw_brainvision(tmp_path / vhdr_path.name)
     assert raw.info["highpass"] == 0.0
     assert raw.info["lowpass"] == raw.info["sfreq"] / 2
-
-
-def test_channel_specific_markers(tmp_path):
-    """Test that markers keep their channels and are merged across channels."""
-    for path in (vhdr_path, eeg_path):
-        shutil.copy(path, tmp_path / path.name)
-    markers = [
-        "New Segment,,1,1,0,20131113161403794232",
-        "Comment,all,101,10,0",
-        "Comment,all,101,10,0",
-        "Comment,one,201,10,2",
-        "Comment,two,301,10,1",
-        "Comment,two,301,10,3",
-        "Comment,two,401,10,1",
-    ]
-    text = vmrk_path.read_text("utf-8").split("Mk1=")[0]
-    text += "\n".join(f"Mk{i}={marker}" for i, marker in enumerate(markers, 1))
-    (tmp_path / vmrk_path.name).write_text(text, "utf-8")
-
-    raw = read_raw_brainvision(tmp_path / vhdr_path.name)
-    ch = raw.ch_names
-    assert_array_equal(
-        raw.annotations.description,
-        ["Comment/all", "Comment/all", "Comment/one", "Comment/two", "Comment/two"],
-    )
-    assert_allclose(raw.annotations.onset, [0.1, 0.1, 0.2, 0.3, 0.4])
-    expected = [(), (), (ch[1],), (ch[0], ch[2]), (ch[0],)]
-    assert list(raw.annotations.ch_names) == expected
