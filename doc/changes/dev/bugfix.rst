@@ -1,0 +1,1 @@
+Fix bug with :func:`mne.preprocessing.annotate_muscle_zscore` where flat channels, such as an EEG reference, could turn all scores into NaN (so that no muscle artifacts were annotated) or add spurious annotations, by :newcontrib:`Rishav Singh`.

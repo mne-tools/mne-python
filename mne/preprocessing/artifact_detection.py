@@ -108,6 +108,9 @@ def annotate_muscle_zscore(
     not be annotated. In that case, consider marking the channel as bad rather than
     annotating time spans.
 
+    Flat channels, such as an EEG reference channel, have no meaningful z-score and
+    are ignored.
+
     References
     ----------
     .. footbibliography::
@@ -134,6 +137,9 @@ def annotate_muscle_zscore(
     else:
         _check_option("ch_type", ch_type, ["mag", "grad", "eeg"])
     raw_copy.pick(ch_type, exclude="bads")
+    # The z-score of a flat channel (e.g., the EEG reference) is NaN or rounding noise
+    flat = np.ptp(raw_copy.get_data(), axis=1) == 0
+    raw_copy.drop_channels(np.array(raw_copy.ch_names)[flat])
 
     raw_copy.filter(
         filter_freq[0],

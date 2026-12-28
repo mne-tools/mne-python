@@ -176,11 +176,17 @@ def test_muscle_annotation(meas_date, events):
     assert_array_equal(scores[onset].astype(int), np.array([23, 10]))
     assert annot_muscle.duration.size == 2
     # Bad channels are excluded
-    raw.info["bads"] = ["MEG0111"]
+    raw.info["bads"] = ["MEG0111", "MEG0121"]
     _, scores_bads = annotate_muscle_zscore(raw, ch_type="mag", threshold=10)
     raw_drop = raw.copy().drop_channels(raw.info["bads"])
     _, scores_drop = annotate_muscle_zscore(raw_drop, ch_type="mag", threshold=10)
     assert_allclose(scores_bads, scores_drop)
+    # Flat channels (e.g., an EEG reference) are excluded, too
+    raw.info["bads"] = []
+    raw._data[raw.ch_names.index("MEG0111")] = 0.0
+    raw._data[raw.ch_names.index("MEG0121")] = 1e-12
+    _, scores_flat = annotate_muscle_zscore(raw, ch_type="mag", threshold=10)
+    assert_allclose(scores_flat, scores_drop)
     raw.set_annotations(annot_muscle)
 
 
