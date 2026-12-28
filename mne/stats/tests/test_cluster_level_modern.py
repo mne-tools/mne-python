@@ -9,6 +9,7 @@ from numpy.testing import assert_array_almost_equal, assert_array_equal
 from mne import EpochsArray, EvokedArray, combine_evoked, create_info
 from mne.channels import find_ch_adjacency
 from mne.stats import (
+    ClusterResult,
     cluster_test,
     combine_adjacency,
     f_mway_rm,
@@ -179,6 +180,8 @@ def test_new_cluster_api(Inst):
     if is_tfr:
         with pytest.raises(ValueError, match=r"\(n_channels, n_times\)"):
             result_new_api.to_data_frame(info, cond_a.times)
+        table = result_new_api.to_data_frame(info, cond_a.times, cond_a.freqs)
+        assert len(table) == len(clusters)
 
     # min_adjacent_channels, for every kind of data. The channels come first in the
     # output, and a cluster can only keep a channel with an adjacent channel in the
@@ -500,6 +503,21 @@ def test_cluster_result_to_data_frame(out_type):
     with pytest.warns(RuntimeWarning, match="No clusters found"):
         empty = cluster_test(df, "data ~ group", threshold=1e6, **kwargs)
     pd.testing.assert_frame_equal(empty.to_data_frame(info, epochs.times), want[:0])
+
+    # time-frequency data: one cluster on Cz, at 10 and 12 Hz
+    stat = np.zeros((5, 3, 6))
+    stat[1, 1:, 2:4] = [[1, 2], [3, 4]]
+    result = ClusterResult(
+        stat_obs=stat,
+        clusters=[stat > 0 if out_type == "mask" else np.nonzero(stat)],
+        cluster_p_values=np.array([0.01]),
+        H0=np.zeros(1),
+        stat_fun=None,
+        n_permutations=1,
+    )
+    table = result.to_data_frame(info, epochs.times, freqs=[8, 10, 12])
+    columns = ["tmin", "tmax", "fmin", "fmax", "peak_time", "peak_freq"]
+    assert table[columns].values.tolist() == [[0.02, 0.03, 10, 12, 0.03, 12]]
 
 
 def test_cluster_test_min_adjacent_channels():

@@ -2969,10 +2969,11 @@ class ClusterResult:
             self.stat_name = "test statistic"
 
     @fill_doc_static("info_not_none")
-    def to_data_frame(self, info, times):
+    def to_data_frame(self, info, times, freqs=None):
         """Export clusters in tabular structure as a pandas DataFrame.
 
-        Only results of shape ``(n_channels, n_times)`` are supported.
+        Only results of shape ``(n_channels, n_times)`` or
+        ``(n_channels, n_freqs, n_times)`` are supported.
 
         Parameters
         ----------
@@ -2985,6 +2986,10 @@ class ClusterResult:
         times : array-like
             The time points of the data passed to :func:`~mne.stats.cluster_test`,
             in seconds.
+        freqs : array-like | None
+            The frequencies of the data passed to :func:`~mne.stats.cluster_test`,
+            in Hz. Required for time-frequency data. If ``None`` (default), the data
+            must not have a frequency dimension.
 
         Returns
         -------
@@ -2994,12 +2999,14 @@ class ClusterResult:
             - ``p_value``: p-value of the cluster.
             - ``mass``: mass of the cluster (see ``cluster_masses``). Its sign is the
               sign of the test statistic in the cluster.
-            - ``n_points``: number of (channel, time) points in the cluster.
+            - ``n_points``: number of points of ``stat_obs`` in the cluster.
             - ``tmin``, ``tmax``: first and last time point in the cluster, across all
               its channels.
             - ``peak_time``, ``peak_channel``: location of the largest absolute test
               statistic in the cluster.
             - ``channels``: list of the channels in the cluster.
+            - ``fmin``, ``fmax``, ``peak_freq``: lowest and highest frequency in the
+              cluster, and frequency of its peak. Only if ``freqs`` is given.
 
             If there are no clusters, the DataFrame has these columns and no rows.
 
@@ -3010,19 +3017,26 @@ class ClusterResult:
         pd = _check_pandas_installed()
         ch_names = info["ch_names"]
         times = np.asarray(times, float)
-        if self.stat_obs.shape != (len(ch_names), len(times)):
+        if freqs is None:
+            shape = (len(ch_names), len(times))
+            dims = "(n_channels, n_times)"
+        else:
+            freqs = np.asarray(freqs, float)
+            shape = (len(ch_names), len(freqs), len(times))
+            dims = "(n_channels, n_freqs, n_times)"
+        if self.stat_obs.shape != shape:
             raise ValueError(
-                f"stat_obs has shape {self.stat_obs.shape}, but info and times "
-                f"give (n_channels, n_times) = ({len(ch_names)}, {len(times)})."
+                f"stat_obs has shape {self.stat_obs.shape}, but the inputs give "
+                f"{dims} = {shape}. Pass freqs only for time-frequency data."
             )
         rows = list()
         for cluster, p_value, mass in zip(
             self.clusters, self.cluster_p_values, self.cluster_masses
         ):
             # clusters are index tuples or boolean masks, depending on out_type
-            is_indices = isinstance(cluster, tuple)
-            ch_idx, time_idx = cluster if is_indices else np.nonzero(cluster)
-            peak = np.argmax(np.abs(self.stat_obs[ch_idx, time_idx]))
+            points = cluster if isinstance(cluster, tuple) else np.nonzero(cluster)
+            ch_idx, time_idx = points[0], points[-1]  # frequencies, if any, are between
+            peak = np.argmax(np.abs(self.stat_obs[points]))
             rows.append(
                 (
                     p_value,
@@ -3035,6 +3049,9 @@ class ClusterResult:
                     [ch_names[idx] for idx in np.unique(ch_idx)],
                 )
             )
+            if freqs is not None:
+                f = freqs[points[1]]
+                rows[-1] += (f.min(), f.max(), f[peak])
         # set the types, which pandas cannot infer when there are no rows
         dtypes = dict(
             p_value=float,
@@ -3046,6 +3063,8 @@ class ClusterResult:
             peak_channel=str,
             channels=object,
         )
+        if freqs is not None:
+            dtypes.update(fmin=float, fmax=float, peak_freq=float)
         return pd.DataFrame(rows, columns=list(dtypes)).astype(dtypes)
 
     def __repr__(self):  # noqa: D105
