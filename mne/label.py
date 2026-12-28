@@ -2755,7 +2755,8 @@ def labels_to_stc(
         The source spaces for the source time courses.
         Can be omitted if using a surface source space, in which case
         the label vertices will determine the output STC vertices.
-        Required if using a volumetric source space.
+        Required if using a volumetric source space. Mixed source spaces are
+        not supported.
 
         .. versionadded:: 0.22
     verbose : bool | str | int | None

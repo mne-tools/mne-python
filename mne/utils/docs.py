@@ -2981,6 +2981,7 @@ mri_resolution : bool
     are extracted. This ensnures that each atlas label will contain source
     activations. When False, only the original source space points are used,
     and some atlas labels thus may not contain any source space vertices.
+    Mixed source spaces always use only the original source space points.
 
     .. versionadded:: 0.21.0
 """
