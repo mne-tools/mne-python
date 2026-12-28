@@ -48,8 +48,8 @@ def warp_montage(montage, moving, static, reg_affine, sdr_morph, verbose=None):
     montage_warped : mne.channels.DigMontage
         The modified montage object containing the channels.
     """
-    _require_version("nibabel", "warp montage", "2.1.0")
-    _require_version("dipy", "warping points using SDR", "1.6.0")
+    _require_version("nibabel", "warp montage")
+    _require_version("dipy", "warping points using SDR")
 
     from dipy.align.imwarp import DiffeomorphicMap
     from nibabel import MGHImage
@@ -181,7 +181,7 @@ def make_montage_volume(
         corresponding to the index of the channel. The background
         is 0s and this index starts at 1.
     """
-    _require_version("nibabel", "montage volume", "2.1.0")
+    _require_version("nibabel", "montage volume")
     import nibabel as nib
 
     _validate_type(montage, DigMontage, "montage")

@@ -1837,7 +1837,7 @@ def _compute_volume_registration(
     moving, static, pipeline, zooms, niter, *, starting_affine=None
 ):
     nib = _import_nibabel("SDR morph")
-    _require_version("dipy", "SDR morph", "0.10.1")
+    _require_version("dipy", "SDR morph")
     with _record_warnings():
         from dipy.align import (
             affine,
@@ -1995,7 +1995,7 @@ def apply_volume_registration(
     -----
     .. versionadded:: 0.24
     """
-    _require_version("dipy", "SDR morph", "0.10.1")
+    _require_version("dipy", "SDR morph")
     _import_nibabel("SDR morph")
     from dipy.align.imaffine import AffineMap
     from dipy.align.imwarp import DiffeomorphicMap
@@ -2092,7 +2092,7 @@ def apply_volume_registration_points(
     """
     from .channels import compute_native_head_t, make_dig_montage
 
-    _require_version("nibabel", "volume registration", "2.1.0")
+    _require_version("nibabel", "volume registration")
     from dipy.align.imwarp import DiffeomorphicMap
     from nibabel import MGHImage
     from nibabel.spatialimages import SpatialImage
@@ -2150,7 +2150,7 @@ def _apply_volume_registration_to_points(locs, moving, static, reg_affine, sdr_m
         locs,
     )
     if sdr_morph is not None:
-        _require_version("dipy", "SDR morph", "1.6.0")
+        _require_version("dipy", "SDR morph")
         locs = sdr_morph.transform_points(
             locs,
             coord2world=sdr_morph.domain_grid2world,

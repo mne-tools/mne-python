@@ -38,6 +38,7 @@ PYPI_PACKAGES = {
     "meggie",
     "niseq",
     "osl-dynamics",
+    "seegma",
     "sesameeg",
     "zuna",
 }

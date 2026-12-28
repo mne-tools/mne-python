@@ -624,7 +624,7 @@ class RawSNIRF(BaseRaw):
                 str_datetime = str_date + str_time
 
                 for dt_code in [
-                    "%Y-%m-%d%H:%M:%SZ",
+                    "%Y-%m-%d%H:%M:%S%z",
                     "%Y-%m-%d%H:%M:%S",
                     "%Y-%m-%d%H:%M:%S.%f",
                     "%Y-%m-%d%H:%M:%S.%f%z",

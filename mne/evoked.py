@@ -3312,7 +3312,7 @@ def _get_evoked_node(fname):
     return evoked_node
 
 
-def _check_evokeds_ch_names_times(all_evoked, inplace=False):
+def _check_evokeds_ch_names_times(all_evoked):
     evoked = all_evoked[0]
     ch_names = evoked.ch_names
     for ii, ev in enumerate(all_evoked[1:]):
@@ -3321,9 +3321,7 @@ def _check_evokeds_ch_names_times(all_evoked, inplace=False):
                 raise ValueError(f"{evoked} and {ev} do not contain the same channels.")
             else:
                 warn("Order of channels differs, reordering channels ...")
-                if not inplace:
-                    ev = ev.copy()
-                ev.reorder_channels(ch_names)
+                ev = ev.copy().reorder_channels(ch_names)
                 all_evoked[ii + 1] = ev
         if not np.max(np.abs(ev.times - evoked.times)) < 1e-7:
             raise ValueError(f"{evoked} and {ev} do not contain the same time instants")
