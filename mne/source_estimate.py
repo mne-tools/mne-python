@@ -431,6 +431,21 @@ def _get_src_type(src, vertices, warn_text=None):
     return src_type
 
 
+def _rotate_to_xyz(data, source_nn, n_vertices):
+    """Convert source data to XYZ components, shape (n_vertices, 3, ...)."""
+    assert data.shape[0] in (n_vertices, n_vertices * 3)
+    if len(data) == n_vertices:
+        assert source_nn.shape == (n_vertices, 3)
+        return data[:, np.newaxis] * source_nn[:, :, np.newaxis]
+    data = data.reshape((-1, 3, data.shape[-1]))
+    assert source_nn.shape in ((n_vertices, 3, 3), (n_vertices * 3, 3))
+    # This will be an identity transform for volumes, but let's keep
+    # the code simple and general and just do the matrix mult
+    return np.matmul(
+        np.transpose(source_nn.reshape(n_vertices, 3, 3), axes=[0, 2, 1]), data
+    )
+
+
 def _make_stc(
     data,
     vertices,
@@ -469,19 +484,9 @@ def _make_stc(
     # Rotate back for vector source estimates
     if vector:
         n_vertices = sum(len(v) for v in vertices)
-        assert data.shape[0] in (n_vertices, n_vertices * 3)
         if len(data) == n_vertices:
             assert src_type == "surface"  # should only be possible for this
-            assert source_nn.shape == (n_vertices, 3)
-            data = data[:, np.newaxis] * source_nn[:, :, np.newaxis]
-        else:
-            data = data.reshape((-1, 3, data.shape[-1]))
-            assert source_nn.shape in ((n_vertices, 3, 3), (n_vertices * 3, 3))
-            # This will be an identity transform for volumes, but let's keep
-            # the code simple and general and just do the matrix mult
-            data = np.matmul(
-                np.transpose(source_nn.reshape(n_vertices, 3, 3), axes=[0, 2, 1]), data
-            )
+        data = _rotate_to_xyz(data, source_nn, n_vertices)
 
     return Klass(
         data=data,
@@ -5340,7 +5345,7 @@ def _prepare_label_extraction(stc, labels, src, mode, allow_empty, use_sparse):
             #
             # So if we override vertno with the stc vertices, it will pick
             # the correct normals.
-            with _temporary_vertices(src, stc.vertices):
+            with _temporary_vertices(src, vertno):
                 this_flip = label_sign_flip(label, src[:2])[:, None]
 
         label_vertidx.append(this_vertidx)
@@ -5556,6 +5561,48 @@ def _get_allowed_label_modes(stc, kind=None):
         return _get_default_label_modes()
 
 
+def _prepare_nonvolume_labels(labels, src, kind):
+    """Standardize labels for surface, mixed, and subcortical source spaces."""
+    from .label import VolLabel
+
+    n_cortex = 2 if kind == "surface" else 0
+    if kind in ("mixed", "subcortical_surf"):
+        # "mixed" need not start with cortex, e.g. subcortical + volume
+        for s in src[:2]:
+            if s["type"] != "surf" or _is_subcortical(s):
+                break
+            n_cortex += 1
+    if labels is None and not n_cortex:
+        labels = []
+    else:
+        if not isinstance(labels, (list, tuple)):
+            labels = [labels]
+        if not n_cortex and not all(isinstance(lab, VolLabel) for lab in labels):
+            raise ValueError(
+                "labels must be None or VolLabel for a source space without "
+                f"cortical source spaces, got {labels!r}"
+            )
+    # source spaces after the cortical ones each give one time course, unless
+    # VolLabels are given, then there is exactly one per label
+    n_extra = 0
+    if kind in ("mixed", "subcortical_surf"):
+        if not any(isinstance(label, VolLabel) for label in labels):
+            n_extra = len(src) - n_cortex
+    return labels, n_cortex, n_extra
+
+
+def _get_extra_flip(src, vertno, n_cortex, n_extra):
+    """Get flips for source spaces that each give one time course."""
+    from .label import _ori_sign_flip
+
+    # subcortical surfaces are closed, so averaging without the sign flip
+    # cancels; volumes have no orientation (None)
+    return [
+        _ori_sign_flip(s["nn"][v])[:, None] if s["type"] == "surf" else None
+        for s, v in zip(src[n_cortex:] if n_extra else [], vertno[n_cortex:])
+    ]
+
+
 def _gen_extract_label_time_course(
     stcs,
     labels,
@@ -5570,8 +5617,6 @@ def _gen_extract_label_time_course(
     # loop through source estimates and extract time series
     from scipy import sparse
 
-    from .label import VolLabel, _ori_sign_flip
-
     if src is None and mode in ["mean", "max"]:
         kind = "surface"
     else:
@@ -5580,35 +5625,14 @@ def _gen_extract_label_time_course(
     _check_option("mode", mode, _get_default_label_modes())
     _check_on_missing(on_bad_mode, name="on_bad_mode")
 
-    n_cortex = 2 if kind == "surface" else 0
-    if kind in ("mixed", "subcortical_surf"):
-        # "mixed" need not start with cortex, e.g. subcortical + volume
-        for s in src[:2]:
-            if s["type"] != "surf" or _is_subcortical(s):
-                break
-            n_cortex += 1
     if kind in ("surface", "mixed", "subcortical_surf"):
         use_sparse = False
-        if labels is None and not n_cortex:
-            labels = []
-        else:
-            if not isinstance(labels, (list, tuple)):
-                labels = [labels]
-            if not n_cortex and not all(isinstance(lab, VolLabel) for lab in labels):
-                raise ValueError(
-                    "labels must be None or VolLabel for a source space without "
-                    f"cortical source spaces, got {labels!r}"
-                )
+        labels, n_cortex, n_extra = _prepare_nonvolume_labels(labels, src, kind)
     else:
         labels = _volume_labels(src, labels, mri_resolution)
         use_sparse = bool(mri_resolution)
+        n_cortex = n_extra = 0
     n_mode = len(labels)  # how many processed with the given mode
-    # source spaces after the cortical ones each give one time course, unless
-    # VolLabels are given, then there is exactly one per label
-    n_extra = 0
-    if kind in ("mixed", "subcortical_surf"):
-        if not any(isinstance(label, VolLabel) for label in labels):
-            n_extra = len(src) - n_cortex
     n_labels = n_mode + n_extra
     vertno = func = None
     for si, stc in enumerate(stcs):
@@ -5640,12 +5664,7 @@ def _gen_extract_label_time_course(
                 stc, labels, src, mode, allow_empty, use_sparse
             )
             func = _label_funcs[mode]
-            # subcortical surfaces are closed, so averaging without the sign flip
-            # cancels; volumes have no orientation (None)
-            extra_flip = [
-                _ori_sign_flip(s["nn"][v])[:, None] if s["type"] == "surf" else None
-                for s, v in zip(src[n_cortex:] if n_extra else [], vertno[n_cortex:])
-            ]
+            extra_flip = _get_extra_flip(src, vertno, n_cortex, n_extra)
         # make sure the stc is compatible with the source space
         if len(vertno) != len(stc.vertices):
             raise ValueError("stc not compatible with source space")
@@ -5875,6 +5894,110 @@ def extract_label_time_course(
         label_tc = label_tc[0]
 
     return label_tc
+
+
+@verbose_static("allow_empty_eltc")
+def make_label_operator(
+    labels, src, mode, *, vertices=None, allow_empty=False, verbose=None
+):
+    """Make the matrix that extracts label time courses from source data.
+
+    Parameters
+    ----------
+    labels : Label | BiHemiLabel | VolLabel | list | tuple | None
+        The labels, see :func:`mne.extract_label_time_course`.
+    src : instance of SourceSpaces
+        The source spaces for the source data. Can be surface, mixed, or subcortical
+        surface source spaces, but not whole-brain volume or discrete ones.
+    mode : "mean" | "mean_flip"
+        Extraction mode, see Notes of :func:`mne.extract_label_time_course`. Other
+        modes are not supported because they depend on the data.
+    vertices : list of array of int | None
+        The vertices of the source data for each source space, e.g., ``stc.vertices``.
+        If None (default), all vertices in use in ``src``.
+    allow_empty : bool | str
+        ``False`` (default) will emit an error if there are labels that have no
+        vertices in the source estimate. ``True`` and ``'ignore'`` will return
+        all-zero time courses for labels that do not have any vertices in the
+        source estimate, and True will emit a warning while and "ignore" will
+        just log a message.
+
+        .. versionchanged:: 0.21.0
+           Support for "ignore".
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
+
+    Returns
+    -------
+    label_op : ~scipy.sparse.csr_array, shape (n_labels, n_sources)
+        The label operator.
+
+    See Also
+    --------
+    extract_label_time_course
+    mne.minimum_norm.make_inverse_kernel
+
+    Notes
+    -----
+    ``label_op @ stc.data`` is equal to
+    ``mne.extract_label_time_course(stc, labels, src, mode=mode)`` for scalar source
+    estimates. For vector source estimates, use ``mode="mean"`` and apply
+    ``label_op`` along the first axis.
+
+    Because the operator is linear, it can be combined with other linear operators,
+    e.g., ``label_op @ kernel`` with a ``kernel`` from
+    :func:`mne.minimum_norm.make_inverse_kernel` goes directly from sensors to labels,
+    and ``label_op @ morph.morph_mat @ kernel`` does so via a
+    :class:`mne.SourceMorph` (with ``labels`` and ``src`` for the destination
+    subject). It must be applied to signed source data to give meaningful results with
+    ``mode="mean_flip"``.
+
+    .. versionadded:: 1.14
+    """
+    from scipy import sparse
+
+    _validate_type(src, SourceSpaces, "src")
+    kind = src.kind
+    _check_option("source space kind", kind, ("surface", "mixed", "subcortical_surf"))
+    _check_option(
+        "mode",
+        mode,
+        ("mean", "mean_flip"),
+        "when making a label operator (other modes depend on the data)",
+    )
+    if vertices is None:
+        vertices = [s["vertno"] for s in src]
+    vertices = [np.array(v, int) for v in vertices]  # in case any are empty lists
+    if len(vertices) != len(src) or not all(
+        np.array_equal(v, np.intersect1d(v, s["vertno"])) for v, s in zip(vertices, src)
+    ):
+        raise ValueError(
+            "vertices must have one array per source space in src, each with sorted, "
+            "unique vertices that are in use in that source space"
+        )
+    labels, n_cortex, n_extra = _prepare_nonvolume_labels(labels, src, kind)
+    with _temporary_vertices(src, vertices):
+        vertidx, flips = _prepare_label_extraction(
+            None, labels, src, mode, allow_empty, use_sparse=False
+        )
+    vertidx = [np.array([], int) if idx is None else idx for idx in vertidx]
+    offsets = np.cumsum([0] + [len(v) for v in vertices])
+    if n_extra:
+        vertidx += np.split(np.arange(offsets[-1]), offsets[1:-1])[n_cortex:]
+        flips += _get_extra_flip(src, vertices, n_cortex, n_extra)
+    counts = [len(idx) for idx in vertidx]
+    weights = [
+        np.ones(count) if mode == "mean" or flip is None else flip[:, 0]
+        for count, flip in zip(counts, flips)
+    ]
+    weights = np.concatenate(weights).astype(float) / np.repeat(counts, counts)
+    return sparse.csr_array(
+        (weights, np.concatenate(vertidx), np.cumsum([0] + counts)),
+        shape=(len(vertidx), offsets[-1]),
+    )
 
 
 @verbose_static("trans", "subjects_dir", "picks_base")

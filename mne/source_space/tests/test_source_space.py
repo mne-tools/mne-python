@@ -22,6 +22,7 @@ from mne import (
     compute_source_morph,
     extract_label_time_course,
     get_volume_labels_from_src,
+    make_label_operator,
     make_sphere_model,
     morph_source_spaces,
     pick_types,
@@ -778,6 +779,8 @@ def test_setup_subcortical_source_space(tmp_path):
         stc = MixedSourceEstimate(data, [s["vertno"] for s in src_mixed], 0, 1)
         tc_mixed = extract_label_time_course(stc, labels_mixed, src_mixed)
         assert_allclose(tc_mixed[sl], tc["mean_flip"])
+        op = make_label_operator(labels_mixed, src_mixed, "mean_flip")
+        assert_allclose(op @ data, tc_mixed)
 
     # forward and inverse I/O keep the subcortical ids (gh-14460)
     info = mne.io.read_info(
