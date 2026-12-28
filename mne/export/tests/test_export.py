@@ -20,6 +20,7 @@ from mne import (
     read_evokeds,
     read_evokeds_mff,
 )
+from mne.channels import make_dig_montage
 from mne.datasets import misc, testing
 from mne.export import export_evokeds, export_evokeds_mff
 from mne.fixes import _compare_version
@@ -32,6 +33,7 @@ from mne.io import (
     read_raw_fif,
 )
 from mne.tests.test_epochs import _get_data
+from mne.transforms import _str_to_frame
 from mne.utils import (
     _check_edfio_installed,
     _record_warnings,
@@ -85,11 +87,67 @@ def test_export_raw_pybv(tmp_path, meas_date, orig_time, ext):
         pytest.warns(RuntimeWarning, match="'short' format. Converting"),
     ):
         raw.export(temp_fname)
-    raw_read = read_raw_brainvision(str(temp_fname).replace(".eeg", ".vhdr"))
+    # MEG, EOG, and STIM channels have no electrode position
+    with (
+        _record_warnings(),
+        pytest.warns(RuntimeWarning, match="No coordinate information")
+        if check_version("pybv", "1.0")
+        else nullcontext(),
+    ):
+        raw_read = read_raw_brainvision(str(temp_fname).replace(".eeg", ".vhdr"))
     assert raw.ch_names == raw_read.ch_names
     assert list(raw_read.annotations.ch_names) == list(annots.ch_names)
     assert_allclose(raw.times, raw_read.times)
     assert_allclose(raw.get_data(), raw_read.get_data())
+
+
+@pytest.mark.parametrize("ch_type", ["eeg", "ecog"])
+def test_export_raw_pybv_positions(tmp_path, ch_type):
+    """Test that electrode positions survive a BrainVision round trip."""
+    pytest.importorskip("pybv", "1.0")
+    # the last position is in the left hemisphere, below the origin
+    ch_pos = dict(
+        Fpz=(0, 0.09, 0.03), C4=(0.07, -0.01, 0.06), TP9=(-0.08, -0.03, -0.04)
+    )
+    ch_names = [*ch_pos, "ECG"]
+    info = create_info(ch_names, 100.0, [ch_type] * 3 + ["ecg"])
+    raw = RawArray(np.zeros((4, 100)), info)
+    raw.set_montage(make_dig_montage(ch_pos, coord_frame="head"))
+    fname = tmp_path / "test.vhdr"
+    with pytest.warns(RuntimeWarning, match="Converting to float32"):
+        raw.export(fname)
+    with (
+        _record_warnings(),
+        pytest.warns(RuntimeWarning, match=r"for channels \['ECG'\]"),
+    ):
+        raw_read = read_raw_brainvision(fname)
+    assert raw_read.get_channel_types() == ["eeg"] * 3 + ["misc"]
+    pos_read = [ch["loc"][:3] for ch in raw_read.info["chs"][:3]]
+    assert_allclose(pos_read, list(ch_pos.values()), atol=1e-6)
+
+
+@pytest.mark.parametrize(
+    "bad_pos, coord_frame",
+    [
+        pytest.param((np.nan,) * 3, "head", id="missing"),
+        pytest.param((0, 0, 0), "head", id="origin"),
+        pytest.param((0, 0, 95), "head", id="millimeters"),
+        pytest.param((0, 0, 0.095), "mri", id="other frame"),
+    ],
+)
+def test_export_raw_pybv_unusable_position(tmp_path, bad_pos, coord_frame):
+    """Test that one unusable position does not change types or prevent the export."""
+    pytest.importorskip("pybv")
+    raw = RawArray(np.zeros((2, 100)), create_info(["Fz", "Cz"], 100.0, "eeg"))
+    raw.info["chs"][0]["loc"][:3] = (0, 0.06, 0.07)
+    raw.info["chs"][1]["loc"][:3] = bad_pos
+    raw.info["chs"][1]["coord_frame"] = _str_to_frame[coord_frame]
+    fname = tmp_path / "test.vhdr"
+    with pytest.warns(RuntimeWarning, match="Converting to float32"):
+        raw.export(fname)
+    raw_read = read_raw_brainvision(fname)
+    assert raw_read.get_channel_types() == ["eeg", "eeg"]
+    assert raw_read.get_montage() is None
 
 
 def test_export_raw_eeglab(tmp_path, monkeypatch):

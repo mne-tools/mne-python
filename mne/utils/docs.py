@@ -1609,6 +1609,14 @@ to handle this appropriately (even though channel-wise ranges are covered by the
 EDF standard).
 """
 
+docdict["export_brainvision_note"] = """
+For BrainVision exports, electrode positions are written if all EEG, sEEG,
+ECoG, and DBS channels have a position in head coordinates. This requires pybv
+1.0 or newer. When such a file is read with
+:func:`mne.io.read_raw_brainvision`, channels of other types are set to
+``misc``, unless they are listed in its ``eog`` parameter.
+"""
+
 docdict["export_eeglab_note"] = """
 For EEGLAB exports, channel locations are expanded to full EEGLAB format.
 For more details see :func:`eeglabio.utils.cart_to_eeglab`.

@@ -7,9 +7,10 @@ from pathlib import Path
 
 import numpy as np
 
+from mne._fiff.pick import pick_types
 from mne.channels.channels import _unit2human
 from mne.io.constants import FIFF
-from mne.utils import _check_pybv_installed, warn
+from mne.utils import _check_pybv_installed, check_version, logger, warn
 
 _check_pybv_installed()
 from pybv import write_brainvision  # noqa: E402
@@ -88,6 +89,11 @@ def _export_mne_raw(*, raw, fname, events=None, overwrite=False):
     # no information about reference channels in mne currently
     ref_ch_names = None
 
+    # TODO VERSION: remove the check once pybv >= 1.0 is required
+    kwargs = dict()
+    if check_version("pybv", "1.0"):
+        kwargs["coordinates"] = _get_coordinates(raw.info)
+
     # write to BrainVision
     write_brainvision(
         data=data,
@@ -102,7 +108,33 @@ def _export_mne_raw(*, raw, fname, events=None, overwrite=False):
         unit=unit,
         fmt=fmt,
         meas_date=meas_date,
+        **kwargs,
     )
+
+
+def _get_coordinates(info):
+    """Get the electrode positions in head coordinates, or None if any is unusable.
+
+    ``read_raw_brainvision`` sets channels without a position to misc once a file
+    contains any positions, so a partial set would change the type of EEG channels.
+    """
+    picks = pick_types(info, eeg=True, seeg=True, ecog=True, dbs=True, exclude=[])
+    coordinates = dict()
+    for pick in picks:
+        ch = info["chs"][pick]
+        pos = ch["loc"][:3]
+        # pybv rejects positions that are 0.5 m or more from the origin
+        if (
+            ch["coord_frame"] != FIFF.FIFFV_COORD_HEAD
+            or not 0 < np.linalg.norm(pos) < 0.5
+        ):
+            logger.info(
+                "Not writing electrode positions, because there is no valid position "
+                f"in head coordinates for channel {ch['ch_name']}."
+            )
+            return None
+        coordinates[ch["ch_name"]] = pos
+    return coordinates or None
 
 
 def _mne_annots2pybv_events(raw):
