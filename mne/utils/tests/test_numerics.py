@@ -41,7 +41,7 @@ from mne.utils import (
     object_diff,
     object_hash,
     object_size,
-random_permutation,
+    random_permutation,
     split_list,
     sum_squared,
 )
