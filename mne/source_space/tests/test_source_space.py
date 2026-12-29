@@ -789,6 +789,10 @@ def test_setup_subcortical_source_space(tmp_path):
     fwd = mne.read_forward_solution(tmp_path / "temp-fwd.fif")
     inv = mne.minimum_norm.make_inverse_operator(info, fwd, mne.make_ad_hoc_cov(info))
     assert_allclose(inv["orient_prior"]["data"].min(), 0.2)  # loose="auto"
+    evoked = mne.EvokedArray(np.ones((len(info["ch_names"]), 1)), info)
+    stc = mne.minimum_norm.apply_inverse(evoked, inv, pick_ori="normal")
+    stc_vec = mne.minimum_norm.apply_inverse(evoked, inv, pick_ori="vector")
+    assert_allclose(stc.data, stc_vec.project("normal", inv["src"])[0].data, atol=1e-6)
     mne.minimum_norm.write_inverse_operator(tmp_path / "temp-inv.fif", inv)
     inv = mne.minimum_norm.read_inverse_operator(tmp_path / "temp-inv.fif")
     for src_read in (fwd["src"], inv["src"]):
