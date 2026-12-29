@@ -687,8 +687,8 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             spaces, it can also include :class:`~mne.VolLabel`'s, which select the sources
             of the volume source spaces in their nearest voxels, and
             :class:`~mne.SubcorticalSurfLabel`'s, which select the structures of a
-            :func:`mne.setup_subcortical_source_space` source space. If any of these two
-            is given, exactly one time course is returned per label.
+            :func:`mne.setup_subcortical_source_space` source space. If any of these is
+            given, exactly one time course is returned per label.
             If working with whole-brain volume source estimates, this must be a
             :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
             grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
@@ -705,7 +705,8 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
 
             .. versionchanged:: 1.14
                Support for subcortical surface source spaces, :class:`~mne.VolLabel` and
-               :class:`~mne.SubcorticalSurfLabel`. Atlas paths and (atlas, volume_labels) pairs are deprecated.
+               :class:`~mne.SubcorticalSurfLabel`. Atlas paths and (atlas, volume_labels)
+               pairs are deprecated.
         src : instance of SourceSpaces
             The source spaces for the source time courses.
         mode : str
@@ -3730,8 +3731,8 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             spaces, it can also include :class:`~mne.VolLabel`'s, which select the sources
             of the volume source spaces in their nearest voxels, and
             :class:`~mne.SubcorticalSurfLabel`'s, which select the structures of a
-            :func:`mne.setup_subcortical_source_space` source space. If any of these two
-            is given, exactly one time course is returned per label.
+            :func:`mne.setup_subcortical_source_space` source space. If any of these is
+            given, exactly one time course is returned per label.
             If working with whole-brain volume source estimates, this must be a
             :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
             grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
@@ -3748,7 +3749,8 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
 
             .. versionchanged:: 1.14
                Support for subcortical surface source spaces, :class:`~mne.VolLabel` and
-               :class:`~mne.SubcorticalSurfLabel`. Atlas paths and (atlas, volume_labels) pairs are deprecated.
+               :class:`~mne.SubcorticalSurfLabel`. Atlas paths and (atlas, volume_labels)
+               pairs are deprecated.
         src : instance of SourceSpaces
             The source spaces for the source time courses.
         mode : str
@@ -5622,8 +5624,8 @@ def _gen_extract_label_time_course(
                 labels = [labels]
             if not n_cortex and not all(isinstance(lab, no_cortex) for lab in labels):
                 raise ValueError(
-                    "labels must be None, VolLabel or SubcorticalSurfLabel for a source "
-                    f"space without cortical source spaces, got {labels!r}"
+                    "labels must be None, VolLabel or SubcorticalSurfLabel for a "
+                    f"source space without cortical source spaces, got {labels!r}"
                 )
     else:
         labels = _volume_labels(src, labels, mri_resolution)
@@ -5761,8 +5763,8 @@ def extract_label_time_course(
         spaces, it can also include :class:`~mne.VolLabel`'s, which select the sources
         of the volume source spaces in their nearest voxels, and
         :class:`~mne.SubcorticalSurfLabel`'s, which select the structures of a
-        :func:`mne.setup_subcortical_source_space` source space. If any of these two
-        is given, exactly one time course is returned per label.
+        :func:`mne.setup_subcortical_source_space` source space. If any of these is
+        given, exactly one time course is returned per label.
         If working with whole-brain volume source estimates, this must be a
         :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
         grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
@@ -5779,7 +5781,8 @@ def extract_label_time_course(
 
         .. versionchanged:: 1.14
            Support for subcortical surface source spaces, :class:`~mne.VolLabel` and
-           :class:`~mne.SubcorticalSurfLabel`. Atlas paths and (atlas, volume_labels) pairs are deprecated.
+           :class:`~mne.SubcorticalSurfLabel`. Atlas paths and (atlas, volume_labels)
+           pairs are deprecated.
     src : instance of SourceSpaces
         The source spaces for the source time courses.
     mode : str

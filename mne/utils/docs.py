@@ -2561,8 +2561,8 @@ labels : Label | BiHemiLabel | VolLabel | SubcorticalSurfLabel | list | tuple | 
     spaces, it can also include :class:`~mne.VolLabel`'s, which select the sources
     of the volume source spaces in their nearest voxels, and
     :class:`~mne.SubcorticalSurfLabel`'s, which select the structures of a
-    :func:`mne.setup_subcortical_source_space` source space. If any of these two
-    is given, exactly one time course is returned per label.
+    :func:`mne.setup_subcortical_source_space` source space. If any of these is
+    given, exactly one time course is returned per label.
     If working with whole-brain volume source estimates, this must be a
     :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
     grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
@@ -2579,8 +2579,9 @@ labels : Label | BiHemiLabel | VolLabel | SubcorticalSurfLabel | list | tuple | 
 
     .. versionchanged:: 1.14
        Support for subcortical surface source spaces, :class:`~mne.VolLabel` and
-       :class:`~mne.SubcorticalSurfLabel`. Atlas paths and (atlas, volume_labels) pairs are deprecated.
-"""
+       :class:`~mne.SubcorticalSurfLabel`. Atlas paths and (atlas, volume_labels)
+       pairs are deprecated.
+"""  # noqa: E501
 docdict["layout_scale"] = """
 layout_scale : float
     Scaling factor for adjusting the relative size of the layout on the canvas.
