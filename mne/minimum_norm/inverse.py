@@ -1151,7 +1151,7 @@ def make_inverse_kernel(
 
     Returns
     -------
-    kernel : array, shape (n_sources, n_channels) | (n_sources, 3, n_channels)
+    kernel : array, shape (n_vertices, n_channels) | (n_vertices, 3, n_channels)
         The kernel. The 3D shape is used when ``pick_ori="vector"``. Channels are
         ordered as in ``info["ch_names"]``, and those not used by the inverse
         operator have all-zero columns.

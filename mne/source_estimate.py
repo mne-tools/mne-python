@@ -5932,7 +5932,7 @@ def make_label_operator(
 
     Returns
     -------
-    label_op : ~scipy.sparse.csr_array, shape (n_labels, n_sources)
+    label_op : ~scipy.sparse.csr_array, shape (n_labels, n_vertices)
         The label operator.
 
     See Also
