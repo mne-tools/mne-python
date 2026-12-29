@@ -639,3 +639,424 @@ def test_replace_md5(tmp_path):
     _replace_md5(str(new))
     assert old.read_text() == "abcde"
     assert not new.is_file()
+
+
+@pytest.fixture
+def montage_evokeds():
+    """Create an EEG dataset with known electrode positions."""
+    from mne import EvokedArray, create_info
+    from mne.channels import make_dig_montage
+
+    info = create_info(["Fp1", "Fp2", "Cz"], 100, "eeg")
+    evoked = EvokedArray(np.ones((3, 10)) * 1e-6, info)
+    evoked.set_montage(
+        make_dig_montage(
+            ch_pos={
+                "Fp1": [-0.03, 0.08, 0.04],
+                "Fp2": [0.03, 0.08, 0.04],
+                "Cz": [0.0, 0.0, 0.1],
+            },
+            nasion=[0, 0.1, 0],
+            lpa=[-0.08, 0, 0],
+            rpa=[0.08, 0, 0],
+            coord_frame="head",
+        )
+    )
+    return evoked
+
+
+def _scale_montage(inst, scale, *, fiducials=False):
+    """Scale electrode positions and optionally fiducials."""
+    from mne.channels import make_dig_montage
+
+    pos = inst.get_montage().get_positions()
+    pos["ch_pos"] = {name: xyz * scale for name, xyz in pos["ch_pos"].items()}
+    if fiducials:
+        for key in ("nasion", "lpa", "rpa"):
+            pos[key] *= scale
+    inst.set_montage(make_dig_montage(**pos))
+
+
+def _grand_average_mode(instances, mode, match=None):
+    """Run grand averaging with the expected mismatch behaviour."""
+    import warnings
+
+    kwargs = dict(on_montage_mismatch=mode)
+
+    if match is not None:
+        if mode == "raise":
+            with pytest.raises(ValueError, match=match):
+                grand_average(instances, **kwargs)
+            return None
+        if mode == "warn":
+            with pytest.warns(RuntimeWarning, match=match):
+                return grand_average(instances, **kwargs)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = grand_average(instances, **kwargs)
+
+    assert not caught
+    return result
+
+
+def _assert_channel_locations(actual, expected, picks=None):
+    """Check that selected channel locations are unchanged."""
+    if picks is None:
+        picks = range(len(expected.info["chs"]))
+    for idx in picks:
+        assert_allclose(
+            actual.info["chs"][idx]["loc"],
+            expected.info["chs"][idx]["loc"],
+            equal_nan=True,
+        )
+
+
+def _montage_test_data(inst):
+    """Get data from Evoked, AverageTFR or Spectrum."""
+    return inst.data if hasattr(inst, "data") else inst.get_data()
+
+
+def _assert_average_unchanged(result, baseline):
+    """Check that montage handling does not change averaged data."""
+    assert type(result) is type(baseline)
+    assert result.ch_names == baseline.ch_names
+    assert result.nave == baseline.nave
+    assert_allclose(
+        _montage_test_data(result),
+        _montage_test_data(baseline),
+    )
+
+
+def _assert_inputs_unchanged(instances, originals):
+    """Check that averaging does not mutate the inputs."""
+    for inst, original in zip(instances, originals, strict=True):
+        assert inst.info.get_montage() == original.info.get_montage()
+        assert_allclose(
+            _montage_test_data(inst),
+            _montage_test_data(original),
+        )
+        _assert_channel_locations(inst, original)
+
+
+def _assert_electrode_positions(result, instances, mode):
+    """Check first-subject or averaged electrode coordinates."""
+    actual = result.info.get_montage().get_positions()["ch_pos"]
+    positions = [
+        inst.info.get_montage().get_positions()["ch_pos"] for inst in instances
+    ]
+    for name, xyz in actual.items():
+        expected = positions[0][name]
+        if mode == "average":
+            expected = np.mean([pos[name] for pos in positions], axis=0)
+        assert_allclose(xyz, expected, rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize(
+    "mode, scale",
+    [
+        ("first", 1.1),
+        ("warn", 1.1),
+        ("raise", 1.1),
+        ("average", 1.1),
+        ("average", 1.000001),
+        ("average", 1.0),
+    ],
+)
+def test_grand_average_montage_mismatch(montage_evokeds, mode, scale):
+    """Test grand averaging with different EEG montages."""
+    first = montage_evokeds
+    second = first.copy()
+    second.data *= scale
+    _scale_montage(second, scale, fiducials=True)
+
+    instances = [first, second]
+    originals = [inst.copy() for inst in instances]
+    baseline = grand_average(instances)
+
+    assert baseline.get_montage() == first.get_montage()
+
+    result = _grand_average_mode(
+        instances, mode, "EEG montages differ" if scale != 1 else None
+    )
+
+    _assert_inputs_unchanged(instances, originals)
+
+    if mode == "raise":
+        return
+
+    _assert_average_unchanged(result, baseline)
+    assert_allclose(result.data, np.mean([inst.data for inst in originals], axis=0))
+    _assert_electrode_positions(result, originals, mode)
+
+    actual = result.get_montage().get_positions()
+    positions = [inst.get_montage().get_positions() for inst in originals]
+
+    for key in ("nasion", "lpa", "rpa"):
+        expected = positions[0][key]
+        if mode == "average":
+            expected = np.mean([pos[key] for pos in positions], axis=0)
+        assert_allclose(actual[key], expected, rtol=0, atol=1e-12)
+
+    if mode == "average":
+        reversed_result = grand_average(instances[::-1], on_montage_mismatch=mode)
+        _assert_electrode_positions(reversed_result, originals, mode)
+
+
+@pytest.mark.parametrize(
+    "mode, case, match",
+    [
+        ("raise", "identical", None),
+        ("warn", "identical", None),
+        ("average", "missing", "missing montage"),
+        ("raise", "missing", "montages differ"),
+        ("average", "nonfinite", "non-finite"),
+        ("average", "headshape", "head-shape"),
+        ("average", "reference", "reference positions"),
+        ("average", "non_eeg", "EEG-only"),
+        ("invalid", "identical", "on_montage_mismatch"),
+    ],
+)
+def test_grand_average_montage_validation(montage_evokeds, mode, case, match):
+    """Test unsupported or incomplete montages."""
+    from mne.channels import make_dig_montage
+
+    first = montage_evokeds
+    second = first.copy()
+    pos = second.get_montage().get_positions()
+
+    if case == "missing":
+        second.set_montage(None)
+    elif case == "nonfinite":
+        pos["ch_pos"]["Fp1"] = np.full(3, np.nan)
+        second.set_montage(make_dig_montage(**pos))
+    elif case == "headshape":
+        pos["hsp"] = np.array([[0.01, 0.02, 0.09]])
+        second.set_montage(make_dig_montage(**pos))
+    elif case == "reference":
+        second.info["chs"][0]["loc"][3:6] = [0.01, 0, 0]
+    elif case == "non_eeg":
+        for inst in (first, second):
+            with pytest.warns(RuntimeWarning, match="(?i)unit"):
+                inst.set_channel_types(dict.fromkeys(inst.ch_names, "misc"))
+
+    if match is not None:
+        with pytest.raises(ValueError, match=match):
+            grand_average([first, second], on_montage_mismatch=mode)
+    else:
+        result = _grand_average_mode([first, second], mode)
+        assert result.get_montage() == first.get_montage()
+        assert_allclose(result.data, first.data)
+
+
+@pytest.mark.parametrize("mode", ["warn", "raise"])
+@pytest.mark.parametrize("mismatch", [False, True])
+def test_grand_average_meg_mismatch(mode, mismatch):
+    """Test detection of different MEG sensor locations."""
+    from mne import EvokedArray, create_info
+
+    info = create_info(["MEG0111", "MEG0121"], 100, "mag")
+    first = EvokedArray(np.ones((2, 10)) * 1e-12, info)
+    first.info["chs"][0]["loc"][:3] = [0.01, 0.02, 0.09]
+    first.info["chs"][1]["loc"][:3] = [-0.01, 0.02, 0.09]
+
+    second = first.copy()
+    if mismatch:
+        second.info["chs"][0]["loc"][0] += 0.005
+
+    result = _grand_average_mode(
+        [first, second], mode, "MEG sensor" if mismatch else None
+    )
+
+    if result is not None:
+        assert_allclose(result.data, first.data)
+        _assert_channel_locations(result, first)
+
+
+@pytest.mark.parametrize("mode", ["first", "warn", "raise", "average"])
+def test_grand_average_montage_auxiliary_channels(montage_evokeds, mode):
+    """Test EEG montages with auxiliary recording channels."""
+    from mne import EvokedArray, create_info
+
+    names = ["Fp1", "Fp2", "Cz", "EOG", "STI"]
+    info = create_info(names, 100, ["eeg", "eeg", "eeg", "eog", "stim"])
+    first = EvokedArray(np.ones((5, 10)), info)
+    first.set_montage(montage_evokeds.get_montage())
+
+    second = first.copy()
+    second.data *= 2
+    _scale_montage(second, 1.1)
+
+    instances = [first, second]
+    originals = [inst.copy() for inst in instances]
+    result = _grand_average_mode(instances, mode, "EEG montages differ")
+
+    _assert_inputs_unchanged(instances, originals)
+
+    if result is not None:
+        assert result.ch_names == names
+        assert_allclose(result.data, 1.5)
+        _assert_electrode_positions(result, originals, mode)
+        _assert_channel_locations(result, first, picks=(3, 4))
+
+
+@pytest.mark.parametrize("mode", ["warn", "raise"])
+@pytest.mark.parametrize("mismatch", ["none", "eeg", "meg"])
+def test_grand_average_mixed_sensor_mismatch(montage_evokeds, mode, mismatch):
+    """Test mismatch handling for mixed EEG and MEG recordings."""
+    from mne import EvokedArray, create_info
+    from mne.channels import make_dig_montage
+
+    names = ["Fp1", "Fp2", "Cz", "MEG0111"]
+    info = create_info(names, 100, ["eeg", "eeg", "eeg", "mag"])
+    first = EvokedArray(np.ones((4, 10)), info)
+    first.set_montage(montage_evokeds.get_montage())
+    first.info["chs"][3]["loc"][:3] = [0.01, 0.02, 0.09]
+
+    second = first.copy()
+    second.data *= 2
+
+    if mismatch == "eeg":
+        pos = second.get_montage().get_positions()
+        pos["ch_pos"]["Fp1"] += [0.005, 0, 0]
+        second.set_montage(make_dig_montage(**pos))
+    elif mismatch == "meg":
+        second.info["chs"][3]["loc"][0] += 0.005
+
+    instances = [first, second]
+    originals = [inst.copy() for inst in instances]
+    baseline = grand_average(instances)
+
+    match = {
+        "none": None,
+        "eeg": "EEG montages",
+        "meg": "MEG sensor",
+    }[mismatch]
+
+    result = _grand_average_mode(instances, mode, match)
+    _assert_inputs_unchanged(instances, originals)
+
+    if result is not None:
+        _assert_average_unchanged(result, baseline)
+        _assert_channel_locations(result, first)
+
+
+@pytest.mark.parametrize("compatible", [True, False])
+def test_grand_average_shared_reference(montage_evokeds, compatible):
+    """Preserve shared references and reject incompatible references."""
+    from mne._fiff.constants import FIFF
+    from mne.channels import make_dig_montage
+
+    first = montage_evokeds.copy()
+    second = first.copy()
+    reference = np.array([0.01, 0.02, 0.03])
+
+    _scale_montage(second, 1.1)
+
+    for idx, inst in enumerate((first, second)):
+        pos = inst.get_montage().get_positions()
+        ref = reference.copy()
+        if idx and not compatible:
+            ref[0] += 0.005
+        pos["ch_pos"]["REF"] = ref
+        inst.set_montage(make_dig_montage(**pos))
+        for ch in inst.info["chs"]:
+            assert_allclose(ch["loc"][3:6], ref)
+
+    second.data *= 2
+    instances = [first, second]
+    originals = [inst.copy() for inst in instances]
+
+    if not compatible:
+        with pytest.raises(ValueError, match="reference positions"):
+            grand_average(instances, on_montage_mismatch="average")
+        _assert_inputs_unchanged(instances, originals)
+        return
+
+    result = grand_average(instances, on_montage_mismatch="average")
+
+    _assert_average_unchanged(result, grand_average(originals))
+    _assert_electrode_positions(result, originals, "average")
+
+    for ch in result.info["chs"]:
+        assert_allclose(ch["loc"][3:6], reference)
+
+    ref_points = [
+        point
+        for point in result.info["dig"]
+        if point["kind"] == FIFF.FIFFV_POINT_EEG and point["ident"] == 0
+    ]
+    assert len(ref_points) == 1
+    assert_allclose(ref_points[0]["r"], reference)
+
+    _assert_inputs_unchanged(instances, originals)
+
+
+@pytest.mark.parametrize(
+    "case, mode, match",
+    [
+        ("unsupported", "warn", "supports EEG or MEG"),
+        ("different_types", "raise", "Channel types must match"),
+        ("non_head", "average", "requires head coordinates"),
+    ],
+)
+def test_grand_average_montage_edge_cases(montage_evokeds, case, mode, match):
+    """Test unsupported sensor types and coordinate frames."""
+    from mne import EvokedArray, create_info
+    from mne._fiff.constants import FIFF
+
+    first = montage_evokeds.copy()
+    second = first.copy()
+
+    if case == "unsupported":
+        info = create_info(["SEEG1"], 100, "seeg")
+        first = EvokedArray(np.ones((1, 10)), info)
+        second = first.copy()
+    elif case == "different_types":
+        info = create_info(first.ch_names, 100, ["eeg", "eeg", "eog"])
+        second = EvokedArray(first.data.copy(), info)
+    elif case == "non_head":
+        for inst in (first, second):
+            for point in inst.info["dig"]:
+                point["coord_frame"] = FIFF.FIFFV_COORD_MRI
+            for ch in inst.info["chs"]:
+                ch["coord_frame"] = FIFF.FIFFV_COORD_MRI
+            assert inst.get_montage().get_positions()["coord_frame"] == "mri"
+
+    with pytest.raises(ValueError, match=match):
+        grand_average([first, second], on_montage_mismatch=mode)
+
+
+@pytest.mark.parametrize("kind", ["evoked", "spectrum", "tfr"])
+@pytest.mark.parametrize("mode", ["first", "warn", "raise", "average"])
+def test_grand_average_montage_data_types(montage_evokeds, kind, mode):
+    """Test montage handling across supported grand-average types."""
+    first = montage_evokeds.copy()
+    rng = np.random.default_rng(42)
+    first.data[:] = rng.standard_normal(first.data.shape) * 1e-6
+
+    second = first.copy()
+    second.data *= 2
+    _scale_montage(second, 1.1)
+
+    instances = [first, second]
+    if kind == "spectrum":
+        instances = [
+            inst.compute_psd(method="welch", n_fft=8, n_per_seg=8, verbose=False)
+            for inst in instances
+        ]
+    elif kind == "tfr":
+        instances = [
+            inst.compute_tfr(method="morlet", freqs=[20.0], n_cycles=1, verbose=False)
+            for inst in instances
+        ]
+
+    originals = [inst.copy() for inst in instances]
+    baseline = grand_average(instances)
+    result = _grand_average_mode(instances, mode, "EEG montages differ")
+
+    _assert_inputs_unchanged(instances, originals)
+
+    if result is not None:
+        _assert_average_unchanged(result, baseline)
+        _assert_electrode_positions(result, originals, mode)

@@ -1,0 +1,1 @@
+Add the ``on_montage_mismatch`` parameter to :func:`mne.grand_average` to control how differing sensor configurations are handled and optionally average compatible EEG montages, by `Vivin Anitha Thambidurai`_.
