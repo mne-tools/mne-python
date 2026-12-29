@@ -65,23 +65,26 @@ class _MovieMixin:
         time_viewer=False,
         **kwargs,
     ):
+        status_msg = self._time_viewer_ui.status_msg
+        status_progress = self._time_viewer_ui.status_progress
+
         def frame_callback(frame, n_frames):
             if frame == n_frames:
                 # On the ImageIO step
-                self.status_msg.set_value(f"Saving with ImageIO: {filename}")
-                self.status_msg.show()
-                self.status_progress.hide()
+                status_msg.set_value(f"Saving with ImageIO: {filename}")
+                status_msg.show()
+                status_progress.hide()
                 self._renderer._status_bar_update()
             else:
-                self.status_msg.set_value(
+                status_msg.set_value(
                     f"Rendering images (frame {frame + 1} / {n_frames}) ..."
                 )
-                self.status_msg.show()
-                self.status_progress.show()
-                self.status_progress.set_range([0, n_frames - 1])
-                self.status_progress.set_value(frame)
-                self.status_progress.update()
-            self.status_msg.update()
+                status_msg.show()
+                status_progress.show()
+                status_progress.set_range([0, n_frames - 1])
+                status_progress.set_value(frame)
+                status_progress.update()
+            status_msg.update()
             self._renderer._status_bar_update()
 
         # set cursor to busy
