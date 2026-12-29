@@ -22,6 +22,7 @@ from scipy import sparse
 
 import mne
 from mne import (
+    BaseLabel,
     grow_labels,
     labels_to_stc,
     morph_labels,
@@ -257,6 +258,7 @@ def test_label_addition():
     assert_equal(len(bhl), len(l0) + len(l2))
     assert_equal(bhl.color, l02.color)
     assert "BiHemiLabel" in repr(bhl)
+    assert isinstance(l0, BaseLabel) and isinstance(bhl, BaseLabel)
     # subtraction
     assert_labels_equal(bhl - l0, l2)
     assert_labels_equal(bhl - l2, l0)

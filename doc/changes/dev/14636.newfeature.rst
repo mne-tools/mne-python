@@ -1,0 +1,1 @@
+Clicking a structure created by :func:`mne.setup_subcortical_source_space` in :class:`mne.viz.Brain` now shows the time course of the picked vertex, as on the cortex, by `Payam Sadeghi-Shabestari`_.

@@ -1,0 +1,40 @@
+{
+  "merge_commit_sha": "3d46981d4885fb572db57310c84f84629a964906",
+  "authors": [
+    {
+      "n": "Payam",
+      "e": "payam.sadeghi74@gmail.com",
+      "l": "payamsash"
+    },
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14572.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/source_space/_source_space.py": {
+      "a": 3,
+      "d": 2
+    },
+    "mne/source_space/tests/test_source_space.py": {
+      "a": 16,
+      "d": 4
+    },
+    "mne/surface.py": {
+      "a": 11,
+      "d": 0
+    },
+    "mne/tests/test_surface.py": {
+      "a": 8,
+      "d": 0
+    },
+    "mne/viz/_brain/_scene.py": {
+      "a": 2,
+      "d": 2
+    }
+  }
+}

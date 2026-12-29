@@ -499,7 +499,7 @@ raw_ecg_mag = raw.copy().apply_proj(projs=ecg_projs[2:4])
 #    preferable to reject based on the signal *after* projectors have been
 #    applied, because the projectors may reduce noise in some epochs to
 #    tolerable levels (thereby increasing the number of acceptable epochs and
-#    consequenty increasing statistical power in any later analyses).
+#    consequently increasing statistical power in any later analyses).
 #
 #
 # References

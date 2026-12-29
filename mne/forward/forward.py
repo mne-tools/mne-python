@@ -53,12 +53,12 @@ from ..label import Label
 from ..source_estimate import _BaseSourceEstimate, _BaseVectorSourceEstimate
 from ..source_space._source_space import (
     SourceSpaces,
+    _fill_hemi_ids,
     _get_src_nn,
     _read_source_spaces_from_tree,
     _set_source_space_vertices,
     _src_kind_dict,
     _write_source_spaces_to_fid,
-    find_source_space_hemi,
 )
 from ..surface import _normal_orth
 from ..transforms import invert_transform, write_trans
@@ -608,8 +608,7 @@ def read_forward_solution(fname, include=(), exclude=(), *, ordered=True, verbos
         parent_mri = parent_mri[0]
 
         src = _read_source_spaces_from_tree(fid, tree, patch_stats=False)
-        for s in src:
-            s["id"] = find_source_space_hemi(s)
+        _fill_hemi_ids(src)
 
         fwd = None
 
@@ -1216,7 +1215,8 @@ def _triage_loose(src, loose, fixed="auto"):
         if fixed is True:
             loose = 0.0
         else:  # False or auto
-            loose = 0.2 if src.kind == "surface" else 1.0
+            # cortical or subcortical surfaces only
+            loose = 0.2 if all(s["type"] == "surf" for s in src) else 1.0
     src_types = set(_src_kind_dict[s["type"]] for s in src)
     if not isinstance(loose, dict):
         loose = float(loose)
@@ -1268,8 +1268,8 @@ def compute_orient_prior(forward, loose="auto", verbose=None):
             If 0, then the solution is computed with fixed orientation.
             If 1, it corresponds to free orientations.
         - ``'auto'`` (default)
-            Uses 0.2 for surface source spaces (unless ``fixed`` is True) and
-            1.0 for other source spaces (volume or mixed).
+            Uses 0.2 for surface source spaces, cortical or subcortical (unless
+            ``fixed`` is True), and 1.0 otherwise (e.g., volume or mixed with volume).
         - dict
             Mapping from the key for a given source space type (surface, volume,
             discrete) to the loose value. Useful mostly for mixed source spaces.

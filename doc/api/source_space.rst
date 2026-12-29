@@ -7,12 +7,14 @@ Source Space Data
 .. autosummary::
    :toctree: ../generated/
 
+   BaseLabel
    BiHemiLabel
    Label
    MixedSourceEstimate
    MixedVectorSourceEstimate
    SourceEstimate
    VectorSourceEstimate
+   VolLabel
    VolSourceEstimate
    VolVectorSourceEstimate
    SourceMorph
@@ -27,6 +29,7 @@ Source Space Data
    morph_labels
    random_parcellation
    read_labels_from_annot
+   read_vol_labels
    read_dipole
    read_label
    read_source_estimate

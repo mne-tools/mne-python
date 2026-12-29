@@ -1,0 +1,1 @@
+Add :class:`mne.BaseLabel` as the base class of :class:`mne.Label` and :class:`mne.BiHemiLabel`, by `Payam Sadeghi-Shabestari`_.

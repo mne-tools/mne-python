@@ -1,7 +1,10 @@
+__version__: str
+
 __all__ = [
     "AcqParserFIF",
     "Annotations",
     "BaseEpochs",
+    "BaseLabel",
     "BiHemiLabel",
     "Covariance",
     "Dipole",
@@ -23,6 +26,7 @@ __all__ = [
     "SourceSpaces",
     "Transform",
     "VectorSourceEstimate",
+    "VolLabel",
     "VolSourceEstimate",
     "VolVectorSourceEstimate",
     "add_reference_channels",
@@ -150,6 +154,7 @@ __all__ = [
     "read_trans",
     "read_tri",
     "read_vectorview_selection",
+    "read_vol_labels",
     "rename_channels",
     "report",
     "scale_bem",
@@ -351,8 +356,10 @@ from .io.base import concatenate_raws, match_channel_orders
 from .io.eeglab import read_epochs_eeglab
 from .io.kit import read_epochs_kit
 from .label import (
+    BaseLabel,
     BiHemiLabel,
     Label,
+    VolLabel,
     grow_labels,
     label_adjacency,
     label_sign_flip,
@@ -361,6 +368,7 @@ from .label import (
     random_parcellation,
     read_label,
     read_labels_from_annot,
+    read_vol_labels,
     split_label,
     stc_to_label,
     volume_label_adjacency,

@@ -110,7 +110,7 @@ epochs["not-face"].average().plot()
 
 ##############################################################################
 # Representational Similarity Analysis (RSA) is a neuroimaging-specific
-# appelation to refer to statistics applied to the confusion matrix
+# appellation to refer to statistics applied to the confusion matrix
 # also referred to as the representational dissimilarity matrices (RDM).
 #
 # Compared to the approach from Cichy et al. we'll use a multiclass
@@ -125,7 +125,7 @@ epochs["not-face"].average().plot()
 # to focus the classifier on the time interval with best SNR.
 clf = make_pipeline(
     StandardScaler(),
-    OneVsRestClassifier(LogisticRegression(C=1, random_state=79)),
+    OneVsRestClassifier(LogisticRegression(random_state=79)),
 )
 X = epochs.get_data(tmin=0.05, tmax=0.3).mean(axis=2)
 y = epochs.events[:, 2]

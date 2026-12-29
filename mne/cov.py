@@ -1436,7 +1436,7 @@ def compute_covariance(
         empirical formula for the optimal shrinkage value :footcite:`LedoitWolf2004`.
     * ``'oas'``
         The OAS estimator :footcite:`ChenEtAl2010`, which uses a different
-        empricial formula for the optimal shrinkage value.
+        empirical formula for the optimal shrinkage value.
 
       .. versionadded:: 0.16
     * ``'shrunk'``

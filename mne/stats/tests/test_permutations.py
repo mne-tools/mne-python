@@ -10,6 +10,7 @@ from scipy import sparse, stats
 from mne.stats import permutation_cluster_1samp_test
 from mne.stats.permutations import (
     _ci,
+    _extreme_stat,
     bootstrap_confidence_interval,
     permutation_t_test,
 )
@@ -46,6 +47,14 @@ def test_permutation_t_test():
     assert len(H0) == 999
     is_significant = p_values < 0.05
     assert_array_equal(is_significant, [True, True, False, False, False])
+
+    # test chunked calculation in _extreme_stat
+    X2 = np.mean(X**2, axis=0)
+    perms = rng.choice([-1, 1], size=(100, n_samples))
+    dof_scaling = np.sqrt(n_samples / (n_samples - 1.0))
+    res_full = _extreme_stat(X, X2, perms, dof_scaling, 0, step=100)
+    res_chunked = _extreme_stat(X, X2, perms, dof_scaling, 0, step=37)
+    assert_allclose(res_full, res_chunked)
 
     # check equivalence with spatio_temporal_cluster_test
     for adjacency, tail in ((sparse.eye_array(n_tests), 0), (False, -1)):
@@ -92,3 +101,13 @@ def test_ci():
         bootstrap_confidence_interval(arr, stat_fun="mean", rng=0),
         rtol=0.1,
     )
+    # vectorized "mean" matches the equivalent callable, also for non-finite data
+    arr = np.random.default_rng(0).standard_normal((20, 3, 4))
+    for value in (0, np.inf):
+        arr[0, 0, 0] = value
+        with np.errstate(invalid="ignore"):  # interpolating between infs
+            got = bootstrap_confidence_interval(arr, stat_fun="mean", rng=0)
+            want = bootstrap_confidence_interval(
+                arr, stat_fun=lambda x: x.mean(axis=0), rng=0
+            )
+        assert_allclose(got, want, atol=1e-12)

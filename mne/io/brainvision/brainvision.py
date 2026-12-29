@@ -18,7 +18,7 @@ import numpy as np
 from ..._fiff.constants import FIFF
 from ..._fiff.meas_info import _empty_info
 from ..._fiff.utils import _mult_cal_one, _read_segments_file
-from ...annotations import Annotations, read_annotations
+from ...annotations import Annotations
 from ...channels import make_dig_montage
 from ...defaults import HEAD_SIZE_DEFAULT
 from ...transforms import _sph_to_cart
@@ -219,8 +219,11 @@ class RawBrainVision(BaseRaw):
         self.impedances = _parse_impedance(split_settings, self.info["meas_date"])
 
         if mrk_fname is not None:
-            annots = read_annotations(
-                mrk_fname, info["sfreq"], ignore_marker_types=ignore_marker_types
+            annots = _read_annotations_brainvision(
+                mrk_fname,
+                info["sfreq"],
+                ignore_marker_types=ignore_marker_types,
+                ch_names=info["ch_names"],
             )
             self.set_annotations(annots)
 
@@ -317,6 +320,8 @@ def _read_mrk(fname):
         The marker types.
     description : list of str
         The marker descriptions.
+    ch_num : list of int
+        The 1-based channel numbers. 0 means that a marker applies to all channels.
     date_str : str
         The recording time. Defaults to empty string if no recording time is found.
     """
@@ -354,12 +359,12 @@ def _read_mrk(fname):
     txt = decoded
 
     # extract Marker Infos block
-    onset, duration, type_, description = [], [], [], []
+    onset, duration, type_, description, ch_num = [], [], [], [], []
     date_str = ""
 
     m = re.search(r"\[Marker Infos\]", txt, re.IGNORECASE)
     if not m:
-        return onset, duration, type_, description, date_str
+        return onset, duration, type_, description, ch_num, date_str
 
     mk_txt = txt[m.end() :]
     m = re.search(r"^\[.*\]$", mk_txt)
@@ -385,11 +390,15 @@ def _read_mrk(fname):
         onset.append(int(this_onset) - 1)  # BV is 1-indexed, not 0-indexed
         type_.append(mtype)
         description.append(mdesc)
+        this_ch_num = info_data[4].strip() if len(info_data) > 4 else ""
+        ch_num.append(int(this_ch_num) if this_ch_num.isdigit() else 0)
 
-    return onset, duration, type_, description, date_str
+    return onset, duration, type_, description, ch_num, date_str
 
 
-def _read_annotations_brainvision(fname, sfreq="auto", ignore_marker_types=False):
+def _read_annotations_brainvision(
+    fname, sfreq="auto", ignore_marker_types=False, ch_names=None
+):
     """Create Annotations from BrainVision vmrk/amrk.
 
     This function reads a .vmrk or .amrk file and creates an :class:`mne.Annotations`
@@ -407,13 +416,16 @@ def _read_annotations_brainvision(fname, sfreq="auto", ignore_marker_types=False
         exist, in data.ahdr.
     ignore_marker_types : bool
         If True, ignore marker types and only use marker descriptions. Default is False.
+    ch_names : list of str | None
+        The channel names in the order of the header file. If None (default), the
+        annotations apply to all channels.
 
     Returns
     -------
     annotations : instance of Annotations
         The annotations present in the file.
     """
-    onset, duration, type_, description, date_str = _read_mrk(fname)
+    onset, duration, type_, description, ch_num, date_str = _read_mrk(fname)
     orig_time = _str_to_meas_date(date_str)
 
     if sfreq == "auto":
@@ -431,13 +443,34 @@ def _read_annotations_brainvision(fname, sfreq="auto", ignore_marker_types=False
         duration = duration[1:]
         type_ = type_[1:]
         description = description[1:]
+        ch_num = ch_num[1:]
+
+    annot_ch_names = None
+    if ch_names is not None:
+        # a marker for several channels is stored once per channel
+        markers, annot_ch_names, channel_specific = [], [], {}
+        for *marker, num in zip(onset, duration, type_, description, ch_num):
+            this_ch_names = [ch_names[num - 1]] if 0 < num <= len(ch_names) else []
+            known = channel_specific.get(tuple(marker), [])
+            if this_ch_names and known and this_ch_names[0] not in known:
+                known.extend(this_ch_names)
+                continue
+            if this_ch_names:
+                channel_specific[tuple(marker)] = this_ch_names
+            markers.append(marker)
+            annot_ch_names.append(this_ch_names)
+        onset, duration, type_, description = zip(*markers) if markers else ([],) * 4
 
     onset = np.array(onset, dtype=float) / sfreq
     duration = np.array(duration, dtype=float) / sfreq
     if not ignore_marker_types:
         description = [f"{t}/{d}" for t, d in zip(type_, description)]
     annotations = Annotations(
-        onset=onset, duration=duration, description=description, orig_time=orig_time
+        onset=onset,
+        duration=duration,
+        description=description,
+        orig_time=orig_time,
+        ch_names=annot_ch_names,
     )
     return annotations
 
@@ -666,6 +699,16 @@ def _aux_hdr_info(hdr_fname, sfreq_override=None):
     return settings, cfg, cinfostr, info, cfg_sfreq
 
 
+def _find_filter_cols(header_line):
+    """Find the (highpass, lowpass) column indices in a ``[Comment]`` table header."""
+    header = re.split(r"\s\s+", header_line)
+    cols = [
+        next((i for i, col in enumerate(header) if col.startswith(name)), None)
+        for name in ("Low Cutoff", "High Cutoff")
+    ]
+    return None if None in cols else tuple(cols)
+
+
 @fill_doc_static("info_not_none")
 def _get_hdr_info(hdr_fname, eog, misc, scale, overrides=None):
     """Extract all the information from the header file.
@@ -847,6 +890,7 @@ def _get_hdr_info(hdr_fname, eog, misc, scale, overrides=None):
             else:
                 resolution = 1.0  # for files with units specified, but not res
         unit = unit.replace("\xc2", "")  # Remove unwanted control characters
+        unit = unit.replace("\u03bc", "\xb5")  # Greek mu -> micro sign
         orig_units[name] = unit  # Save the original units to expose later
         cals[n] = float(resolution)
         ranges[n] = _unit_dict.get(unit, 1) * scale
@@ -943,12 +987,17 @@ def _get_hdr_info(hdr_fname, eog, misc, scale, overrides=None):
     if "Channels" in settings:
         idx = settings.index("Channels")
         settings = settings[idx + 1 :]
-        hp_col, lp_col = 4, 5
         for idx, setting in enumerate(settings):
             if re.match(r"#\s+Name", setting):
                 break
             else:
                 idx = None
+        # the Comment section is free text, so the table might lack filter columns
+        cols = None if idx is None else _find_filter_cols(settings[idx])
+        if cols is None:
+            idx = None
+        else:
+            hp_col, lp_col = cols
 
     # If software filters are active, then they override the hardware setup; we still
     # want to be able to double check the channel names for alignment purposes, we keep
@@ -959,8 +1008,10 @@ def _get_hdr_info(hdr_fname, eog, misc, scale, overrides=None):
     if "S o f t w a r e  F i l t e r s" in settings:
         idx = settings.index("S o f t w a r e  F i l t e r s")
         for idx, setting in enumerate(settings[idx + 1 :], idx + 1):
-            if re.match(r"#\s+Low Cutoff", setting):
-                hp_col, lp_col = 1, 2
+            if re.match(r"#\s+Low Cutoff", setting) and (
+                cols := _find_filter_cols(setting)
+            ):
+                hp_col, lp_col = cols
                 filter_list_has_ch_name = False
                 warn(
                     "Online software filter detected. Using software filter settings "
@@ -1345,7 +1396,7 @@ _AHDR_CHANNEL_NAME = "AHDR_CHANNEL"
 class _BVEventParser(_DefaultEventParser):
     """Parse standard brainvision events, accounting for non-standard ones."""
 
-    def __call__(self, description):  # ty: ignore[invalid-method-override]  # intentional
+    def __call__(self, description):  # ty: ignore[incompatible-method-override]  # intentional
         """Parse BrainVision event codes (like `Stimulus/S 11`) to ints."""
         offsets = _BV_EVENT_IO_OFFSETS
 

@@ -382,19 +382,10 @@ def plot_head_positions(
         scale = (maxs - mins).max() / 2.0
         xlim, ylim, zlim = (maxs + mins)[:, np.newaxis] / 2.0 + [-scale, scale]
         ax.set(xlabel="x", ylabel="y", zlabel="z", xlim=xlim, ylim=ylim, zlim=zlim)
-        _set_aspect_equal(ax)
+        ax.set_aspect("equal")
         ax.view_init(30, 45)
     plt_show(show)
     return fig
-
-
-def _set_aspect_equal(ax):
-    # XXX recent MPL throws an error for 3D axis aspect setting, not much
-    # we can do about it at this point
-    try:
-        ax.set_aspect("equal")
-    except NotImplementedError:
-        pass
 
 
 @verbose_static("n_jobs", "interpolation_brain_time", "interaction_scene")
@@ -775,7 +766,7 @@ def plot_alignment(
     """
     # Update the backend
     from ..bem import ConductorModel, _bem_find_surface, _ensure_bem_surfaces
-    from ..source_space._source_space import _ensure_src
+    from ..source_space._source_space import _ensure_src, _is_subcortical
     from .backends.renderer import _get_renderer
 
     meg, eeg, fnirs, warn_meg, sensor_alpha = _handle_sensor_types(meg, eeg, fnirs)
@@ -1074,18 +1065,15 @@ def plot_alignment(
             src_rr = apply_trans(src_trans, src_rr)
             src_nn = apply_trans(src_trans, src_nn, move=False)
 
-            # volume sources
-            if ss["type"] == "vol":
-                seg_name = ss.get("seg_name", None)
-                if seg_name is not None and seg_name in colors:
-                    color = colors[seg_name][:3]
-                    color = tuple(i / 256.0 for i in color)
-                else:
-                    color = (1.0, 1.0, 0.0)
-
-            # surface and discrete sources
+            # volume and subcortical surface sources use the segmentation color
+            seg_name = ss.get("seg_name", None)
+            if seg_name is not None and seg_name in colors:
+                color = tuple(i / 256.0 for i in colors[seg_name][:3])
             else:
                 color = (1.0, 1.0, 0.0)
+            if _is_subcortical(ss):
+                rr = apply_trans(src_trans, ss["rr"])
+                renderer.mesh(*rr.T, triangles=ss["tris"], color=color, opacity=0.3)
 
             if len(src_rr) > 0:
                 renderer.quiver3d(
@@ -1096,7 +1084,7 @@ def plot_alignment(
                     v=src_nn[:, 1],
                     w=src_nn[:, 2],
                     color=color,
-                    mode="cylinder",
+                    mode="arrow" if _is_subcortical(ss) else "cylinder",
                     scale=3e-3,
                     opacity=0.75,
                     glyph_height=0.25,
@@ -2290,6 +2278,7 @@ def _check_volume(stc, src, surface, backend_name):
     "title_stc",
     "show_traces",
     "src_volume_options",
+    "trans_subcortical",
     "view_layout",
     "add_data_kwargs",
     "brain_kwargs",
@@ -2323,6 +2312,7 @@ def plot_source_estimates(
     show_traces="auto",
     src=None,
     volume_options=1.0,
+    trans=None,
     view_layout="vertical",
     add_data_kwargs=None,
     brain_kwargs=None,
@@ -2368,7 +2358,8 @@ def plot_source_estimates(
         Alpha value to apply globally to the overlay.
     time_viewer : bool | str
         Display time viewer GUI. Can also be 'auto', which will mean True
-        for the PyVista backend and False otherwise.
+        for the PyVista backend and False otherwise (including the
+        ``offscreen`` backend, which has no window).
 
         .. versionchanged:: 0.20.0
            "auto" mode added.
@@ -2485,6 +2476,15 @@ def plot_source_estimates(
 
         A float input (default 1.) or None will be used for the ``'resolution'``
         entry.
+    trans : path-like | instance of Transform | ``"fsaverage"`` | None
+        If str, the path to the head<->MRI transform ``*-trans.fif`` file produced
+        during coregistration. Can also be ``'fsaverage'`` to use the built-in
+        fsaverage transformation.
+        Only needed when ``src`` contains subcortical surface source spaces (see
+        :func:`mne.setup_subcortical_source_space`) in head coordinates, such as
+        ``fwd["src"]``.
+
+        .. versionadded:: 1.14
     view_layout : str
         Can be "vertical" (default) or "horizontal". When using "horizontal" mode,
         the PyVista backend must be used and hemi cannot be "split".
@@ -2562,6 +2562,7 @@ def plot_source_estimates(
             show_traces=show_traces,
             src=src,
             volume_options=volume_options,
+            trans=trans,
             view_layout=view_layout,
             add_data_kwargs=add_data_kwargs,
             brain_kwargs=brain_kwargs,
@@ -2601,6 +2602,7 @@ def _plot_stc(
     show_traces,
     src,
     volume_options,
+    trans,
     view_layout,
     add_data_kwargs,
     brain_kwargs,
@@ -2709,6 +2711,7 @@ def _plot_stc(
         "clim": clim,
         "src": src,
         "volume_options": volume_options,
+        "trans": trans,
         "verbose": None,
     }
     if add_data_kwargs is not None:
@@ -2749,11 +2752,18 @@ def _check_st_tv(show_traces, time_viewer, times):
             ("auto", "separate", "vertex", "label"),
             extra="when a string",
         )
-    if time_viewer == "auto":
-        from .backends.renderer import _get_3d_backend
+    from .backends._utils import _check_window_backend
+    from .backends.renderer import _get_3d_backend
 
-        # the browser backend writes a static scene, so there is no slider to show
-        time_viewer = _get_3d_backend() != "jupyterlite_notebook"
+    backend = _get_3d_backend()
+    if time_viewer == "auto":
+        # the offscreen backend has no window, so there is no slider to show
+        time_viewer = backend != "offscreen"
+        asked = show_traces != "auto" and show_traces  # traces need the time viewer
+    else:
+        asked = time_viewer
+    if asked:  # before a figure exists that the error would leave open
+        _check_window_backend(backend)
     if show_traces == "auto":
         show_traces = time_viewer and times is not None and len(times) > 1
     if show_traces and not time_viewer:
@@ -3295,7 +3305,7 @@ def _check_views(surf, views, hemi, stc=None, backend=None):
                 stc, SourceEstimate, "stc", "SourceEstimate when a flatmap is used"
             )
         if backend is not None:
-            if backend not in ("pyvistaqt", "notebook"):
+            if backend not in ("pyvistaqt", "notebook", "offscreen"):
                 raise RuntimeError(
                     "The PyVista 3D backend must be used to plot a flatmap"
                 )
@@ -3321,6 +3331,7 @@ def _check_views(surf, views, hemi, stc=None, backend=None):
     "title_stc",
     "show_traces",
     "src_volume_options",
+    "trans_subcortical",
     "view_layout",
     "add_data_kwargs",
     "brain_kwargs",
@@ -3354,6 +3365,7 @@ def plot_vector_source_estimates(
     show_traces="auto",
     src=None,
     volume_options=1.0,
+    trans=None,
     view_layout="vertical",
     add_data_kwargs=None,
     brain_kwargs=None,
@@ -3405,7 +3417,8 @@ def plot_vector_source_estimates(
         automatically determine a sane value.
     time_viewer : bool | str
         Display time viewer GUI. Can be "auto", which is True for the PyVista
-        backend and False otherwise.
+        backend and False otherwise (including the ``offscreen`` backend, which
+        has no window).
 
         .. versionchanged:: 0.20
            Added "auto" option and default.
@@ -3503,6 +3516,15 @@ def plot_vector_source_estimates(
 
         A float input (default 1.) or None will be used for the ``'resolution'``
         entry.
+    trans : path-like | instance of Transform | ``"fsaverage"`` | None
+        If str, the path to the head<->MRI transform ``*-trans.fif`` file produced
+        during coregistration. Can also be ``'fsaverage'`` to use the built-in
+        fsaverage transformation.
+        Only needed when ``src`` contains subcortical surface source spaces (see
+        :func:`mne.setup_subcortical_source_space`) in head coordinates, such as
+        ``fwd["src"]``.
+
+        .. versionadded:: 1.14
     view_layout : str
         Can be "vertical" (default) or "horizontal". When using "horizontal" mode,
         the PyVista backend must be used and hemi cannot be "split".
@@ -3562,6 +3584,7 @@ def plot_vector_source_estimates(
         show_traces=show_traces,
         src=src,
         volume_options=volume_options,
+        trans=trans,
         view_layout=view_layout,
         add_data_kwargs=add_data_kwargs,
         brain_kwargs=brain_kwargs,
@@ -4415,6 +4438,7 @@ class _3d_Options:
     depth_peeling: bool | None
     smooth_shading: bool | None
     multi_samples: int | None
+    ssao: bool | None
 
 
 _3d_options = _3d_Options(
@@ -4422,17 +4446,24 @@ _3d_options = _3d_Options(
     depth_peeling=None,
     smooth_shading=None,
     multi_samples=None,
+    ssao=None,
 )
 _3d_default = _3d_Options(
     antialias="true",
     depth_peeling="true",
     smooth_shading="true",
     multi_samples="4",
+    ssao="true",
 )
 
 
 def set_3d_options(
-    antialias=None, depth_peeling=None, smooth_shading=None, *, multi_samples=None
+    antialias=None,
+    depth_peeling=None,
+    smooth_shading=None,
+    *,
+    multi_samples=None,
+    ssao=None,
 ):
     """Set 3D rendering options.
 
@@ -4461,6 +4492,15 @@ def set_3d_options(
         to work properly.
 
         .. versionadded:: 1.1
+    ssao : bool | None
+        If bool, whether to enable or disable screen-space ambient occlusion
+        (SSAO), which darkens creases such as cortical sulci to give a better
+        sense of depth. It only affects opaque actors (translucent ones are
+        rendered as if it were off) and is only used with VTK 9.7 or newer.
+        This option can also be controlled using an environment variable,
+        e.g., ``MNE_3D_OPTION_SSAO=false``.
+
+        .. versionadded:: 1.14
 
     Notes
     -----
@@ -4474,6 +4514,8 @@ def set_3d_options(
         _3d_options.smooth_shading = bool(smooth_shading)
     if multi_samples is not None:
         _3d_options.multi_samples = int(multi_samples)
+    if ssao is not None:
+        _3d_options.ssao = bool(ssao)
 
 
 def _get_3d_option(key):

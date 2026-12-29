@@ -24,6 +24,7 @@ from mne import (
     pick_types_forward,
     read_evokeds,
     read_forward_solution,
+    spatial_src_adjacency,
     write_forward_solution,
 )
 from mne._fiff.pick import pick_channels_forward
@@ -387,6 +388,12 @@ def test_restrict_forward_to_label(tmp_path):
     write_forward_solution(fname_copy, fwd_out, overwrite=True)
     fwd_out_read = read_forward_solution(fname_copy)
     assert_forward_allclose(fwd_out, fwd_out_read)
+    for s_out, s_in in zip(fwd_out["src"], fwd["src"]):
+        assert_array_equal(s_out["use_tris"], s_in["use_tris"])
+        assert_array_equal(s_out["nuse_tri"], s_in["nuse_tri"])
+    with pytest.warns(RuntimeWarning, match="will have holes"):
+        adj = spatial_src_adjacency(fwd_out["src"])
+    assert adj.shape == (fwd_out["nsource"], fwd_out["nsource"])
 
 
 @pytest.mark.parametrize("use_cps", [True, False])

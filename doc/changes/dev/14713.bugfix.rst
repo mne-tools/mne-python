@@ -1,0 +1,1 @@
+Fix :func:`mne.io.read_raw_curry` crashing with a ``TypeError`` when HPI data are present and only a subset of cardinal fiducial points are available, by `Ishaan Maheshwari`_.

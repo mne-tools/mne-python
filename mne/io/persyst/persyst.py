@@ -330,18 +330,20 @@ def _get_subjectinfo(patient_dict):
     # attempt to parse out the birthdate, but if it doesn't
     # meet spec, then it will set to None
     birthdate = patient_dict.get("birthdate")
-    if "/" in birthdate:
+    if birthdate is None:
+        pass
+    elif "/" in birthdate:
         try:
             birthdate = datetime.strptime(birthdate, "%m/%d/%y")
         except ValueError:
+            logger.info("Unable to process birthdate, setting to None.")
             birthdate = None
-            print(f"Unable to process birthdate of {birthdate} ")
     elif "-" in birthdate:
         try:
             birthdate = datetime.strptime(birthdate, "%d-%m-%y")
         except ValueError:
+            logger.info("Unable to process birthdate, setting to None.")
             birthdate = None
-            print(f"Unable to process birthdate of {birthdate} ")
 
     subject_info: dict[str, Any] = {
         "first_name": patient_dict.get("first"),

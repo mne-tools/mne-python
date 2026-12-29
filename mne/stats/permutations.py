@@ -18,12 +18,17 @@ from ..utils import (
 )
 
 
-def _extreme_stat(X, X2, perms, dof_scaling, tail):
+def _extreme_stat(X, X2, perms, dof_scaling, tail, step=1000):
     """Aux function for permutation_t_test (for parallel comp)."""
     n_samples = len(X)
-    mus = np.dot(perms, X) / float(n_samples)
-    stds = np.sqrt(X2[None, :] - mus * mus) * dof_scaling  # std with splitting
-    return _t_extreme(mus / (stds / sqrt(n_samples)), tail)
+    out = np.empty(len(perms))
+    denom_scale = dof_scaling / sqrt(n_samples)
+    for start in range(0, len(perms), step):
+        p = perms[start : start + step]
+        mus = np.dot(p, X) / float(n_samples)
+        stds = np.sqrt(X2 - mus * mus) * denom_scale  # std with splitting
+        out[start : start + step] = _t_extreme(mus / stds, tail)
+    return out
 
 
 def _t_extreme(T, tail):
@@ -200,7 +205,8 @@ def bootstrap_confidence_interval(
         Containing the lower boundary of the CI at ``cis[0, ...]`` and the
         upper boundary of the CI at ``cis[1, ...]``.
     """
-    if stat_fun == "mean":
+    is_mean = stat_fun == "mean"
+    if is_mean:
 
         def stat_fun(x):
             return x.mean(axis=0)
@@ -215,7 +221,12 @@ def bootstrap_confidence_interval(
     n_trials = arr.shape[0]
     indices = np.arange(n_trials, dtype=int)  # BCA would be cool to have too
     boot_indices = rng.choice(indices, replace=True, size=(n_bootstraps, len(indices)))
-    stat = np.array([stat_fun(arr[inds]) for inds in boot_indices])
+    if is_mean and np.isfinite(arr).all():  # 0 * inf below would give nan
+        # the mean of a resample is a weighted sum over trials
+        counts = [np.bincount(inds, minlength=n_trials) for inds in boot_indices]
+        stat = np.tensordot(np.array(counts) / n_trials, arr, axes=1)
+    else:
+        stat = np.array([stat_fun(arr[inds]) for inds in boot_indices])
     ci = (((1 - ci) / 2) * 100, (1 - ((1 - ci) / 2)) * 100)
     ci_low, ci_up = np.percentile(stat, ci, axis=0)
     return np.array([ci_low, ci_up])

@@ -107,7 +107,18 @@ def _make_xy_sfunc(func, ndim_output=False):
     """Aux function."""
 
     def sfunc(x, y, ndim_output=ndim_output):
-        out = [func(a, y.ravel()) for a in x]
+        kwargs = {}
+        if func.__name__ == "bws_test":
+            from scipy.stats import PermutationMethod
+
+            # TODO VERSION SciPy 1.15+: always use rng.
+            rng_key = (
+                "rng"
+                if "rng" in signature(PermutationMethod).parameters
+                else "random_state"
+            )
+            kwargs["method"] = PermutationMethod(**{rng_key: np.random.default_rng()})
+        out = [func(a, y.ravel(), **kwargs) for a in x]
         if len(out) and is_dataclass(out[0]):  # PermutationTestResult
             out = [(o.statistic, o.pvalue) for o in out]
         if ndim_output:
@@ -1995,11 +2006,11 @@ class ICA(ContainsMixin):
         inst using :meth:`~mne.io.Raw.add_channels`, preferably with the prefix
         ``REF_ICA`` so that they can be automatically detected.
 
-        With ``'together'``, thresholding is based on adaptative z-scoring.
+        With ``'together'``, thresholding is based on adaptive z-scoring.
 
         With ``'separate'``:
 
-        - If ``measure`` is ``'zscore'``, thresholding is based on adaptative
+        - If ``measure`` is ``'zscore'``, thresholding is based on adaptive
           z-scoring.
         - If ``measure`` is ``'correlation'``, threshold defines the absolute
           threshold on the correlation between 0 and 1.
@@ -2402,12 +2413,12 @@ class ICA(ContainsMixin):
             The data to be processed (i.e., cleaned). It will be modified
             in-place.
         include : array_like of int
-            The indices referring to columns in the ummixing matrix. The
+            The indices referring to columns in the unmixing matrix. The
             components to be kept. If ``None`` (default), all components
             will be included (minus those defined in ``ica.exclude``
             and the ``exclude`` parameter, see below).
         exclude : array_like of int
-            The indices referring to columns in the ummixing matrix. The
+            The indices referring to columns in the unmixing matrix. The
             components to be zeroed out. If ``None`` (default) or an
             empty list, only components from ``ica.exclude`` will be
             excluded. Else, the union of ``exclude`` and ``ica.exclude``
@@ -3374,6 +3385,7 @@ class ICA(ContainsMixin):
         n_pca_components=None,
         *,
         on_baseline="warn",
+        mode=None,
         verbose=None,
     ):
         """Overlay of raw and cleaned signals given the unmixing matrix.
@@ -3399,9 +3411,12 @@ class ICA(ContainsMixin):
             :term:`data channels`. None (default) will pick
             all channels that were included during fitting.
         start, stop : float | None
-           The first and last time point (in seconds) of the data to plot. If
-           ``inst`` is a `~mne.io.Raw` object, ``start=None`` and ``stop=None``
-           will be translated into ``start=0.`` and ``stop=3.``, respectively. For
+           The first and last time point (in seconds) of the data to plot. For
+           ``inst`` as `~mne.io.Raw` with ``mode='static'``, ``start=None`` and
+           ``stop=None`` translate into ``start=0.`` and ``stop=3.``. With
+           ``mode='browser'``, ``start`` and ``stop`` set the initial visible window
+           (defaulting to ``start=0.`` and ``duration=10.``, clamped to recording
+           bounds) while cleaning the full recording for scrolling. For
            `~mne.Evoked`, ``None`` refers to the beginning and end of the evoked
            signal.
         title : str | None
@@ -3429,6 +3444,16 @@ class ICA(ContainsMixin):
             after applying ICA.
 
             .. versionadded:: 1.2
+        mode : str | None
+            Plotting mode when ``inst`` is a :class:`~mne.io.Raw` instance. Can be
+            ``'static'`` (the legacy multi-panel figure) or ``'browser'`` (the
+            interactive :meth:`raw.plot(overlay=...)<mne.io.Raw.plot>` browser,
+            with the original data in red underneath).
+            ``None`` (default) currently falls back to ``'static'`` with a
+            ``FutureWarning``; the default will change to ``'browser'`` in 1.16.
+            Ignored when ``inst`` is an :class:`~mne.Evoked` instance.
+
+            .. versionadded:: 1.14
         verbose : bool | str | int | None
             Control verbosity of the logging output. If ``None``, use the default
             verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -3438,7 +3463,7 @@ class ICA(ContainsMixin):
         Returns
         -------
         fig : instance of Figure
-            The figure.
+            The figure (the browser instance when ``mode='browser'``).
         """  # noqa: E501
         from ..viz import (
             plot_ica_overlay,
@@ -3455,6 +3480,7 @@ class ICA(ContainsMixin):
             show=show,
             n_pca_components=n_pca_components,
             on_baseline=on_baseline,
+            mode=mode,
             verbose=verbose,
         )
 

@@ -203,6 +203,22 @@ def _read_events_fif(fid, tree):
     return event_list, event_id
 
 
+def _read_orig_events_fif(fid, tree):
+    """Read the original events stored in ``FIFF_EVENT_LIST`` (gh-12953).
+
+    Returns ``None`` when the file has no ``FIFF_EVENT_LIST`` tag, which is
+    the case for files saved before the original events were stored.
+    """
+    events = dir_tree_find(tree, FIFF.FIFFB_MNE_EVENTS)
+    if len(events) == 0:
+        return None
+    for d in events[0]["directory"]:
+        if d.kind == FIFF.FIFF_EVENT_LIST:
+            tag = read_tag(fid, d.pos)
+            return tag.data.reshape((-1, 3), copy=False)
+    return None
+
+
 @verbose_static("events")
 def read_events(
     filename,
@@ -1056,16 +1072,18 @@ def concatenate_events(events, first_samps, last_samps):
     first_samps = np.array(first_samps)
     last_samps = np.array(last_samps)
     n_samps = np.cumsum(last_samps - first_samps + 1)
-    events_out = events[0]
+    if len(events) == 1:
+        return events[0]
+    events_out = [events[0]]
     for e, f, n in zip(events[1:], first_samps[1:], n_samps[:-1]):
         # remove any skip since it doesn't exist in concatenated files
         e2 = e.copy()
         e2[:, 0] -= f
         # add offset due to previous files, plus original file offset
         e2[:, 0] += n + first_samps[0]
-        events_out = np.concatenate((events_out, e2), axis=0)
+        events_out.append(e2)
 
-    return events_out
+    return np.concatenate(events_out, axis=0)
 
 
 @fill_doc_static("info_not_none")

@@ -1,0 +1,1 @@
+Fix bug where butterfly mode in :meth:`mne.io.Raw.plot` and :meth:`mne.Epochs.plot` added empty rows for channel types excluded by ``picks``, by `Eric Larson`_.

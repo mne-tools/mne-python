@@ -367,11 +367,13 @@ class CSP(_GEDTransformer):
                 "Can only inverse transform CSP features when transform_into is "
                 "'average_power'."
             )
-        if not (X.ndim == 2 and X.shape[1] == self.n_components):
+        # transform gives fewer than n_components when there are fewer channels
+        patterns = self.patterns_[: self.n_components]
+        if not (X.ndim == 2 and X.shape[1] == len(patterns)):
             raise ValueError(
-                f"X must be 2D with X[1]={self.n_components}, got {X.shape=}"
+                f"X must be 2D with X.shape[1]={len(patterns)}, got {X.shape=}"
             )
-        return X[:, np.newaxis, :] * self.patterns_[: self.n_components].T
+        return X[:, np.newaxis, :] * patterns.T
 
     def fit_transform(self, X, y=None, **fit_params):
         """Fit CSP to data, then transform it.

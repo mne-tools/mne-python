@@ -110,6 +110,12 @@ def interpolate_bridged_electrodes(inst, bridged_idx, bad_limit=4):
     See Also
     --------
     mne.preprocessing.compute_bridged_electrodes
+
+    Notes
+    -----
+    Marked bad channels that are *not* part of a bridge are ignored and left unchanged.
+    Bad channels that *are* part are included in virtual channel creation
+    since a channel can be marked bad for reasons unrelated to bridging.
     """
     from scipy.sparse.csgraph import connected_components
 
@@ -211,11 +217,11 @@ def _find_centroid_sphere(ch_pos, group_names):
     """Compute the centroid position between N electrodes.
 
     The centroid should be determined in spherical "head" coordinates which is
-    more accurante than cutting through the scalp by averaging in cartesian
+    more accurate than cutting through the scalp by averaging in cartesian
     coordinates.
 
     A simple way is to average the location in cartesian coordinate, convert
-    to spehrical coordinate and replace the radius with the average radius of
+    to spherical coordinate and replace the radius with the average radius of
     the N points in spherical coordinates.
 
     Parameters

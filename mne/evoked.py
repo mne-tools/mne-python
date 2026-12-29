@@ -627,11 +627,9 @@ class Evoked(
 
     def __repr__(self):  # noqa: D105
         max_comment_length = 1000
-        if len(self.comment) > max_comment_length:
-            comment = self.comment[:max_comment_length]
-            comment += "..."
-        else:
-            comment = self.comment
+        comment = self.comment or ""
+        if len(comment) > max_comment_length:
+            comment = comment[:max_comment_length] + "..."
         s = f"'{comment}' ({self.kind}, N={self.nave})"
         s += f", {self.times[0]:0.5g} – {self.times[-1]:0.5g} s"
         s += ", baseline "
@@ -3314,7 +3312,7 @@ def _get_evoked_node(fname):
     return evoked_node
 
 
-def _check_evokeds_ch_names_times(all_evoked, inplace=False):
+def _check_evokeds_ch_names_times(all_evoked):
     evoked = all_evoked[0]
     ch_names = evoked.ch_names
     for ii, ev in enumerate(all_evoked[1:]):
@@ -3323,9 +3321,7 @@ def _check_evokeds_ch_names_times(all_evoked, inplace=False):
                 raise ValueError(f"{evoked} and {ev} do not contain the same channels.")
             else:
                 warn("Order of channels differs, reordering channels ...")
-                if not inplace:
-                    ev = ev.copy()
-                ev.reorder_channels(ch_names)
+                ev = ev.copy().reorder_channels(ch_names)
                 all_evoked[ii + 1] = ev
         if not np.max(np.abs(ev.times - evoked.times)) < 1e-7:
             raise ValueError(f"{evoked} and {ev} do not contain the same time instants")

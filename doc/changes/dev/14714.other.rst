@@ -1,0 +1,1 @@
+Clarify documentation in :class:`mne.Annotations` and :meth:`mne.io.Raw.set_annotations` on how ``raw.first_time`` affects annotations when ``raw.info['meas_date'] is None``, by `Ishaan Maheshwari`_.

@@ -137,7 +137,7 @@ vis_predictor = epochs.events[:, 2] == epochs.event_id["visual"]
 # value as our (trial-level) predictor.  Here, since we're focused on one
 # particular channel, we'll use the baseline value *in that channel* as our
 # predictor, but depending on your research question you may want to do this
-# seaprately for each channel or combine information across channels.
+# separately for each channel or combine information across channels.
 
 baseline_predictor = (
     epochs.copy()

@@ -43,7 +43,7 @@ class _Surface:
     coords : numpy.ndarray
         nvtx x 3 array of vertex (x, y, z) coordinates.
     curv : numpy.ndarray
-        Vector representation of surface morpometry (curvature) values as
+        Vector representation of surface morphometry (curvature) values as
         loaded from a file.
     grey_curv : numpy.ndarray
         Normalized morphometry (curvature) data, used in order to get

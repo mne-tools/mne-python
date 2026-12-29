@@ -390,3 +390,25 @@ def test_parallel_get_set_config(tmp_path: Path):
             json.load(f)
         except json.JSONDecodeError as e:
             pytest.fail(f"Config file is not valid JSON: {e}")
+
+
+def test_get_config_readonly(tmp_path, monkeypatch):
+    """Test get_config works with read-only config files and directories."""
+    filelock = pytest.importorskip("filelock")
+    config_dir = tmp_path / ".mne"
+    config_dir.mkdir()
+    config_file = config_dir / "mne-python.json"
+    config_file.write_text(json.dumps({"MNE_DATA": "/tmp/mne_data"}))
+
+    monkeypatch.setenv("_MNE_FAKE_HOME_DIR", str(tmp_path))
+    config_file.chmod(0o444)
+    if platform.system() != "Windows":
+        config_dir.chmod(0o555)
+
+    assert get_config("MNE_DATA", use_env=False) == "/tmp/mne_data"
+
+    def _raise_perm(*args, **kwargs):
+        raise PermissionError("Read-only directory")
+
+    monkeypatch.setattr(filelock.FileLock, "acquire", _raise_perm)
+    assert get_config("MNE_DATA", use_env=False) == "/tmp/mne_data"

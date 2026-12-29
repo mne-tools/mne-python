@@ -9,6 +9,7 @@ from typing import IO
 
 import numpy as np
 
+from ..utils import logger
 from .constants import FIFF
 from .meas_info import _get_valid_units
 
@@ -354,3 +355,17 @@ def _make_split_fnames(fname, n_splits, split_naming):
             path = Path(_construct_bids_filename(base, ext, i))
             res.append(path)
     return res
+
+
+def _check_bids_path_split(fname):
+    """Use split-01 for a BIDSPath without a split whose unsplit file is missing."""
+    if getattr(fname, "split", 0) is None and hasattr(fname, "fpath"):
+        if not fname.fpath.exists():
+            split_01 = fname.copy().update(split="01")
+            if split_01.fpath.exists():
+                logger.info(
+                    f"BIDS file {fname.fpath} missing but adjacent split file "
+                    f"{split_01.fpath} found, loading that one."
+                )
+                return split_01
+    return fname

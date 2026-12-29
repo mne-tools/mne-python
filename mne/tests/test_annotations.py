@@ -301,6 +301,20 @@ def test_crop(tmp_path):
             getattr(raw_copied.annotations, attr), getattr(raw_loaded.annotations, attr)
         )
 
+    # Dropping annotations at or outside cropped data range (#9383)
+    raw.set_annotations(Annotations([0, 5, 10], [0, 0, 0], ["a", "b", "c"]))
+    assert len(raw.copy().crop(0, 10, include_tmax=False).annotations) == 2
+    assert len(raw.copy().crop(0, 10, include_tmax=True).annotations) == 3
+    # an annotation at n_times / sfreq is kept unless the end is cropped
+    raw.set_annotations(Annotations([0, 20], [0, 0], ["a", "b"]))
+    assert len(raw.copy().crop().annotations) == 2
+    assert_array_equal(raw.copy().crop(tmin=5).annotations.description, ["b"])
+    assert len(raw.copy().crop(tmin=5, tmax=19).annotations) == 0
+    raw.set_annotations(Annotations([0], [20], ["full"]))
+    assert_allclose(
+        raw.copy().crop(0, 10, include_tmax=False).annotations.duration[0], 10.0
+    )
+
 
 @first_samps
 def test_chunk_duration(first_samp):
@@ -519,8 +533,10 @@ def test_annotation_filtering(first_samp):
 
     n_times = raw_notch._data.shape[1]
     with catch_logging() as log:
+        notch_freq = 60.0
         raw_notch.notch_filter(
-            60.0,
+            notch_freq,
+            notch_widths=notch_freq / 200.0,
             fir_design="firwin",
             trans_bandwidth=5.0,
             skip_by_annotation="foo_notch",
@@ -737,6 +753,24 @@ def test_annotations_crop():
         a.copy().crop(tmin=42, tmax=100, emit_warning=True)
     with pytest.warns(RuntimeWarning, match="Limited .* expanding outside"):
         a.copy().crop(tmin=0, tmax=12, emit_warning=True)
+
+    # Onsets retain their precision, NaN durations become 0, and
+    # annotations can be clipped on either or both ends
+    onset = [0.1234564, 0.2, 0.5, 0.7000004, 1.0000005, 2.0, 5.0]
+    a = Annotations(
+        onset, [0.1, 5, np.nan, 0, 10, 0.5, 1], "x", extras=[{"i": i} for i in range(7)]
+    )
+    assert isinstance(a.extras, _AnnotationsExtrasList)  # also after _sort
+    with pytest.warns(RuntimeWarning) as w:
+        a.crop(tmin=0.3, tmax=2.2, emit_warning=True)
+    assert [str(ww.message)[:9] for ww in w] == ["Omitted 2", "Limited 3"]
+    assert_array_equal(a.onset, [0.3, 0.5, 0.7000004, 1.0000005, 2.0])
+    assert_allclose(a.duration, [1.9, 0, 0, 1.1999995, 0.2], rtol=0, atol=1e-15)
+    assert [e["i"] for e in a.extras] == [1, 2, 3, 4, 5]
+    assert isinstance(a.extras, _AnnotationsExtrasList)
+    with pytest.raises(TypeError, match="value must be an instance"):
+        a.extras.append({"i": [1]})  # still validated after crop
+    assert a.description.dtype == np.dtypes.StringDType()
 
 
 @testing.requires_testing_data
@@ -1089,6 +1123,12 @@ def test_io_annotation(dummy_annotation_file, tmp_path, fmt, ch_names, with_extr
     annot2 = read_annotations(fname)
     _assert_annotations_equal(annot, annot2)
 
+    # With non-zero onsets (gh-8573)
+    annot.onset += 2.5
+    annot.save(fname, overwrite=True)
+    annot2 = read_annotations(fname)
+    _assert_annotations_equal(annot, annot2)
+
 
 def test_read_annotations_txt_single_channel_specific(tmp_path):
     """Read a .txt with a SINGLE channel-specific annotation (gh-13961)."""
@@ -1299,6 +1339,15 @@ def test_read_annotation_txt_empty(tmp_path):
         f.write(content)
     annot = read_annotations(fname)
     _assert_annotations_equal(annot, Annotations([], [], []))
+
+
+@pytest.mark.parametrize("description", ["café", "µV", "刺激"])
+def test_io_annotation_txt_non_ascii(tmp_path, description):
+    """Test that non-ASCII descriptions survive a TXT write/read round trip."""
+    annot = Annotations([1.0, 2.0], [0.5, 0.0], ["ascii", description])
+    fname = tmp_path / "non-ascii-annotations.txt"
+    annot.save(fname)
+    _assert_annotations_equal(read_annotations(fname), annot)
 
 
 def test_annotations_simple_iteration():
@@ -1758,9 +1807,14 @@ def test_description_assignment_not_truncated(tmp_path, fmt):
     annot = Annotations([1.0, 2.0], [1.0, 1.0], ["short", "b"], extras=[dict(a=1)] * 2)
     _assert_no_truncation(annot.copy())
     # the copy must be independent (and not crash: numpy/numpy#28609)
-    annot_copy = deepcopy(annot)
-    annot_copy.description[0] = "changed"
-    assert annot.description[0] == "short"
+    for annot_copy in (deepcopy(annot), annot.copy()):
+        assert type(annot_copy.extras) is type(annot.extras)
+        annot_copy.description[0] = "changed"
+        annot_copy.extras[0]["a"] = 2
+        with pytest.raises(TypeError, match="value must be an instance"):
+            annot_copy.extras[0]["a"] = [2]
+        assert annot.description[0] == "short"
+        assert annot.extras[0]["a"] == 1
     annot.append(3.0, 1.0, "c", extras=[dict(a=1)])
     annot.rename({"b": "b_renamed"})
     other = annot.copy()
@@ -2049,7 +2103,7 @@ def test_count_annotations():
     assert count_annotations(annotations) == {"T0": 2, "T1": 1}
 
 
-@pytest.mark.parametrize("split_size", ["1GB", "5MB"])
+@pytest.mark.parametrize("split_size", ["1GB", "5MiB"])
 def test_append_splits_boundary(tmp_path, split_size):
     """Test that split files don't break bad boundary annotations."""
     fname = tmp_path / "test_append_raw.fif"
@@ -2411,3 +2465,67 @@ def test_extras_list_raises(key, value, expected_error, match):
         extras.extend([{key: value}])
     with pytest.raises(expected_error, match=match):
         extras += [{key: value}]
+
+
+@pytest.mark.parametrize("first_samp", [0, 200])
+@pytest.mark.parametrize("meas_date", [None, 0])
+@pytest.mark.parametrize("cropped", [False, True])
+def test_chunk_event_sample_offset(first_samp, meas_date, cropped):
+    """Test chunked event conversion with sample offsets."""
+    raw = RawArray(
+        np.zeros((1, 2000)),
+        create_info(["EEG001"], 100, "eeg"),
+        first_samp=first_samp,
+    )
+    raw.set_meas_date(meas_date)
+    if cropped:
+        raw.crop(tmin=2, tmax=15)
+
+    raw.set_annotations(Annotations([3], [4], ["Stimulus"]))
+    events, _ = events_from_annotations(raw, chunk_duration=1)
+    expected = raw.first_samp + np.arange(300, 700, 100)
+    np.testing.assert_array_equal(events[:, 0], expected)
+
+
+@pytest.mark.parametrize("sfreq", [300, 512, 2048])
+@pytest.mark.parametrize("dated", [False, True])
+def test_submicrosecond_annotation_precision(sfreq, dated):
+    """Test precision of annotation attachment."""
+    raw = RawArray(
+        np.zeros((1, 1000)),
+        create_info(1, sfreq, "eeg"),
+        first_samp=int(dated),
+    )
+    raw.set_meas_date(0 if dated else None)
+    onsets = raw.first_time + np.array([0, 1, raw.n_times]) / sfreq
+    raw.set_annotations(Annotations(onsets, 0, "test", orig_time=raw.info["meas_date"]))
+    assert_array_equal(raw.annotations.onset, onsets)
+    if not dated:
+        assert raw.time_as_index(raw.annotations.onset[1])[0] == 1
+
+
+@pytest.mark.parametrize("hed", [False, True])
+def test_submicrosecond_crop(hed):
+    """Test precise cropping and metadata alignment."""
+    klass, kwargs = Annotations, {}
+    if hed:
+        pytest.importorskip("hed")
+        klass = HEDAnnotations
+        tags = [
+            "Sensory-event",
+            "Agent-action",
+            "Experimental-stimulus",
+            "Agent-action",
+        ]
+        kwargs["hed_string"] = tags
+    annot = klass(
+        [0, 0.9999998, 1.5, 2.0000002],
+        [1.0000004, 0, np.nan, 0],
+        ["clip", "before", "inside", "after"],
+        **kwargs,
+    ).crop(1, 2)
+    assert_array_equal(annot.description, ["clip", "inside"])
+    assert_array_equal(annot.onset, [1, 1.5])
+    assert_allclose(annot.duration, [4e-7, 0], rtol=0, atol=1e-15)
+    if hed:
+        assert list(annot.hed_string) == [tags[0], tags[2]]

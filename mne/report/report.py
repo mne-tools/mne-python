@@ -72,6 +72,7 @@ from ..viz import (
     Figure3D,
     _get_plot_ch_type,
     create_3d_figure,
+    get_3d_backend,
     plot_alignment,
     plot_compare_evokeds,
     plot_cov,
@@ -84,6 +85,7 @@ from ..viz import (
 from ..viz._brain.view import views_dicts
 from ..viz._scraper import _mne_qt_browser_screenshot
 from ..viz.misc import _get_bem_plotting_surfaces, _plot_mri_contours
+from ..viz.ui_events import _cleanup_agg
 from ..viz.utils import _BlitManager, _ndarray_to_fig
 
 _BEM_VIEWS = ("axial", "sagittal", "coronal")
@@ -522,6 +524,7 @@ def _fig_to_img(
 
     if own_figure:
         plt.close(fig)
+        _cleanup_agg(fig)
 
     # Remove alpha channel entirely (for space and to avoid rendering issues)
     if image_format not in ("svg", "ndarray"):
@@ -677,6 +680,15 @@ def _itv(function, fig, *, max_width=MAX_IMG_WIDTH, max_res=MAX_IMG_RES, **kwarg
         except BaseException as e:
             caption = "Distances could not be calculated from digitized points"
             warn(f"{caption}: {e}")
+        else:
+            median = np.median(dists)
+            if median > 5e-3:
+                warn(
+                    f"The median distance between the {len(dists)} digitized head "
+                    f"shape points and the MRI scalp is {1e3 * median:.1f} mm, above "
+                    "5 mm, which may indicate a bad coregistration. Consider fixing "
+                    "it with mne.gui.coregistration()."
+                )
     else:
         caption = None
     img = _fig_to_img(images, image_format="png", max_width=max_width, max_res=max_res)
@@ -2184,7 +2196,10 @@ class Report:
         else:  # Epochs
             inst_ = inst.average()
 
-        fig = ica.plot_overlay(inst=inst_, show=False, on_baseline="reapply")
+        extra_kwargs = dict(mode="static") if isinstance(inst_, BaseRaw) else dict()
+        fig = ica.plot_overlay(
+            inst=inst_, show=False, on_baseline="reapply", **extra_kwargs
+        )
         del inst_
         self._add_figure(
             fig=fig,
@@ -2441,6 +2456,7 @@ class Report:
                             )
                         )
                     plt.close(fig)
+                    _cleanup_agg(fig)
                     self._add_slider(
                         figs=None,
                         imgs=imgs,
@@ -5169,6 +5185,9 @@ class Report:
             )
         t_zero_idx = np.abs(times).argmin()  # index of time closest to zero
 
+        # the default backend is pyvistaqt, which the offscreen backend exists to avoid
+        if get_3d_backend() == "offscreen" and "backend" not in (stc_plot_kwargs or {}):
+            stc_plot_kwargs = dict(stc_plot_kwargs or {}, backend="auto")
         stc_plot_kwargs = _handle_default("report_stc_plot_kwargs", stc_plot_kwargs)
         stc_plot_kwargs.update(subject=subject, subjects_dir=subjects_dir)
         # we need to set the size based on the min (img_max_width can be None)

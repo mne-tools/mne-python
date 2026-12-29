@@ -66,7 +66,7 @@ def _read_proc_history(fid, tree):
     """Read processing history from fiff file.
 
     This function reads the SSS info, the CTC correction and the
-    calibaraions from the SSS processing logs inside af a raw file
+    calibrations from the SSS processing logs inside of a raw file
     (C.f. Maxfilter v2.2 manual (October 2010), page 21)::
 
         104 = {                 900 = proc. history

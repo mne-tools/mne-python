@@ -1,0 +1,1 @@
+Fix bug where :func:`mne.extract_label_time_course` could apply sign-flipping modes to magnitude source estimates by adding ``method`` and ``is_magnitude`` attributes to source estimates and raising an error by default (override with ``on_bad_mode="ignore"``), by :newcontrib:`Yug Srivastav`.

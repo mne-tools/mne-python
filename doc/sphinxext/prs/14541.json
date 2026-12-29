@@ -1,0 +1,56 @@
+{
+  "merge_commit_sha": "861d43ce609633423daf3a0821612136f3d6fffe",
+  "authors": [
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com",
+      "l": "larsoner"
+    },
+    {
+      "n": "autofix-ci[bot]",
+      "e": "114827586+autofix-ci[bot]@users.noreply.github.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14541.newfeature.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "examples/visualization/brain.py": {
+      "a": 5,
+      "d": 6
+    },
+    "mne/conftest.py": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/utils/config.py": {
+      "a": 3,
+      "d": 0
+    },
+    "mne/viz/_3d.py": {
+      "a": 20,
+      "d": 1
+    },
+    "mne/viz/backends/_pyvista.py": {
+      "a": 35,
+      "d": 6
+    },
+    "mne/viz/backends/tests/test_renderer.py": {
+      "a": 9,
+      "d": 0
+    },
+    "tutorials/forward/10_background_freesurfer.py": {
+      "a": 3,
+      "d": 1
+    },
+    "tutorials/forward/20_source_alignment.py": {
+      "a": 1,
+      "d": 1
+    },
+    "tutorials/inverse/35_dipole_orientations.py": {
+      "a": 1,
+      "d": 1
+    }
+  }
+}

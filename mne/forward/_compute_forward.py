@@ -153,7 +153,7 @@ def _bem_specify_coils(bem, coils, coord_frame, mults):
     # Make sure MEG coils are in MRI coordinate frame to match BEM coords
     coils, coord_frame = _check_coil_frame(coils, coord_frame, bem)
 
-    # leaving this in in case we want to easily add in the future
+    # leaving this in, in case we want to easily add in the future
     # if method != 'simple':  # in ['ferguson', 'urankar']:
     #     raise NotImplementedError
 

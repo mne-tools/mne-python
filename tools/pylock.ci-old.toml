@@ -164,9 +164,9 @@ wheels = [{ url = "https://files.pythonhosted.org/packages/30/ac/0273f6fcb5f42e3
 
 [[packages]]
 name = "matplotlib"
-version = "3.9.0"
-sdist = { url = "https://files.pythonhosted.org/packages/c5/a4/a7236bf8b0137deff48737c6ccf2154ef4486e57c6a5b7c309bf515992bd/matplotlib-3.9.0.tar.gz", upload-time = 2024-05-15T23:38:15Z, size = 36069890, hashes = { sha256 = "e6d29ea6c19e34b30fb7d88b7081f869a03014f66fe06d62cc77d5a6ea88ed7a" } }
-wheels = [{ url = "https://files.pythonhosted.org/packages/41/f1/115e7c79b4506b4f0533acba742babd9718ff92eeca6d4205843173b6173/matplotlib-3.9.0-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", upload-time = 2024-05-15T23:37:27Z, size = 8307002, hashes = { sha256 = "76cce0f31b351e3551d1f3779420cf8f6ec0d4a8cf9c0237a3b549fd28eb4abb" } }]
+version = "3.10.0"
+sdist = { url = "https://files.pythonhosted.org/packages/68/dd/fa2e1a45fce2d09f4aea3cee169760e672c8262325aa5796c49d543dc7e6/matplotlib-3.10.0.tar.gz", upload-time = 2024-12-14T06:32:51Z, size = 36686418, hashes = { sha256 = "b886d02a581b96704c9d1ffe55709e49b4d2d52709ccebc4be42db856e511278" } }
+wheels = [{ url = "https://files.pythonhosted.org/packages/b2/7d/2d873209536b9ee17340754118a2a17988bc18981b5b56e6715ee07373ac/matplotlib-3.10.0-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", upload-time = 2024-12-14T06:31:14Z, size = 8599369, hashes = { sha256 = "5439f4c5a3e2e8eab18e2f8c3ef929772fd5641876db71f08127eed95ab64683" } }]
 
 [[packages]]
 name = "matplotlib-inline"
@@ -176,9 +176,9 @@ wheels = [{ url = "https://files.pythonhosted.org/packages/af/33/ee4519fa02ed11a
 
 [[packages]]
 name = "numpy"
-version = "2.1.0"
-sdist = { url = "https://files.pythonhosted.org/packages/54/a4/f8188c4f3e07f7737683588210c073478abcb542048cf4ab6fedad0b458a/numpy-2.1.0.tar.gz", upload-time = 2024-08-18T22:13:47Z, size = 18868922, hashes = { sha256 = "7dc90da0081f7e1da49ec4e398ede6a8e9cc4f5ebe5f9e06b443ed889ee9aaa2" } }
-wheels = [{ url = "https://files.pythonhosted.org/packages/7b/93/831b4c5b4355210827b3de34f539297e1833c39a68c26a8b454d8cf9f5ed/numpy-2.1.0-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", upload-time = 2024-08-18T21:47:29Z, size = 16336222, hashes = { sha256 = "f5ebbf9fbdabed208d4ecd2e1dfd2c0741af2f876e7ae522c2537d404ca895c3" } }]
+version = "2.2.0"
+sdist = { url = "https://files.pythonhosted.org/packages/47/1b/1d565e0f6e156e1522ab564176b8b29d71e13d8caf003a08768df3d5cec5/numpy-2.2.0.tar.gz", upload-time = 2024-12-08T15:45:53Z, size = 20225497, hashes = { sha256 = "140dd80ff8981a583a60980be1a655068f8adebf7a45a06a6858c873fcdcd4a0" } }
+wheels = [{ url = "https://files.pythonhosted.org/packages/52/33/10825f580f42a353f744abc450dcd2a4b1e6f1931abb0ccbd1d63bd3993c/numpy-2.2.0-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", upload-time = 2024-12-08T15:25:45Z, size = 16390204, hashes = { sha256 = "c2aed8fcf8abc3020d6a9ccb31dbc9e7d7819c56a348cc88fd44be269b37427e" } }]
 
 [[packages]]
 name = "numpydoc"
@@ -336,9 +336,9 @@ wheels = [{ url = "https://files.pythonhosted.org/packages/ac/22/0fc6119373ee933
 
 [[packages]]
 name = "scikit-learn"
-version = "1.5.0"
-sdist = { url = "https://files.pythonhosted.org/packages/bf/8a/06e499bca463905000f50e461c9445e949aafdd33ea3b62024aa2238b83d/scikit_learn-1.5.0.tar.gz", upload-time = 2024-05-21T16:34:07Z, size = 7820839, hashes = { sha256 = "789e3db01c750ed6d496fa2db7d50637857b451e57bcae863bff707c1247bef7" } }
-wheels = [{ url = "https://files.pythonhosted.org/packages/46/c0/63d3a8da39a2ee051df229111aa93f6dca2b56f8080abd34993938166455/scikit_learn-1.5.0-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", upload-time = 2024-05-21T16:33:29Z, size = 13328661, hashes = { sha256 = "118a8d229a41158c9f90093e46b3737120a165181a1b58c03461447aa4657415" } }]
+version = "1.6.0"
+sdist = { url = "https://files.pythonhosted.org/packages/fa/19/5aa2002044afc297ecaf1e3517ed07bba4aece3b5613b5160c1212995fc8/scikit_learn-1.6.0.tar.gz", upload-time = 2024-12-09T16:02:23Z, size = 7074944, hashes = { sha256 = "9d58481f9f7499dff4196927aedd4285a0baec8caa3790efbe205f13de37dd6e" } }
+wheels = [{ url = "https://files.pythonhosted.org/packages/0e/ec/1b15b59c6cc7a993320a52234369e787f50345a4753e50d5a015a91e1a20/scikit_learn-1.6.0-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", upload-time = 2024-12-09T16:01:26Z, size = 13489728, hashes = { sha256 = "3c716d13ba0a2f8762d96ff78d3e0cde90bc9c9b5c13d6ab6bb9b2d6ca6705fd" } }]
 
 [[packages]]
 name = "scipy"

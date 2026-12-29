@@ -1,0 +1,28 @@
+{
+  "merge_commit_sha": "9ea67ee2648a61762be2b982ce6d43f42b7f68ee",
+  "authors": [
+    {
+      "n": "Bru",
+      "e": "42702466+bruAristimunha@users.noreply.github.com",
+      "l": "bruAristimunha"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14516.newfeature.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/_fiff/write.py": {
+      "a": 9,
+      "d": 6
+    },
+    "mne/io/base.py": {
+      "a": 32,
+      "d": 16
+    },
+    "mne/io/fiff/tests/test_raw_fiff.py": {
+      "a": 17,
+      "d": 0
+    }
+  }
+}

@@ -102,7 +102,7 @@ epochs_condition_2.pick([ch_name])
 # %%
 # Factor to downsample the temporal dimension of the TFR computed by
 # tfr_morlet. Decimation occurs after frequency decomposition and can
-# be used to reduce memory usage (and possibly comptuational time of downstream
+# be used to reduce memory usage (and possibly computational time of downstream
 # operations such as nonparametric statistics) if you don't need high
 # spectrotemporal resolution.
 decim = 2

@@ -864,7 +864,7 @@ def _sph_to_cart_partials(az, pol, g_rad, g_az, g_pol):
     not a static transformation. The transformation matrix itself is dependent
     on azimuth and polar coord.
 
-    See the 'Spherical coordinate sytem' section here:
+    See the 'Spherical coordinate system' section here:
     wikipedia.org/wiki/Vector_fields_in_cylindrical_and_spherical_coordinates
 
     Parameters
@@ -1523,7 +1523,7 @@ def _average_quats(quats, weights=None):
     # We use unit quats and don't store the last element, so reconstruct it
     # to get our 4-element quaternions:
     quats = np.concatenate((_quat_real(quats)[..., np.newaxis], quats), -1)
-    quats *= weights[:, np.newaxis]
+    quats *= np.sqrt(weights)[:, np.newaxis]
     A = np.einsum("ij,ik->jk", quats, quats)  # sum of outer product of each q
     avg_quat = linalg.eigh(A)[1][:, -1]  # largest eigenvector is the avg
     # Same as the largest eigenvector from the concatenation of all as
@@ -1719,7 +1719,7 @@ def _reslice_normalize(img, zooms):
     img_affine = img.affine
     img = _get_img_fdata(img)
     if zooms is not None:
-        img, img_affine = reslice(img, img_affine, img_zooms, zooms)
+        img, img_affine = reslice(img, img_affine, img_zooms, new_zooms=zooms)
     img /= img.max()  # normalize
     return img, img_affine
 
@@ -1837,7 +1837,7 @@ def _compute_volume_registration(
     moving, static, pipeline, zooms, niter, *, starting_affine=None
 ):
     nib = _import_nibabel("SDR morph")
-    _require_version("dipy", "SDR morph", "0.10.1")
+    _require_version("dipy", "SDR morph")
     with _record_warnings():
         from dipy.align import (
             affine,
@@ -1995,7 +1995,7 @@ def apply_volume_registration(
     -----
     .. versionadded:: 0.24
     """
-    _require_version("dipy", "SDR morph", "0.10.1")
+    _require_version("dipy", "SDR morph")
     _import_nibabel("SDR morph")
     from dipy.align.imaffine import AffineMap
     from dipy.align.imwarp import DiffeomorphicMap
@@ -2092,7 +2092,7 @@ def apply_volume_registration_points(
     """
     from .channels import compute_native_head_t, make_dig_montage
 
-    _require_version("nibabel", "volume registration", "2.1.0")
+    _require_version("nibabel", "volume registration")
     from dipy.align.imwarp import DiffeomorphicMap
     from nibabel import MGHImage
     from nibabel.spatialimages import SpatialImage
@@ -2112,50 +2112,8 @@ def apply_volume_registration_points(
     montage.apply_trans(trans)  # to moving surface RAS
 
     locs = np.array(list(montage.get_positions()["ch_pos"].values()))
-
-    locs = apply_trans(
-        Transform(  # to moving voxels
-            fro="mri",
-            to="mri_voxel",
-            trans=np.linalg.inv(moving_mgh.header.get_vox2ras_tkr()),
-        ),
-        locs * 1000,
-    )
-    locs = apply_trans(
-        Transform(  # to moving ras
-            fro="mri_voxel", to="ras", trans=moving_mgh.header.get_vox2ras()
-        ),
-        locs,
-    )
-    locs = apply_trans(
-        Transform(  # to static ras
-            fro="ras", to="ras", trans=np.linalg.inv(reg_affine)
-        ),
-        locs,
-    )
-    if sdr_morph is not None:
-        _require_version("dipy", "SDR morph", "1.6.0")
-        locs = sdr_morph.transform_points(
-            locs,
-            coord2world=sdr_morph.domain_grid2world,
-            world2coord=sdr_morph.domain_world2grid,
-        )
-    locs = apply_trans(
-        Transform(  # to static voxels
-            fro="ras",
-            to="mri_voxel",
-            trans=np.linalg.inv(static_mgh.header.get_vox2ras()),
-        ),
-        locs,
-    )
-    locs = (
-        apply_trans(
-            Transform(  # to static surface RAS
-                fro="mri_voxel", to="mri", trans=static_mgh.header.get_vox2ras_tkr()
-            ),
-            locs,
-        )
-        / 1000
+    locs = _apply_volume_registration_to_points(
+        locs, moving_mgh, static_mgh, reg_affine, sdr_morph
     )
 
     montage_kwargs["coord_frame"] = "mri"
@@ -2167,6 +2125,50 @@ def apply_volume_registration_points(
     info2.set_montage(montage2)  # converts to head coordinates
 
     return info2, trans2
+
+
+def _apply_volume_registration_to_points(locs, moving, static, reg_affine, sdr_morph):
+    """Warp points (in m) from moving to static FreeSurfer surface RAS."""
+    locs = apply_trans(
+        Transform(  # to moving voxels
+            fro="mri",
+            to="mri_voxel",
+            trans=np.linalg.inv(moving.header.get_vox2ras_tkr()),
+        ),
+        locs * 1000,
+    )
+    locs = apply_trans(
+        Transform(  # to moving ras
+            fro="mri_voxel", to="ras", trans=moving.header.get_vox2ras()
+        ),
+        locs,
+    )
+    locs = apply_trans(
+        Transform(  # to static ras
+            fro="ras", to="ras", trans=np.linalg.inv(reg_affine)
+        ),
+        locs,
+    )
+    if sdr_morph is not None:
+        _require_version("dipy", "SDR morph")
+        locs = sdr_morph.transform_points_inverse(locs)
+    locs = apply_trans(
+        Transform(  # to static voxels
+            fro="ras",
+            to="mri_voxel",
+            trans=np.linalg.inv(static.header.get_vox2ras()),
+        ),
+        locs,
+    )
+    return (
+        apply_trans(
+            Transform(  # to static surface RAS
+                fro="mri_voxel", to="mri", trans=static.header.get_vox2ras_tkr()
+            ),
+            locs,
+        )
+        / 1000
+    )
 
 
 class _MatchedDisplacementFieldInterpolator:

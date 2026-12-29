@@ -5,6 +5,8 @@
 import logging
 
 import numpy as np
+
+from ._check import _sklearn  # noqa: F401, isort: skip
 from sklearn.base import BaseEstimator, MetaEstimatorMixin, clone
 from sklearn.metrics import check_scoring
 from sklearn.preprocessing import LabelEncoder
@@ -87,10 +89,6 @@ class SlidingEstimator(MetaEstimatorMixin, MNETransformerMixin, BaseEstimator):
         self.allow_2d = allow_2d
         self.verbose = verbose
         self.axis = axis
-
-    @property
-    def _estimator_type(self):
-        return getattr(self.base_estimator, "_estimator_type", None)
 
     def __sklearn_tags__(self):
         """Get sklearn tags."""

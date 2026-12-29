@@ -1,0 +1,40 @@
+{
+  "merge_commit_sha": "1dea27be33de02223159aaf732f3cbff7a36e3fb",
+  "authors": [
+    {
+      "n": "Carina",
+      "e": "carinaforster0611@gmail.com",
+      "l": "CarinaFo"
+    },
+    {
+      "n": "pre-commit-ci[bot]",
+      "e": "66853113+pre-commit-ci[bot]@users.noreply.github.com"
+    },
+    {
+      "n": "Dominik Welke",
+      "e": "dominik.welke@web.de"
+    },
+    {
+      "n": "dominikwelke",
+      "e": "dominik.welke@ae.mpg.de"
+    },
+    {
+      "n": "autofix-ci[bot]",
+      "e": "114827586+autofix-ci[bot]@users.noreply.github.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/12219.newfeature.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/epochs.py": {
+      "a": 76,
+      "d": 0
+    },
+    "mne/tests/test_epochs.py": {
+      "a": 47,
+      "d": 0
+    }
+  }
+}

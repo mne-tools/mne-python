@@ -14,10 +14,12 @@ numba_conditional
 options_3d
 invisible_fig
 brain_gc
+mpl_gc
 windows_like_datetime
 garbage_collect
 renderer_notebook
 renderer_lite
+renderer_offscreen
 qt_windows_closed
 download_is_error
 exitstatus
@@ -99,7 +101,6 @@ _._fit_transform  # in getattr
 _.plot_3d  # not tested for all classes
 _.error_norm  # cov
 _download_all_example_data  # CIs
-_cleanup_agg
 _notebook_vtk_works
 _.drop_inds_
 _.required
@@ -181,6 +182,13 @@ _.argtypes
 _.restype
 _.labelpad
 _.fake_keypress
+
+# Called through the ipywidgets GUI mixin in the ignored _notebook.py
+_._display_default_tool_bar
+_._viewer_widget
+_._window_get_size
+_._ensure_minimum_sizes
+_.iframe_style  # set on trame's layout
 
 # Used in ignored files
 _qt_raise_window

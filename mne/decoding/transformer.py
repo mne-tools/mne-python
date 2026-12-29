@@ -3,10 +3,12 @@
 # Copyright the MNE-Python contributors.
 
 import numpy as np
+
+from ._check import _sklearn  # noqa: F401, isort: skip
 from sklearn.base import BaseEstimator, TransformerMixin, check_array, clone
 from sklearn.preprocessing import RobustScaler, StandardScaler
 from sklearn.utils import check_X_y
-from sklearn.utils.validation import check_is_fitted
+from sklearn.utils.validation import check_is_fitted, validate_data
 
 from .._fiff.pick import (
     _pick_data_channels,
@@ -21,10 +23,8 @@ from ..time_frequency import psd_array_multitaper
 from ..utils import (
     _check_option,
     _validate_type,
-    check_version,
     fill_doc_static,
 )
-from ._fixes import validate_data
 
 
 class MNETransformerMixin(TransformerMixin):
@@ -47,9 +47,7 @@ class MNETransformerMixin(TransformerMixin):
         # array to make everyone happy.
         if isinstance(epochs_data, BaseEpochs):
             epochs_data = epochs_data.get_data(copy=False)
-        kwargs = dict(dtype=np.float64, allow_nd=True, order="C")
-        if check_version("sklearn", "1.6"):  # TODO VERSION sklearn 1.6+
-            kwargs["force_writeable"] = True
+        kwargs = dict(dtype=np.float64, allow_nd=True, order="C", force_writeable=True)
         if hasattr(self, "n_features_in_") and check_n_features:
             if y is None:
                 epochs_data = validate_data(

@@ -57,6 +57,11 @@ from ..utils import (
 )
 
 _ALLOWED_INTERPOLATION_MODES = ("accurate", "fast")
+_SUB_TO_SUPER = {
+    sub: super_type
+    for super_type in ("meg", "fnirs")
+    for sub in _second_rules[super_type][1].values()
+}
 
 
 def _get_meg_system(info):
@@ -1158,11 +1163,13 @@ class InterpolationMixin:
             _check_option(f"interpolation[{key!r}]['kind']", data["kind"], (key,))
 
         # check for channels with invalid position(s)
-        invalid_chs = []
-        for ch in self.info["bads"]:
-            loc = self.info["chs"][self.ch_names.index(ch)]["loc"][:3]
-            if np.allclose(loc, 0.0, rtol=0, atol=1e-16) or np.isnan(loc).any():
-                invalid_chs.append(ch)
+        # vectorized, as e.g. autoreject passes many bads on each call
+        name_to_idx = {name: ii for ii, name in enumerate(self.ch_names)}
+        locs = np.array(
+            [self.info["chs"][name_to_idx[ch]]["loc"][:3] for ch in self.info["bads"]]
+        ).reshape(-1, 3)
+        invalid = np.all(np.abs(locs) <= 1e-16, axis=1) | np.isnan(locs).any(axis=1)
+        invalid_chs = [ch for ch, inv in zip(self.info["bads"], invalid) if inv]
 
         if invalid_chs:
             if on_bad_position == "raise":
@@ -1183,17 +1190,10 @@ class InterpolationMixin:
             _on_missing(on_bad_position, msg)
 
         method = _handle_default("interpolation_method", method)
-        ch_types = self.get_channel_types(unique=True)
-        # figure out if we have "mag" for "meg", "hbo" for "fnirs", ... to filter the
-        # "method" dictionary and keep only keys that correspond to existing channels.
-        for ch_type in ("meg", "fnirs"):
-            for sub_ch_type in _second_rules[ch_type][1].values():
-                if sub_ch_type in ch_types:
-                    ch_types.remove(sub_ch_type)
-                    if ch_type not in ch_types:
-                        ch_types.append(ch_type)
-        keys2delete = set(method) - set(ch_types)
-        for key in keys2delete:
+        ch_types = {
+            _SUB_TO_SUPER.get(t, t) for t in self.get_channel_types(unique=True)
+        }
+        for key in set(method) - ch_types:
             del method[key]
         for key in set(interpolation) & set(method):
             method[key] = dict(eeg="spline", meg="MNE")[key]
@@ -1208,14 +1208,14 @@ class InterpolationMixin:
             _check_option("method[key]", key, tuple(valids))
             _check_option(f"method['{key}']", method[key], valids[key])
         logger.info("Setting channel interpolation method to %s.", method)
-        idx = _picks_to_idx(self.info, list(method), exclude=(), allow_empty=True)
-        if idx.size == 0 or len(pick_info(self.info, idx)["bads"]) == 0:
+        bad_types = {
+            channel_type(self.info, name_to_idx[ch]) for ch in self.info["bads"]
+        }
+        bad_types = {_SUB_TO_SUPER.get(t, t) for t in bad_types}
+        method = {k: v for k, v in method.items() if k in bad_types}
+        if not method:
             warn("No bad channels to interpolate. Doing nothing...")
             return self
-        for ch_type in method.copy():
-            idx = _picks_to_idx(self.info, ch_type, exclude=(), allow_empty=True)
-            if len(pick_info(self.info, idx)["bads"]) == 0:
-                method.pop(ch_type)
         picks = _picks_to_idx(
             self.info, list(method), exclude=exclude, allow_empty=True
         )
@@ -1224,32 +1224,35 @@ class InterpolationMixin:
         needs_origin = [key != "seeg" and val != "nan" for key, val in method.items()]
         if any(needs_origin):
             origin = _check_origin(origin, self.info)
-        for ch_type, interp in method.items():
-            if interp == "nan":
-                _interpolate_bads_nan(self, ch_type=ch_type, exclude=exclude)
-        if method.get("eeg", "") == "spline":
-            _interpolate_bads_eeg(
-                self, origin=origin, exclude=exclude, data=interpolation.get("eeg")
-            )
-        meg_mne = method.get("meg", "") == "MNE"
-        eeg_mne = method.get("eeg", "") == "MNE"
-        if meg_mne or eeg_mne:
-            _interpolate_bads_meeg(
-                self,
-                mode=mode,
-                meg=meg_mne,
-                eeg=eeg_mne,
-                origin=origin,
-                exclude=exclude,
-                method=method,
-                meg_data=interpolation.get("meg"),
-            )
-        if method.get("fnirs", "") == "nearest":
-            _interpolate_bads_nirs(self, exclude=exclude)
-        if method.get("ecog", "") == "spline":
-            _interpolate_bads_ecog(self, origin=origin, exclude=exclude)
-        if method.get("seeg", "") == "spline":
-            _interpolate_bads_seeg(self, exclude=exclude)
+        # check once here rather than in each of the many pick_info calls below
+        self.info._check_consistency()
+        with self.info._skip_checks():
+            for ch_type, interp in method.items():
+                if interp == "nan":
+                    _interpolate_bads_nan(self, ch_type=ch_type, exclude=exclude)
+            if method.get("eeg", "") == "spline":
+                _interpolate_bads_eeg(
+                    self, origin=origin, exclude=exclude, data=interpolation.get("eeg")
+                )
+            meg_mne = method.get("meg", "") == "MNE"
+            eeg_mne = method.get("eeg", "") == "MNE"
+            if meg_mne or eeg_mne:
+                _interpolate_bads_meeg(
+                    self,
+                    mode=mode,
+                    meg=meg_mne,
+                    eeg=eeg_mne,
+                    origin=origin,
+                    exclude=exclude,
+                    method=method,
+                    meg_data=interpolation.get("meg"),
+                )
+            if method.get("fnirs", "") == "nearest":
+                _interpolate_bads_nirs(self, exclude=exclude)
+            if method.get("ecog", "") == "spline":
+                _interpolate_bads_ecog(self, origin=origin, exclude=exclude)
+            if method.get("seeg", "") == "spline":
+                _interpolate_bads_seeg(self, exclude=exclude)
 
         if reset_bads is True:
             if "nan" in method.values():
@@ -2481,9 +2484,11 @@ def combine_channels(
             tmin=inst.times[0],
             baseline=inst.baseline,
             on_missing=on_missing,
+            metadata=inst.metadata,
+            selection=inst.selection,
+            drop_log=inst.drop_log,
         )
-        if inst.metadata is not None:
-            combined_inst.metadata = inst.metadata.copy()
+        combined_inst._orig_events = deepcopy(inst._orig_events)
     elif isinstance(inst, Evoked):
         combined_inst = EvokedArray(
             new_data, info, tmin=inst.times[0], baseline=inst.baseline

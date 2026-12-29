@@ -1,0 +1,20 @@
+{
+  "merge_commit_sha": "119878c219016125bc55ff5a9a2454e7674251d6",
+  "authors": [
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com",
+      "l": "larsoner"
+    }
+  ],
+  "changes": {
+    "mne/conftest.py": {
+      "a": 2,
+      "d": 0
+    },
+    "mne/preprocessing/tests/test_maxwell.py": {
+      "a": 2,
+      "d": 0
+    }
+  }
+}

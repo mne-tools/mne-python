@@ -121,6 +121,16 @@ def test_chpi_adjust():
 
     log = log.getvalue().splitlines()
     assert set(log) == set(msg), "\n" + "\n".join(set(msg) - set(log))
+    # "per-coil" ignores the summed error and adjusts unused coils 3 and 5
+    orig = _get_hpi_initial_fit(raw.info, adjust=False)
+    assert_array_equal(_get_hpi_initial_fit(raw.info, adjust=True), orig)
+    with catch_logging() as log:
+        per_coil = _get_hpi_initial_fit(raw.info, adjust="per-coil", verbose=True)
+    log = log.getvalue()
+    assert "coil 3 isotrak is adjusted by 5.3 mm" in log
+    assert "coil 5 isotrak is adjusted by 3.2 mm" in log
+    moved = np.linalg.norm(per_coil - orig, axis=1)
+    assert_allclose(moved, [0, 0, 5.3e-3, 0, 3.2e-3], atol=5e-5)
 
     # Then took the raw file, did this:
     raw.info["dig"][5]["r"][2] += 1.0
@@ -437,6 +447,9 @@ def test_calculate_chpi_positions_artemis():
     mf_quats = read_head_pos(art_mc_fname)
     mf_quats[:, 8:] /= 100  # old code errantly had this factor
     py_quats = _calculate_chpi_positions(raw, t_step_min=2.0, verbose="debug")
+    orig = _get_hpi_initial_fit(raw.info)
+    for adjust in (True, "per-coil"):
+        assert_array_equal(_get_hpi_initial_fit(raw.info, adjust=adjust), orig)
     _assert_quats(
         py_quats, mf_quats, dist_tol=0.001, angle_tol=1.0, err_rtol=0.7, vel_atol=1e-2
     )
@@ -553,6 +566,17 @@ def test_calculate_head_pos_chpi_on_chpi5_in_one_second_steps():
     _assert_quats(py_quats_w, mf_quats, dist_tol=0.002, angle_tol=1.2, vel_atol=3e-3)
     # weighting actually changes the fit (uses all coils, not the best-3 subset)
     assert not np.array_equal(py_quats, py_quats_w)
+    # a persistently bad coil (low GOF, displaced) or one that moved (high GOF,
+    # displaced) should not discard all times
+    for gof in (0.5, 1.0):
+        bad_locs = {key: val.copy() for key, val in chpi_locs.items()}
+        bad_locs["gofs"][:, 2] = gof
+        bad_locs["rrs"][:, 2] += [0.03, -0.04, 0.02]
+        bad_quats_w = compute_head_pos(raw.info, bad_locs, weighted=True)
+        assert bad_quats_w.shape == py_quats_w.shape
+        assert_allclose(bad_quats_w[:, 4:7], py_quats_w[:, 4:7], atol=1e-3)  # 1 mm
+        angles = _angle_between_quats(bad_quats_w[:, 1:4], py_quats_w[:, 1:4])
+        assert_array_less(np.rad2deg(angles), 1.0)  # 1 deg
 
 
 @pytest.mark.slowtest
@@ -724,6 +748,8 @@ def test_calculate_chpi_coil_locs_artemis():
     assert chpi_locs["rrs"].shape == (0, 3, 3)
     pos = compute_head_pos(raw.info, chpi_locs, weighted=False)
     assert pos.shape == (0, 10)
+    with pytest.raises(ValueError, match="Invalid value for the 'adjust_dig'"):
+        compute_head_pos(raw.info, chpi_locs, adjust_dig="foo")
 
 
 def assert_suppressed(new, old, suppressed, retained):
@@ -874,11 +900,17 @@ def test_calculate_head_pos_ctf(tmp_path):
     assert_allclose(
         raw.info["dev_head_t"]["trans"], raw_read.info["dev_head_t"]["trans"]
     )
-    with pytest.warns(RuntimeWarning, match="is poor"):
-        head_rrs = _get_hpi_initial_fit(raw.info, verbose="debug")
-    with pytest.warns(RuntimeWarning, match="is poor"):
-        head_rrs_2 = _get_hpi_initial_fit(raw_read.info, verbose="debug")
+    head_rrs = list()
+    for this_info in (raw.info, raw_read.info):
+        with catch_logging() as log:
+            head_rrs.append(_get_hpi_initial_fit(this_info, verbose="debug"))
+        log = log.getvalue()
+        assert "HPIFIT errors:  0.0, 0.0, 0.0 mm." in log
+        assert "consistency of isotrak and hpifit is OK" in log
+    head_rrs, head_rrs_2 = head_rrs
     assert_allclose(head_rrs, head_rrs_2, atol=1e-5)
+    for adjust in (True, "per-coil"):  # all coils were used, nothing to adjust
+        assert_array_equal(_get_hpi_initial_fit(raw.info, adjust=adjust), head_rrs)
     quats_2 = compute_head_pos(raw_read.info, chpi_locs, weighted=False)
     _assert_quats(quats, quats_2, dist_tol=1e-5, angle_tol=0.1)
     chpi_locs_2 = extract_chpi_locs_ctf(raw_read)

@@ -52,7 +52,7 @@ def _xdawn_mod(evals, evecs, covs=None):
 
 
 def _get_spectral_ratio(ssd_sources, sfreq, n_fft, freqs_signal, freqs_noise):
-    """Get the spectal signal-to-noise ratio for each spatial filter.
+    """Get the spectral signal-to-noise ratio for each spatial filter.
 
     Spectral ratio measure for best n_components selection
     See :footcite:`NikulinEtAl2011`, Eq. (24).
@@ -60,7 +60,7 @@ def _get_spectral_ratio(ssd_sources, sfreq, n_fft, freqs_signal, freqs_noise):
     Returns
     -------
     spec_ratio : array, shape (n_channels)
-        Array with the sprectal ratio value for each component.
+        Array with the spectral ratio value for each component.
     sorter_spec : array, shape (n_channels)
         Array of indices for sorting spec_ratio.
 

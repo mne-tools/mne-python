@@ -1,0 +1,1 @@
+Fix :func:`mne.read_epochs` failing when reading from file-like objects such as :class:`io.BytesIO`, by `Aniket Underiya`_.

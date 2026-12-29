@@ -1,0 +1,1 @@
+Fix :meth:`mne.Epochs.plot` drawing events up to the pre-stimulus duration past the end of an epoch, by `Johannes Herforth`_.

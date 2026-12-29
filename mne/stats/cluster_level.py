@@ -24,12 +24,14 @@ from ..utils import (
     GetEpochsMixin,
     ProgressBar,
     _check_option,
+    _check_pandas_installed,
     _check_rng,
     _legacy_rng,
     _pl,
     _soft_import,
     _validate_type,
     _verbose_control,
+    fill_doc_static,
     legacy,
     logger,
     split_list,
@@ -160,6 +162,25 @@ def _get_components(x_in, adjacency):
     return _labels_to_clusters(active, labels)
 
 
+def _prune_by_adjacent_channels(x_in, ch_adjacency, min_adjacent):
+    """Drop points with fewer than ``min_adjacent`` active adjacent channels.
+
+    ``x_in`` is a flat boolean mask whose last axis (when unflattened) holds the
+    channels, as in :func:`cluster_test`. Only channels in the same slice (same time
+    and frequency) are counted, and the point itself is not. Dropping a point can
+    leave its neighbors short, so this repeats until nothing more is dropped. What
+    remains is unique, whatever the order in which points are dropped.
+    """
+    mask = x_in.reshape(-1, ch_adjacency.shape[0])
+    diagonal = ch_adjacency.diagonal()
+    while True:
+        n_adjacent = (ch_adjacency @ mask.T.astype(int)).T - diagonal
+        keep = mask & (n_adjacent >= min_adjacent)
+        if keep.sum() == mask.sum():  # keep is a subset of mask
+            return keep.ravel()
+        mask = keep
+
+
 def _find_clusters(
     x,
     threshold,
@@ -171,6 +192,7 @@ def _find_clusters(
     t_power=1,
     show_info=False,
     sums_only=False,
+    spatial_prune=None,
 ):
     """Find all clusters which are above/below a certain threshold.
 
@@ -219,6 +241,11 @@ def _find_clusters(
         TFCE (a dict ``threshold``), which always needs the cluster indices.
         Used to speed up the permutation loop, where only the maximum
         per-permutation cluster statistic is needed.
+    spatial_prune : tuple | None
+        ``(ch_adjacency, min_adjacent)``: before clustering, drop the points
+        with fewer than ``min_adjacent`` supra-threshold adjacent channels (see
+        :func:`_prune_by_adjacent_channels`). Requires channels as the last axis
+        of the unflattened data. None (default) keeps every point.
 
     Returns
     -------
@@ -312,6 +339,8 @@ def _find_clusters(
             x_ins = [np.logical_and(x > thresh, include)]
         # loop over tails
         for x_in in x_ins:
+            if spatial_prune is not None:
+                x_in = _prune_by_adjacent_channels(x_in, *spatial_prune)
             if np.any(x_in):
                 out = _find_clusters_1dir_parts(
                     x,
@@ -478,23 +507,6 @@ def _cluster_mask_to_indices(components, shape):
     return components
 
 
-def _pval_from_histogram(T, H0, tail):
-    """Get p-values from stats values given an H0 distribution.
-
-    For each stat compute a p-value as percentile of its statistics
-    within all statistics in surrogate data
-    """
-    # from pct to fraction
-    if tail == -1:  # up tail
-        pval = np.array([np.mean(H0 <= t) for t in T])
-    elif tail == 1:  # low tail
-        pval = np.array([np.mean(H0 >= t) for t in T])
-    else:  # both tails
-        pval = np.array([np.mean(abs(H0) >= abs(t)) for t in T])
-
-    return pval
-
-
 def _setup_adjacency(adjacency, n_tests, n_times):
     from scipy import sparse
 
@@ -509,8 +521,8 @@ def _setup_adjacency(adjacency, n_tests, n_times):
         if got_times != n_times or mod != 0:
             raise ValueError(
                 f"adjacency (len {adjacency.shape[0]}) must be of the correct size, "
-                "i.e. be equal to or evenly divide the number of tests ({n_tests}).\n\n"
-                "If adjacency was computed for a source space, try using "
+                f"i.e. be equal to or evenly divide the number of tests ({n_tests})."
+                "\n\nIf adjacency was computed for a source space, try using "
                 'the fwd["src"] or inv["src"] as some original source space '
                 "vertices can be excluded during forward computation"
             )
@@ -534,6 +546,7 @@ def _do_permutations(
     sample_shape,
     buffer_size,
     progress_bar,
+    spatial_prune=None,
 ):
     n_samp, n_vars = X_full.shape
 
@@ -590,6 +603,7 @@ def _do_permutations(
             include=include,
             t_power=t_power,
             sums_only=True,
+            spatial_prune=spatial_prune,
         )
         perm_clusters_sums = out[1]
 
@@ -655,6 +669,7 @@ def _do_1samp_permutations(
     sample_shape,
     buffer_size,
     progress_bar,
+    spatial_prune=None,
 ):
     n_samp, n_vars = X.shape
     assert slices is None  # should be None for the 1 sample case
@@ -727,6 +742,7 @@ def _do_1samp_permutations(
             include=include,
             t_power=t_power,
             sums_only=True,
+            spatial_prune=spatial_prune,
         )
         perm_clusters_sums = out[1]
         if len(perm_clusters_sums) > 0:
@@ -746,7 +762,7 @@ def bin_perm_rep(ndim, a=0, b=1):
 
     Returns an array with all the possible permutations with repetitions of
     (0,1) in ndim dimensions.  The array is shaped as (2**ndim,ndim), and is
-    ordered with the last index changing fastest.  For examble, for ndim=3:
+    ordered with the last index changing fastest.  For example, for ndim=3:
 
     Examples
     --------
@@ -837,6 +853,7 @@ def _permutation_cluster_test(
     check_disjoint,
     buffer_size,
     within_subject=False,
+    spatial_prune=None,
 ):
     """Aux Function.
 
@@ -938,6 +955,7 @@ def _permutation_cluster_test(
         partitions=partitions,
         t_power=t_power,
         show_info=True,
+        spatial_prune=spatial_prune,
     )
     clusters, cluster_stats = out
 
@@ -1055,20 +1073,18 @@ def _permutation_cluster_test(
                     sample_shape,
                     buffer_size,
                     progress_bar.subset(idx),
+                    spatial_prune,
                 )
                 for idx, order in split_list(orders, n_jobs, idx=True)
             )
         # include original (true) ordering
-        if tail == -1:  # up tail
-            orig = cluster_stats.min()
-        elif tail == 1:
-            orig = cluster_stats.max()
-        else:
-            orig = abs(cluster_stats).max()
+        # use absolute values: TFCE scores are positive even when tail == -1
+        orig = cluster_stats[np.argmax(np.abs(cluster_stats))]
         H0.insert(0, [orig])
         H0 = np.concatenate(H0)
         logger.debug("Computing cluster p-values")
-        cluster_pv = _pval_from_histogram(cluster_stats, H0, tail)
+        # p-value = fraction of H0 at least as far from zero as the cluster statistic
+        cluster_pv = np.array([np.mean(abs(H0) >= abs(t)) for t in cluster_stats])
 
         # figure out how many new ones will be removed for step-down
         to_remove = np.where(cluster_pv < step_down_p)[0]
@@ -1362,6 +1378,11 @@ def permutation_cluster_test(
         dfd = n_observations - n_conditions  # degrees of freedom denominator
         thresh = scipy.stats.f.ppf(1 - pval, dfn=dfn, dfd=dfd)  # F distribution
 
+    A cluster is any set of samples exceeding ``threshold`` that are connected
+    through ``adjacency``. There is no minimum number of supra-threshold neighbors
+    (unlike FieldTrip's ``cfg.minnbchan``), so a single supra-threshold sample with
+    no supra-threshold neighbors forms its own cluster.
+
     References
     ----------
     .. footbibliography::
@@ -1588,6 +1609,11 @@ def permutation_cluster_1samp_test(
     For a one-tailed test (``tail=1``), don't divide the p-value by 2.
     For testing the lower tail (``tail=-1``), don't subtract ``pval`` from 1.
 
+    A cluster is any set of samples exceeding ``threshold`` that are connected
+    through ``adjacency``. There is no minimum number of supra-threshold neighbors
+    (unlike FieldTrip's ``cfg.minnbchan``), so a single supra-threshold sample with
+    no supra-threshold neighbors forms its own cluster.
+
     If ``n_permutations`` exceeds the maximum number of possible permutations
     given the number of observations, then ``n_permutations``, ``seed``, and
     ``rng`` will be ignored since an exact test (full permutation test) will
@@ -1711,6 +1737,9 @@ def spatio_temporal_cluster_1samp_test(
         unconnected). If ``None``, a regular lattice adjacency is assumed, connecting
         each spatial location to its neighbor(s) along the last dimension
         of  ``X``.
+        This is rarely appropriate for sensor or source space data, because the order
+        of channels or vertices in the array does not reflect which ones are spatial
+        neighbors; build an adjacency with one of the functions above instead.
 
         If ``adjacency`` is a matrix, it is assumed to be symmetric (only the
         upper triangular half is used) and must be square with dimension equal to
@@ -1811,6 +1840,11 @@ def spatio_temporal_cluster_1samp_test(
 
     For a one-tailed test (``tail=1``), don't divide the p-value by 2.
     For testing the lower tail (``tail=-1``), don't subtract ``pval`` from 1.
+
+    A cluster is any set of samples exceeding ``threshold`` that are connected
+    through ``adjacency``. There is no minimum number of supra-threshold neighbors
+    (unlike FieldTrip's ``cfg.minnbchan``), so a single supra-threshold sample with
+    no supra-threshold neighbors forms its own cluster.
 
     References
     ----------
@@ -1932,6 +1966,9 @@ def spatio_temporal_cluster_test(
         unconnected). If ``None``, a regular lattice adjacency is assumed, connecting
         each spatial location to its neighbor(s) along the last dimension
         of each group  ``X[k]``.
+        This is rarely appropriate for sensor or source space data, because the order
+        of channels or vertices in the array does not reflect which ones are spatial
+        neighbors; build an adjacency with one of the functions above instead.
 
         If ``adjacency`` is a matrix, it is assumed to be symmetric (only the
         upper triangular half is used) and must be square with dimension equal to
@@ -2030,6 +2067,11 @@ def spatio_temporal_cluster_test(
         dfn = n_conditions - 1  # degrees of freedom numerator
         dfd = n_observations - n_conditions  # degrees of freedom denominator
         thresh = scipy.stats.f.ppf(1 - pval, dfn=dfn, dfd=dfd)  # F distribution
+
+    A cluster is any set of samples exceeding ``threshold`` that are connected
+    through ``adjacency``. There is no minimum number of supra-threshold neighbors
+    (unlike FieldTrip's ``cfg.minnbchan``), so a single supra-threshold sample with
+    no supra-threshold neighbors forms its own cluster.
 
     References
     ----------
@@ -2274,10 +2316,12 @@ def _auto_adjacency(inst, sample_shape):
     For MNE objects the channel dimension gets a real sensor adjacency (neighboring
     sensors, from the montage) and the remaining dimensions a regular lattice. Plain
     arrays carry no sensor information, so every dimension gets a lattice.
+
+    Returns the adjacency and the channel adjacency alone (None for plain arrays).
     """
     if isinstance(inst, np.ndarray):
         logger.info("Using a regular lattice adjacency for array data.")
-        return None  # ndimage lattice over every dimension
+        return None, None  # ndimage lattice over every dimension
     ch_types = set(inst.get_channel_types())
     if len(ch_types) > 1:
         raise ValueError(
@@ -2300,7 +2344,7 @@ def _auto_adjacency(inst, sample_shape):
         f"{ch_adjacency.shape[0]} channels, combined with a lattice over the "
         f"remaining {len(sample_shape) - 1} dimension{_pl(len(sample_shape) - 1)}."
     )
-    return combine_adjacency(*sample_shape[:-1], ch_adjacency)
+    return combine_adjacency(*sample_shape[:-1], ch_adjacency), ch_adjacency
 
 
 # TODO: design/analysis features FieldTrip's cluster stats support that
@@ -2312,8 +2356,6 @@ def _auto_adjacency(inst, sample_shape):
 #   (ft_statfun_depsamplesFmultivariate)
 # - activation-versus-baseline tests (ft_statfun_actvsblT)
 # - control variables / stratified or blocked resampling (cfg.cvar, cfg.wvar)
-# - requiring a minimum number of neighboring channels for cluster membership
-#   (cfg.minnbchan)
 # - the weighted cluster mass statistic (cfg.clusterstatistic='wcm');
 #   ``t_power`` covers maxsum (t_power=1) and maxsize (t_power=0) only
 @verbose_static(
@@ -2339,6 +2381,7 @@ def cluster_test(
     n_permutations: str | int = 1024,
     adjacency: sparse.sparray | Literal["auto", False] = "auto",
     max_step: int = 1,  # TODO may need to provide `max_step_time` and `max_step_freq`
+    min_adjacent_channels: int = 0,
     exclude: list | None = None,  # TODO needs rethink because user passes MNE objects
     step_down_p: float = 0.0,
     t_power: float = 1.0,
@@ -2455,6 +2498,18 @@ def cluster_test(
            adjacency yourself if that distinction matters.
     max_step : int
         Maximum distance between samples (time points). Default is 1.
+    min_adjacent_channels : int
+        Minimum number of adjacent channels that must also exceed the threshold, at
+        the same time (and frequency) point, for a location to be part of a cluster.
+        Locations with fewer are dropped before clusters are formed, for the observed
+        data and for every permutation. Dropping a location can leave its neighbors
+        short of adjacent channels, so this is repeated until no more are dropped, as
+        for ``minnbchan`` in FieldTrip. Adjacent channels are those of the sensor
+        adjacency (see ``adjacency``). The default 0 keeps every location above the
+        threshold. Only supported with ``adjacency="auto"`` and
+        MNE objects, which provide the sensor adjacency.
+
+        .. versionadded:: 1.14
     exclude : array-like of bool | None
         Mask to apply to the data to exclude certain points from clustering
         (e.g., medial wall vertices). Should be the same shape as the channels/vertices
@@ -2547,6 +2602,11 @@ def cluster_test(
 
     For a one-tailed test (``tail=1``), don't divide the p-value by 2.
     For testing the lower tail (``tail=-1``), don't subtract ``pval`` from 1.
+
+    A cluster is any set of samples exceeding ``threshold`` that are connected
+    through ``adjacency``. There is no minimum number of supra-threshold neighbors
+    (unlike FieldTrip's ``cfg.minnbchan``), so a single supra-threshold sample with
+    no supra-threshold neighbors forms its own cluster.
 
     .. versionadded:: 1.13
     """
@@ -2642,17 +2702,31 @@ def cluster_test(
     contrast = None  # set below if a subtraction is performed
 
     # resolve adjacency now, while we still know the per-observation shape
+    ch_adjacency = None
     if isinstance(adjacency, str):
         _check_option(
             "adjacency", adjacency, ("auto",), extra="when passed as a string"
         )
-        adjacency = _auto_adjacency(df[dv_name].iloc[0], X[0].shape[1:])
+        adjacency, ch_adjacency = _auto_adjacency(df[dv_name].iloc[0], X[0].shape[1:])
     elif adjacency is None:
         raise ValueError(
             'adjacency=None is not supported by cluster_test; pass "auto" (the '
             "default) to infer sensor adjacency from the data, an explicit sparse "
             "matrix, or False to treat every location as independent."
         )
+    _validate_type(min_adjacent_channels, "int", "min_adjacent_channels")
+    if min_adjacent_channels < 0:
+        raise ValueError(
+            f"min_adjacent_channels must be at least 0, got {min_adjacent_channels}."
+        )
+    spatial_prune = None
+    if min_adjacent_channels > 0:
+        if ch_adjacency is None:
+            raise ValueError(
+                'min_adjacent_channels > 0 requires adjacency="auto" with MNE objects '
+                "(Evoked, Epochs or TFR), which provide the sensor adjacency."
+            )
+        spatial_prune = (ch_adjacency, min_adjacent_channels)
 
     _validate_type(reference, (str, None), "reference")
     if reference is not None:
@@ -2761,10 +2835,11 @@ def cluster_test(
         rng=rng,
         # repeated-measures ANOVA: permute within subjects only
         within_subject=kind == "within_rm",
+        spatial_prune=spatial_prune,
     )
 
     stat_obs = stat_obs.T
-    if out_type == "mask":
+    if out_type == "mask" and len(clusters):
         if isinstance(clusters[0], np.ndarray) and clusters[0].dtype == "bool":
             clusters = [cl.T for cl in clusters]
         elif isinstance(clusters[0], tuple) and isinstance(clusters[0][0], slice):
@@ -2893,13 +2968,95 @@ class ClusterResult:
         else:
             self.stat_name = "test statistic"
 
+    @fill_doc_static("info_not_none")
+    def to_data_frame(self, info, times):
+        """Export clusters in tabular structure as a pandas DataFrame.
+
+        Only results of shape ``(n_channels, n_times)`` are supported.
+
+        Parameters
+        ----------
+        info : mne.Info
+            The :class:`mne.Info` object with information about the
+            sensors and methods of measurement.
+
+            Must have the same channels, in the same order, as the data passed to
+            :func:`~mne.stats.cluster_test`.
+        times : array-like
+            The time points of the data passed to :func:`~mne.stats.cluster_test`,
+            in seconds.
+
+        Returns
+        -------
+        df : instance of pandas.DataFrame
+            One row per cluster, in the order of ``clusters``, with columns:
+
+            - ``p_value``: p-value of the cluster.
+            - ``mass``: mass of the cluster (see ``cluster_masses``). Its sign is the
+              sign of the test statistic in the cluster.
+            - ``n_points``: number of (channel, time) points in the cluster.
+            - ``tmin``, ``tmax``: first and last time point in the cluster, across all
+              its channels.
+            - ``peak_time``, ``peak_channel``: location of the largest absolute test
+              statistic in the cluster.
+            - ``channels``: list of the channels in the cluster.
+
+            If there are no clusters, the DataFrame has these columns and no rows.
+
+        Notes
+        -----
+        .. versionadded:: 1.14
+        """
+        pd = _check_pandas_installed()
+        ch_names = info["ch_names"]
+        times = np.asarray(times, float)
+        if self.stat_obs.shape != (len(ch_names), len(times)):
+            raise ValueError(
+                f"stat_obs has shape {self.stat_obs.shape}, but info and times "
+                f"give (n_channels, n_times) = ({len(ch_names)}, {len(times)})."
+            )
+        rows = list()
+        for cluster, p_value, mass in zip(
+            self.clusters, self.cluster_p_values, self.cluster_masses
+        ):
+            # clusters are index tuples or boolean masks, depending on out_type
+            is_indices = isinstance(cluster, tuple)
+            ch_idx, time_idx = cluster if is_indices else np.nonzero(cluster)
+            peak = np.argmax(np.abs(self.stat_obs[ch_idx, time_idx]))
+            rows.append(
+                (
+                    p_value,
+                    mass,
+                    len(ch_idx),
+                    times[time_idx.min()],
+                    times[time_idx.max()],
+                    times[time_idx[peak]],
+                    ch_names[ch_idx[peak]],
+                    [ch_names[idx] for idx in np.unique(ch_idx)],
+                )
+            )
+        # set the types, which pandas cannot infer when there are no rows
+        dtypes = dict(
+            p_value=float,
+            mass=float,
+            n_points=int,
+            tmin=float,
+            tmax=float,
+            peak_time=float,
+            peak_channel=str,
+            channels=object,
+        )
+        return pd.DataFrame(rows, columns=list(dtypes)).astype(dtypes)
+
     def __repr__(self):  # noqa: D105
         contrast = (
             ""
             if self.contrast is None
             else f", {self.contrast[0]} - {self.contrast[1]}"
         )
+        p_value = f"p={self.cluster_p_values.min()}, " if len(self.clusters) else ""
+        n_clusters = len(self.clusters)
         return (
-            f"<ClusterResult | p={self.cluster_p_values.min()}, "
-            f"{len(self.clusters)} clusters{contrast}>"
+            f"<ClusterResult | {p_value}{n_clusters} "
+            f"cluster{_pl(n_clusters)}{contrast}>"
         )

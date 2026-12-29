@@ -96,7 +96,7 @@ fitting_gui = mne.gui.dipolefit(
 # how the field changes over time. The sample data is an evoked response to an auditory
 # tone being played to the left of the participant and we can see the initial auditory
 # response peaking at around 85 ms on the right hemisphere. The field shows a typical
-# di-polar pattern with a pair of red/blue focii on either side of the source that
+# di-polar pattern with a pair of red/blue foci on either side of the source that
 # should be located in auditory cortex (the distributed source estimate shows where it
 # is).
 #
@@ -135,7 +135,7 @@ fitting_gui.set_mesh_opacity("head", 0.1)
 # have some bias as the algorithm attempted to fit the ECD to the entire bi-lateral
 # field pattern.
 #
-# To isolate portions of the field pattern that contain a single pair of red/blue focii,
+# To isolate portions of the field pattern that contain a single pair of red/blue foci,
 # the ideal fitting target for the algorithm, we can restrict the analysis to a subset
 # of sensors. To do so, first press the "Sensor data" button, which will open a new
 # window showing the evoked response across all sensors. By clicking and dragging the

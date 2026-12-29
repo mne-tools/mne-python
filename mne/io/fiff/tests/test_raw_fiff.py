@@ -36,7 +36,14 @@ from mne._fiff.tag import _read_tag_header, read_tag
 from mne.annotations import Annotations
 from mne.datasets import testing
 from mne.filter import filter_data
-from mne.io import RawArray, base, concatenate_raws, match_channel_orders, read_raw_fif
+from mne.io import (
+    RawArray,
+    base,
+    concatenate_raws,
+    match_channel_orders,
+    read_raw,
+    read_raw_fif,
+)
 from mne.io.tests.test_raw import _test_concat, _test_raw_reader
 from mne.transforms import Transform
 from mne.utils import (
@@ -733,6 +740,13 @@ def test_bids_split_files(tmp_path):
     raw.save(bids_path, **save_kwargs)
     for want_path in want_paths:
         assert want_path.is_file(), want_path
+    # Ensure round-trip reading works when passed a BIDSPath with split=None
+    # (Issue #11900)
+    raw_read = read_raw_fif(bids_path)
+    assert raw_read.n_times == raw.n_times
+    assert len(raw_read.filenames) == 4
+    raw_read_gen = read_raw(bids_path)
+    assert raw_read_gen.n_times == raw.n_times
 
 
 def _err(*args, **kwargs):
@@ -1181,8 +1195,14 @@ def test_filter():
     # do a very simple check on line filtering
     raw_bs = raw.copy().filter(60.0 + trans, 60.0 - trans, **filter_params)
     data_bs, _ = raw_bs[picks, :]
+    notch_freq = 60.0
     raw_notch = raw.copy().notch_filter(
-        60.0, picks=picks, n_jobs=2, method="fir", trans_bandwidth=2 * trans
+        notch_freq,
+        notch_widths=notch_freq / 200.0,
+        picks=picks,
+        n_jobs=2,
+        method="fir",
+        trans_bandwidth=2 * trans,
     )
     data_notch, _ = raw_notch[picks, :]
     assert_array_almost_equal(data_bs, data_notch, sig_dec_notch)
@@ -2250,3 +2270,20 @@ def test_fif_files(fname):
         test_kwargs=False,
         test_preloading=False,
     )
+
+
+def test_save_file_like():
+    """Test saving raw data to binary file-like objects."""
+    raw = read_raw_fif(test_fif_fname, preload=True)
+    cropped = raw.copy().crop(0, 1).pick(raw.ch_names[:2])
+    out = BytesIO()
+    assert cropped.save(out) == []
+    assert not out.closed
+    assert_allclose(
+        read_raw_fif(out, preload=True).get_data(),
+        cropped.get_data(),
+        rtol=1e-6,
+        atol=1e-20,
+    )
+    with pytest.raises(ValueError, match="Cannot split file-like output"):
+        raw.save(BytesIO(), buffer_size_sec=0.5, split_size="5MB")

@@ -1,0 +1,16 @@
+{
+  "merge_commit_sha": "8d90e76e63d6b0d7d63c1c58f15a6ca84a5eaadd",
+  "authors": [
+    {
+      "n": "Daria Agafonova",
+      "e": "33396527+viranovskaya@users.noreply.github.com",
+      "l": "viranovskaya"
+    }
+  ],
+  "changes": {
+    "mne/preprocessing/tests/test_infomax.py": {
+      "a": 11,
+      "d": 3
+    }
+  }
+}

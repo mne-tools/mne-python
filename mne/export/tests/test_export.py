@@ -87,6 +87,7 @@ def test_export_raw_pybv(tmp_path, meas_date, orig_time, ext):
         raw.export(temp_fname)
     raw_read = read_raw_brainvision(str(temp_fname).replace(".eeg", ".vhdr"))
     assert raw.ch_names == raw_read.ch_names
+    assert list(raw_read.annotations.ch_names) == list(annots.ch_names)
     assert_allclose(raw.times, raw_read.times)
     assert_allclose(raw.get_data(), raw_read.get_data())
 
@@ -563,7 +564,7 @@ def test_export_raw_edf(tmp_path, input_path, warning_msg):
     # results in two sampling rates that are off by very low number of
     # decimal points. This for practical purposes does not matter
     # but will result in an error when say the number of time points
-    # is very very large.
+    # is very large.
     assert_allclose(raw.times, raw_read.times[:orig_raw_len], rtol=0, atol=1e-5)
 
 
@@ -776,5 +777,5 @@ def test_export_raw_bdf(tmp_path, input_path, warning_msg):
     # arbitrary float sampling rate exactly. Usually this results in two sampling rates
     # that are off by very low number of decimal points. This for practical purposes
     # does not matter but will result in an error when say the number of time points is
-    # very very large.
+    # very large.
     assert_allclose(raw.times, raw_read.times[:orig_raw_len], rtol=0, atol=1e-5)

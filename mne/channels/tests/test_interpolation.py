@@ -27,6 +27,7 @@ from mne.channels import (
 )
 from mne.channels.interpolation import _make_interpolation_matrix
 from mne.datasets import testing
+from mne.forward import _field_interpolation
 from mne.io import RawArray, read_raw_ctf, read_raw_fif, read_raw_nirx
 from mne.preprocessing.nirs import (
     beer_lambert_law,
@@ -234,7 +235,7 @@ def test_interpolation_eeg(offset, avg_proj, ctol, atol, method):
 
 
 @pytest.mark.slowtest
-def test_interpolation_meg():
+def test_interpolation_meg(monkeypatch):
     """Test interpolation of MEG channels."""
     # speed accuracy tradeoff: channel subselection is faster but the
     # correlation drops
@@ -285,10 +286,14 @@ def test_interpolation_meg():
 
     # MEG -- precomputed data matches and is reusable for any bads
     interp = compute_interpolation_data(evoked.info, mode="fast")
+    interp_par = compute_interpolation_data(evoked.info, mode="fast", n_jobs=2)
+    assert_array_equal(interp_par["meg"]["dots"], interp["meg"]["dots"])
     for bads in (["MEG 0141"], ["MEG 0121", evoked.ch_names[-1]]):
         evoked.info["bads"] = bads
         want = evoked.copy().interpolate_bads(mode="fast").data
-        got = evoked.copy().interpolate_bads(interpolation=interp).data
+        with monkeypatch.context() as m:  # precomputed, so no coils are needed
+            m.setattr(_field_interpolation, "_create_meg_coils", None)
+            got = evoked.copy().interpolate_bads(interpolation=interp).data
         assert_allclose(got, want, rtol=1e-7, atol=1e-20)  # mags ~1e-13 T
     evoked.info["dev_head_t"]["trans"][0, 3] += 1e-3
     with pytest.raises(ValueError, match="dev_head_t"):
@@ -380,6 +385,17 @@ def test_interpolation_nirs():
     assert raw_haemo.info["bads"] == ["S1_D2 hbo", "S1_D2 hbr"]
     raw_haemo.interpolate_bads()
     assert raw_haemo.info["bads"] == []
+
+    # Single chromophore data copies the nearest good channel
+    raw_hbo = raw_haemo.copy().pick("hbo")
+    raw_hbo.info["bads"] = ["S14_D14 hbo"]
+    bad = raw_hbo.ch_names.index("S14_D14 hbo")
+    locs = np.array([ch["loc"][:3] for ch in raw_hbo.info["chs"]])
+    dists = np.linalg.norm(locs - locs[bad], axis=1)
+    dists[bad] = np.inf
+    donor = raw_hbo.get_data(picks=[np.argmin(dists)])
+    raw_hbo.interpolate_bads(method=dict(fnirs="nearest"))
+    assert_allclose(raw_hbo.get_data(picks=[bad]), donor)
 
 
 def _nirs_raw():
@@ -562,12 +578,21 @@ def test_nan_interpolation(raw):
     assert raw.info["bads"] == ch_to_interp
 
     store = raw.info["chs"][1]["loc"]
+    store3 = raw.info["chs"][3]["loc"]
     # for on_bad_position="raise"
     raw.info["bads"] = ch_to_interp
     raw.info["chs"][1]["loc"] = np.full(12, np.nan)
     with pytest.raises(ValueError, match="have invalid sensor position"):
         # DOES NOT interpolates at all. So raw.info["bads"] remains as is
         raw.interpolate_bads(on_bad_position="raise")
+    # all-zero positions are invalid too, and all such channels are named
+    raw.info["bads"] = ch_to_interp + raw.ch_names[2:4]
+    raw.info["chs"][3]["loc"] = np.zeros(12)
+    match = rf"\['{ch_to_interp[0]}', '{raw.ch_names[3]}'\] have invalid sensor"
+    with pytest.raises(ValueError, match=match):
+        raw.interpolate_bads(on_bad_position="raise")
+    raw.info["chs"][3]["loc"] = store3
+    raw.info["bads"] = ch_to_interp
 
     # for on_bad_position="warn"
     with pytest.warns(RuntimeWarning, match="have invalid sensor position"):
@@ -586,6 +611,15 @@ def test_nan_interpolation(raw):
     raw.drop_channels(ch_to_interp)
     good_chs = raw.get_data()
     assert np.isfinite(good_chs).all()
+
+    # no bad channels to interpolate (empty bads)
+    raw.info["bads"] = []
+    with pytest.warns(RuntimeWarning, match="No bad channels to interpolate"):
+        raw.interpolate_bads()
+    # non-interpolated channel types (IAS)
+    raw.info["bads"] = [raw.ch_names[0]]  # IAS channel
+    with pytest.warns(RuntimeWarning, match="No bad channels to interpolate"):
+        raw.interpolate_bads()
 
 
 @testing.requires_testing_data

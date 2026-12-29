@@ -125,7 +125,7 @@ def _fit_xdawn(
     y : array, shape (n_epochs)
         The epochs class.
     n_components : int
-        The number of components to decompose the signals signals.
+        The number of components to decompose the signals.
     reg : float | str | None
         If not None (same as ``'empirical'``, default), allow
         regularization for covariance estimation.
@@ -493,11 +493,11 @@ class Xdawn(XdawnTransformer):
             The kind of event to apply. if None, a dict of inst will be return
             one for each type of event xdawn has been fitted.
         include : array_like of int | None
-            The indices referring to columns in the ummixing matrix. The
+            The indices referring to columns in the unmixing matrix. The
             components to be kept. If None, the first n_components (as defined
             in the Xdawn constructor) will be kept.
         exclude : array_like of int | None
-            The indices referring to columns in the ummixing matrix. The
+            The indices referring to columns in the unmixing matrix. The
             components to be zeroed out. If None, all the components except the
             first n_components will be exclude.
 

@@ -48,7 +48,7 @@ Changelog
 
 - Add option not to orthogonalize power envelopes with ``orthogonalize=False`` in ``mne.connectivity.envelope_correlation`` by `Denis Engemann`_
 
-- Accept filenames of raw .fif files that end in ``_meg.fif`` to enable complicance with the Brain Imaging Data Structure by `Stefan Appelhoff`_
+- Accept filenames of raw .fif files that end in ``_meg.fif`` to enable compliance with the Brain Imaging Data Structure by `Stefan Appelhoff`_
 
 - Add function to check the type of a FIF file using :func:`mne.what` and :ref:`mne what` by `Eric Larson`_
 

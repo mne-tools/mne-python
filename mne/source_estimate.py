@@ -21,19 +21,20 @@ from .fixes import _safe_svd
 from .parallel import parallel_func
 from .source_space._source_space import (
     SourceSpaces,
-    _check_volume_labels,
     _ensure_src,
     _ensure_src_subject,
     _get_morph_src_reordering,
     _get_src_nn,
+    _is_subcortical,
     get_decimated_surfaces,
 )
 from .surface import _get_ico_surface, _project_onto_surface, mesh_edges, read_surface
-from .transforms import _get_trans, apply_trans
+from .transforms import _get_trans, apply_trans, invert_transform
 from .utils import (
     TimeMixin,
     _build_data_frame,
     _check_fname,
+    _check_on_missing,
     _check_option,
     _check_pandas_index_arguments,
     _check_pandas_installed,
@@ -46,6 +47,7 @@ from .utils import (
     _ensure_int,
     _import_h5io_funcs,
     _import_nibabel,
+    _on_missing,
     _path_like,
     _pl,
     _time_mask,
@@ -246,7 +248,8 @@ def read_source_estimate(fname, subject=None):
         It is good practice to set this attribute to avoid combining
         incompatible labels and SourceEstimates (e.g., ones from other
         subjects). Note that due to file specification limitations, the
-        subject name isn't saved to or loaded from files written to disk.
+        subject name, ``method``, and ``is_magnitude`` attributes aren't saved
+        to or loaded from ``.stc`` or ``.w`` files (only HDF5 ``.h5`` files).
 
     Returns
     -------
@@ -307,6 +310,11 @@ def read_source_estimate(fname, subject=None):
             raise RuntimeError(f"Unknown extension for file {fname_arg}")
 
     if ftype != "volume":
+        # "foo.stc" -> "foo" if "foo-rh.stc" exists, but keep legacy stems
+        # like "foo.w" (for "foo.w-rh.stc") intact
+        for ext in (".stc", ".w"):
+            if fname.endswith(ext) and op.exists(fname[: -len(ext)] + f"-rh{ext}"):
+                fname = fname[: -len(ext)]
         stc_exist = [op.exists(f) for f in [fname + "-rh.stc", fname + "-lh.stc"]]
         w_exist = [op.exists(f) for f in [fname + "-rh.w", fname + "-lh.w"]]
         if all(stc_exist) and ftype != "w":
@@ -359,6 +367,8 @@ def read_source_estimate(fname, subject=None):
         ftype = kwargs.pop("src_type", "surface")
         if isinstance(kwargs["vertices"], np.ndarray):
             kwargs["vertices"] = [kwargs["vertices"]]
+        if kwargs.get("is_magnitude") is not None:
+            kwargs["is_magnitude"] = bool(kwargs["is_magnitude"])
 
     if ftype != "volume":
         # Make sure the vertices are ordered
@@ -388,6 +398,14 @@ def read_source_estimate(fname, subject=None):
     if kwargs["data"].ndim < 3:
         klass = klass._scalar_class
     return klass(**kwargs)
+
+
+def _check_save_ftype(fname, ftype):
+    if ftype == "auto":
+        ext = op.splitext(fname)[1][1:]
+        ftype = ext if ext in ("h5", "w") else "stc"
+    _check_option("ftype", ftype, ["stc", "w", "h5"])
+    return ftype
 
 
 def _get_src_type(src, vertices, warn_text=None):
@@ -423,6 +441,8 @@ def _make_stc(
     vector=False,
     source_nn=None,
     warn_text=None,
+    method=None,
+    is_magnitude=None,
 ):
     """Generate a surface, vector-surface, volume or mixed source estimate."""
 
@@ -463,7 +483,15 @@ def _make_stc(
                 np.transpose(source_nn.reshape(n_vertices, 3, 3), axes=[0, 2, 1]), data
             )
 
-    return Klass(data=data, vertices=vertices, tmin=tmin, tstep=tstep, subject=subject)
+    return Klass(
+        data=data,
+        vertices=vertices,
+        tmin=tmin,
+        tstep=tstep,
+        subject=subject,
+        method=method,
+        is_magnitude=is_magnitude,
+    )
 
 
 def _verify_source_estimate_compat(a, b):
@@ -490,7 +518,18 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
     _data_ndim = 2
 
     @_verbose_control
-    def __init__(self, data, vertices, tmin, tstep, subject=None, verbose=None):
+    def __init__(
+        self,
+        data,
+        vertices,
+        tmin,
+        tstep,
+        subject=None,
+        *,
+        method=None,
+        is_magnitude=None,
+        verbose=None,
+    ):
         assert hasattr(self, "_data_ndim"), self.__class__.__name__
         assert hasattr(self, "_src_type"), self.__class__.__name__
         assert hasattr(self, "_src_count"), self.__class__.__name__
@@ -554,11 +593,19 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         self._times = None
         self._update_times()
         self.subject = _check_subject(None, subject, raise_error=False)
+        _validate_type(method, (str, None), "method")
+        _validate_type(is_magnitude, (bool, np.bool_, None), "is_magnitude")
+        self.method = method
+        self.is_magnitude = None if is_magnitude is None else bool(is_magnitude)
 
     def __repr__(self):  # noqa: D105
         s = f"{sum(len(v) for v in self.vertices)} vertices"
         if self.subject is not None:
             s += f", subject : {self.subject}"
+        if self.method is not None:
+            s += f", method : {self.method}"
+        if self.is_magnitude is not None:
+            s += ", magnitude" if self.is_magnitude else ", signed"
         s += f", tmin : {1e3 * self.tmin} (ms)"
         s += f", tmax : {1e3 * self.times[-1]} (ms)"
         s += f", tstep : {1e3 * self.tstep} (ms)"
@@ -585,7 +632,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             be considered. If 'abs' absolute values will be considered.
             Defaults to 'abs'.
         vert_as_index : bool
-            Whether to return the vertex index (True) instead of of its ID
+            Whether to return the vertex index (True) instead of its ID
             (False, default).
         time_as_index : bool
             Whether to return the time index (True) instead of the latency
@@ -613,11 +660,19 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         "src_eltc",
         "mode_eltc",
         "allow_empty_eltc",
+        "on_bad_mode_eltc",
         "label_tc_el_returns",
         "eltc_mode_notes",
     )
     def extract_label_time_course(
-        self, labels, src, mode="auto", allow_empty=False, verbose=None
+        self,
+        labels,
+        src,
+        mode="auto",
+        allow_empty=False,
+        *,
+        on_bad_mode="raise",
+        verbose=None,
     ):
         """Extract label time courses for lists of labels.
 
@@ -626,20 +681,29 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
 
         Parameters
         ----------
-        labels : Label | BiHemiLabel | list | tuple | str
+        labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
             If using a surface or mixed source space, this should be the
-            :class:`~mne.Label`'s for which to extract the time course.
-            If working with whole-brain volume source estimates, this must be one of:
+            :class:`~mne.Label`'s for which to extract the time course. For mixed source
+            spaces, it can also include :class:`~mne.VolLabel`'s, which select the sources
+            of the volume source spaces in their nearest voxels. If any
+            :class:`~mne.VolLabel` is given, exactly one time course is returned per label.
+            If working with whole-brain volume source estimates, this must be a
+            :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
+            grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
+            or a two-element list or tuple of an atlas path and the ``volume_labels`` to
+            extract, is deprecated.
 
-            - a string path to a FreeSurfer atlas for the subject (e.g., their
-              'aparc.a2009s+aseg.mgz') to extract time courses for all volumes in the
-              atlas
-            - a two-element list or tuple, the first element being a path to an atlas,
-              and the second being a list or dict of ``volume_labels`` to extract
-              (see :func:`mne.setup_volume_source_space` for details).
+            Otherwise, each structure of a :func:`mne.setup_subcortical_source_space`
+            source space adds one time course after those of the labels, extracted using
+            ``mode`` like a label. Without cortical source spaces, ``labels`` must be
+            ``None`` or :class:`~mne.VolLabel`'s.
 
             .. versionchanged:: 0.21.0
                Support for volume source estimates.
+
+            .. versionchanged:: 1.14
+               Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
+               Atlas paths and (atlas, volume_labels) pairs are deprecated.
         src : instance of SourceSpaces
             The source spaces for the source time courses.
         mode : str
@@ -653,6 +717,14 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
 
             .. versionchanged:: 0.21.0
                Support for "ignore".
+        on_bad_mode : 'raise' | 'warn' | 'ignore'
+            What to do if ``mode`` is incompatible with the source estimate's
+            ``is_magnitude`` attribute (for example, ``mode='mean_flip'`` or
+            ``mode='pca_flip'`` when ``stc.is_magnitude is True``). Can be ``'raise'``
+            (default) to raise an error, ``'warn'`` to emit a warning, or ``'ignore'``
+            to ignore.
+
+            .. versionadded:: 1.14
         verbose : bool | str | int | None
             Control verbosity of the logging output. If ``None``, use the default
             verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -685,6 +757,12 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             within each label, applies a sign-flip to time series at vertices whose
             orientation is more than 90° different from the dominant direction, and
             then averages across vertices at each time point within each label.
+            The sign flip assumes signed source estimates, such as those from a fixed
+            orientation inverse or ``pick_ori="normal"``. For non-negative estimates,
+            such as dSPM, sLORETA, or eLORETA magnitudes from a free or loose
+            orientation inverse with ``pick_ori=None``, the flipped vertices partially
+            cancel the others, and the sign of the result can differ between subjects;
+            use ``'mean'`` for these instead.
         - ``'pca_flip'``
             Applies singular value decomposition to the time courses within each label,
             and uses the first right-singular vector as the representative label time
@@ -695,8 +773,10 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             sign-flip ensures that extracting time courses from the same label in
             similar STCs does not result in 180° direction/phase changes.
         - ``'auto'`` (default)
-            Uses ``'mean_flip'`` when a standard source estimate is applied, and
-            ``'mean'`` when a vector source estimate is supplied.
+            Uses ``'mean_flip'`` when a signed (or unknown) scalar surface or
+            subcortical source estimate is applied, and ``'mean'`` when a vector,
+            volume, or magnitude (``stc.is_magnitude is True``) source estimate is
+            supplied.
         - ``None``
             No aggregation is performed, and an array of shape ``(n_vertices, n_times)``
             is returned.
@@ -714,6 +794,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             mode=mode,
             return_generator=False,
             allow_empty=allow_empty,
+            on_bad_mode=on_bad_mode,
             verbose=verbose,
         )
 
@@ -913,6 +994,8 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
                 tstep=self.tstep,
                 subject=self.subject,
                 src_type=self._src_type,
+                method=self.method,
+                is_magnitude=self.is_magnitude,
             ),
             title="mnepython",
             overwrite=True,
@@ -947,6 +1030,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         show_traces="auto",
         src=None,
         volume_options=1.0,
+        trans=None,
         view_layout="vertical",
         add_data_kwargs=None,
         brain_kwargs=None,
@@ -990,7 +1074,8 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             Alpha value to apply globally to the overlay.
         time_viewer : bool | str
             Display time viewer GUI. Can also be 'auto', which will mean True
-            for the PyVista backend and False otherwise.
+            for the PyVista backend and False otherwise (including the
+            ``offscreen`` backend, which has no window).
 
             .. versionchanged:: 0.20.0
                "auto" mode added.
@@ -1107,6 +1192,15 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
 
             A float input (default 1.) or None will be used for the ``'resolution'``
             entry.
+        trans : path-like | instance of Transform | ``"fsaverage"`` | None
+            If str, the path to the head<->MRI transform ``*-trans.fif`` file produced
+            during coregistration. Can also be ``'fsaverage'`` to use the built-in
+            fsaverage transformation.
+            Only needed when ``src`` contains subcortical surface source spaces (see
+            :func:`mne.setup_subcortical_source_space`) in head coordinates, such as
+            ``fwd["src"]``.
+
+            .. versionadded:: 1.14
         view_layout : str
             Can be "vertical" (default) or "horizontal". When using "horizontal" mode,
             the PyVista backend must be used and hemi cannot be "split".
@@ -1170,6 +1264,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             show_traces=show_traces,
             src=src,
             volume_options=volume_options,
+            trans=trans,
             view_layout=view_layout,
             add_data_kwargs=add_data_kwargs,
             brain_kwargs=brain_kwargs,
@@ -1414,10 +1509,20 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         stc += a
         return stc
 
+    def _merge_provenance(self, other, *, product=False):
+        if self.method != other.method:
+            self.method = None
+        # a product of signed values is no longer oriented, so only keep True
+        if self.is_magnitude != other.is_magnitude or (
+            product and not self.is_magnitude
+        ):
+            self.is_magnitude = None
+
     def __iadd__(self, a):  # noqa: D105
         self._remove_kernel_sens_data_()
         if isinstance(a, _BaseSourceEstimate):
             _verify_source_estimate_compat(self, a)
+            self._merge_provenance(a)
             self.data += a.data
         else:
             self.data += a
@@ -1453,6 +1558,8 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             tmin=tmin,
             tstep=tstep,
             subject=self.subject,
+            method=self.method,
+            is_magnitude=self.is_magnitude,
         )
         return sum_stc
 
@@ -1478,6 +1585,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         self._remove_kernel_sens_data_()
         if isinstance(a, _BaseSourceEstimate):
             _verify_source_estimate_compat(self, a)
+            self._merge_provenance(a)
             self.data -= a.data
         else:
             self.data -= a
@@ -1511,6 +1619,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         self._remove_kernel_sens_data_()
         if isinstance(a, _BaseSourceEstimate):
             _verify_source_estimate_compat(self, a)
+            self._merge_provenance(a, product=True)
             self.data /= a.data
         else:
             self.data /= a
@@ -1538,6 +1647,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         self._remove_kernel_sens_data_()
         if isinstance(a, _BaseSourceEstimate):
             _verify_source_estimate_compat(self, a)
+            self._merge_provenance(a, product=True)
             self.data *= a.data
         else:
             self.data *= a
@@ -1551,6 +1661,8 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
     def __ipow__(self, a):  # noqa: D105
         self._remove_kernel_sens_data_()
         self.data **= a
+        if self.is_magnitude is False and a != 1:
+            self.is_magnitude = True if a in (2, 0.5) else None
         return self
 
     def __radd__(self, a):  # noqa: D105
@@ -1596,6 +1708,7 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             stc._data = abs(stc._data)
         else:
             np.abs(stc._data, out=stc._data)
+        stc.is_magnitude = True
         return stc
 
     def sqrt(self):
@@ -1828,7 +1941,13 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             if copy:
                 stcs = [
                     SourceEstimate(
-                        data_t[:, :, a], verts, tmin, self.tstep, self.subject
+                        data_t[:, :, a],
+                        verts,
+                        tmin,
+                        self.tstep,
+                        self.subject,
+                        method=self.method,
+                        is_magnitude=self.is_magnitude,
                     )
                     for a in range(data_t.shape[-1])
                 ]
@@ -2114,6 +2233,8 @@ class _BaseSurfaceSourceEstimate(_BaseSourceEstimate):
             tmin=self.tmin,
             tstep=self.tstep,
             subject=self.subject,
+            method=self.method,
+            is_magnitude=self.is_magnitude,
         )
         return label_stc
 
@@ -2129,7 +2250,11 @@ class _BaseSurfaceSourceEstimate(_BaseSourceEstimate):
             ``"basename.lh.time.gii"``, ``"basename.rh.gii"``, and
             ``"basename.rh.time.gii"``.
         src : instance of SourceSpaces
-            The source space of the forward solution.
+            The source space of the forward solution. For each hemisphere,
+            ``self.vertices[hemi]`` must equal ``src[hemi]['vertno']`` in both values
+            and order (``hemi=0`` for lh, ``hemi=1`` for rh).
+            Sparse or restricted estimates with different vertices
+            are not supported.
         scale : float
             Scale factor to apply to the data (functional) values.
         scale_rr : float
@@ -2138,7 +2263,18 @@ class _BaseSurfaceSourceEstimate(_BaseSourceEstimate):
 
         Notes
         -----
+        Both the anatomical and time-series GIFTI files store the mapping back to
+        the full-resolution parent surface as image metadata.
+        ``MNEParentVertexIndices`` holds space-separated, zero-based parent vertex
+        numbers (FreeSurfer vertex numbers for FreeSurfer-derived source spaces),
+        one per exported vertex and data row. ``MNEParentVertexCount``,
+        ``MNEParentHemisphere``, and (when known) ``MNEParentSubject`` describe
+        the parent surface.
+
         .. versionchanged:: 1.14
+            Anatomical and time-series GIFTI files store parent-mesh vertex
+            correspondence in file-level metadata.
+            Source-estimate and source-space vertices must match.
             The time-series GIFTI files store ``TimeStart`` and ``TimeStep`` in
             seconds as image metadata. Each data array also stores its zero-based
             sample index and time value in seconds.
@@ -2147,12 +2283,20 @@ class _BaseSurfaceSourceEstimate(_BaseSourceEstimate):
         """
         nib = _import_nibabel()
         _check_option("src.kind", src.kind, ("surface", "mixed"))
+        hemis = ("lh", "rh")
+        for vertices, parent, hemi in zip(self.vertices, src, hemis):
+            if not np.array_equal(vertices, parent["vertno"]):
+                raise ValueError(
+                    f"Source estimate vertices for {hemi} must match "
+                    "src['vertno'] in values and order. Use the source space "
+                    "used to compute the estimate, e.g. fwd['src'] or "
+                    "inv['src'], rather than one read from disk."
+                )
         ss = get_decimated_surfaces(src)
         assert len(ss) == 2  # should be guaranteed by _check_option above
 
         # Create lists to put DataArrays into
-        hemis = ("lh", "rh")
-        for s, hemi in zip(ss, hemis):
+        for s, parent, hemi in zip(ss, src, hemis):
             darrays = list()
             darrays.append(
                 nib.gifti.gifti.GiftiDataArray(
@@ -2172,7 +2316,16 @@ class _BaseSurfaceSourceEstimate(_BaseSourceEstimate):
             )
 
             # Make the output GIFTI for anatomicals
-            topo_gi_hemi = nib.gifti.gifti.GiftiImage(darrays=darrays)
+            parent_meta = nib.gifti.GiftiMetaData(
+                {
+                    "MNEParentVertexIndices": " ".join(map(str, parent["vertno"])),
+                    "MNEParentVertexCount": str(len(parent["rr"])),
+                    "MNEParentHemisphere": hemi,
+                }
+            )
+            if parent.get("subject_his_id") is not None:
+                parent_meta["MNEParentSubject"] = parent["subject_his_id"]
+            topo_gi_hemi = nib.gifti.gifti.GiftiImage(darrays=darrays, meta=parent_meta)
 
             # actually save the file
             nib.save(topo_gi_hemi, f"{fname}-{hemi}.gii")
@@ -2182,6 +2335,7 @@ class _BaseSurfaceSourceEstimate(_BaseSourceEstimate):
             data = getattr(self, f"{hemi}_data") * scale
             image_meta = nib.gifti.GiftiMetaData(
                 {
+                    **parent_meta,
                     "TimeStart": repr(float(self.tmin)),
                     "TimeStep": repr(float(self.tstep)),
                     "TimeUnits": "s",
@@ -2294,7 +2448,13 @@ class _BaseSurfaceSourceEstimate(_BaseSourceEstimate):
             self.vertices, src_orig, subject_orig, self.subject, subjects_dir
         )
         return self.__class__(
-            self._data[data_idx], vertices, self.tmin, self.tstep, subject_orig
+            self._data[data_idx],
+            vertices,
+            self.tmin,
+            self.tstep,
+            subject_orig,
+            method=self.method,
+            is_magnitude=self.is_magnitude,
         )
 
     @fill_doc_static("get_peak_parameters")
@@ -2324,7 +2484,7 @@ class _BaseSurfaceSourceEstimate(_BaseSourceEstimate):
             be considered. If 'abs' absolute values will be considered.
             Defaults to 'abs'.
         vert_as_index : bool
-            Whether to return the vertex index (True) instead of of its ID
+            Whether to return the vertex index (True) instead of its ID
             (False, default).
         time_as_index : bool
             Whether to return the time index (True) instead of the latency
@@ -2363,7 +2523,9 @@ class _BaseSurfaceSourceEstimate(_BaseSourceEstimate):
         return out
 
 
-@fill_doc_static("tmin", "tstep", "subject_optional", "verbose")
+@fill_doc_static(
+    "tmin", "tstep", "subject_optional", "method_stc", "is_magnitude_stc", "verbose"
+)
 class SourceEstimate(_BaseSurfaceSourceEstimate):
     """Container for surface source estimates.
 
@@ -2391,6 +2553,17 @@ class SourceEstimate(_BaseSurfaceSourceEstimate):
     subject : str
         The FreeSurfer subject name. While not necessary, it is safer to set the
         subject parameter to avoid analysis errors.
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_magnitude : bool | None
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -2409,6 +2582,17 @@ class SourceEstimate(_BaseSurfaceSourceEstimate):
         The data in source space.
     shape : tuple
         The shape of the data. A tuple of int (n_dipoles, n_times).
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_magnitude : bool | None
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
 
     See Also
     --------
@@ -2420,7 +2604,7 @@ class SourceEstimate(_BaseSurfaceSourceEstimate):
     """
 
     @verbose_static("overwrite")
-    def save(self, fname, ftype="stc", *, overwrite=False, verbose=None):
+    def save(self, fname, ftype="auto", *, overwrite=False, verbose=None):
         """Save the source estimates to a file.
 
         Parameters
@@ -2430,10 +2614,14 @@ class SourceEstimate(_BaseSurfaceSourceEstimate):
             spaces are obtained by adding ``"-lh.stc"`` and ``"-rh.stc"`` (or
             ``"-lh.w"`` and ``"-rh.w"``) to the stem provided, for the left and
             the right hemisphere, respectively.
-        ftype : str
-            File format to use. Allowed values are ``"stc"`` (default),
-            ``"w"``, and ``"h5"``. The ``"w"`` format only supports a single
-            time point.
+        ftype : "auto" | "stc" | "w" | "h5"
+            File format to use. If ``"auto"`` (default), the format is
+            inferred from the extension of ``fname`` (``".h5"`` or ``".w"``),
+            falling back to ``"stc"``. The ``"w"`` format only supports a
+            single time point.
+
+            .. versionchanged:: 1.14
+               Added and defaulted to ``"auto"``.
         overwrite : bool
             If True (default False), overwrite the destination file if it
             exists.
@@ -2446,10 +2634,19 @@ class SourceEstimate(_BaseSurfaceSourceEstimate):
             argument.
         """
         fname = str(_check_fname(fname=fname, overwrite=True))  # checked below
-        _check_option("ftype", ftype, ["stc", "w", "h5"])
+        ftype = _check_save_ftype(fname, ftype)
 
         lh_data = self.data[: len(self.lh_vertno)]
         rh_data = self.data[-len(self.rh_vertno) :]
+
+        if ftype in ("stc", "w"):
+            # strip existing tags to avoid duplicate extensions
+            for tag in (f"-lh.{ftype}", f"-rh.{ftype}", f".{ftype}"):
+                if fname.endswith(tag):
+                    fname = fname[: -len(tag)]
+                    break
+            fname_l = str(_check_fname(f"{fname}-lh.{ftype}", overwrite=overwrite))
+            fname_r = str(_check_fname(f"{fname}-rh.{ftype}", overwrite=overwrite))
 
         if ftype == "stc":
             if np.iscomplexobj(self.data):
@@ -2460,8 +2657,6 @@ class SourceEstimate(_BaseSurfaceSourceEstimate):
                     "real numbers before saving."
                 )
             logger.info("Writing STC to disk...")
-            fname_l = str(_check_fname(fname + "-lh.stc", overwrite=overwrite))
-            fname_r = str(_check_fname(fname + "-rh.stc", overwrite=overwrite))
             _write_stc(
                 fname_l,
                 tmin=self.tmin,
@@ -2480,8 +2675,6 @@ class SourceEstimate(_BaseSurfaceSourceEstimate):
             if self.shape[1] != 1:
                 raise ValueError("w files can only contain a single time point.")
             logger.info("Writing STC to disk (w format)...")
-            fname_l = str(_check_fname(fname + "-lh.w", overwrite=overwrite))
-            fname_r = str(_check_fname(fname + "-rh.w", overwrite=overwrite))
             _write_w(fname_l, vertices=self.lh_vertno, data=lh_data[:, 0])
             _write_w(fname_r, vertices=self.rh_vertno, data=rh_data[:, 0])
         elif ftype == "h5":
@@ -2614,7 +2807,7 @@ class SourceEstimate(_BaseSurfaceSourceEstimate):
             be any vertex from surf. If an array of int, the returned vertex
             will come from that array. If instance of SourceSpaces (as of
             0.13), the returned vertex will be from the given source space.
-            For most accuruate estimates, do not restrict vertices.
+            For most accurate estimates, do not restrict vertices.
         subjects_dir : path-like | None
             The path to the directory containing the FreeSurfer subjects
             reconstructions. If ``None``, defaults to the ``SUBJECTS_DIR`` environment
@@ -2687,10 +2880,28 @@ class _BaseVectorSourceEstimate(_BaseSourceEstimate):
 
     @_verbose_control
     def __init__(
-        self, data, vertices=None, tmin=None, tstep=None, subject=None, verbose=None
+        self,
+        data,
+        vertices=None,
+        tmin=None,
+        tstep=None,
+        subject=None,
+        *,
+        method=None,
+        is_magnitude=None,
+        verbose=None,
     ):
         assert hasattr(self, "_scalar_class")
-        super().__init__(data, vertices, tmin, tstep, subject, verbose)
+        super().__init__(
+            data,
+            vertices,
+            tmin,
+            tstep,
+            subject,
+            method=method,
+            is_magnitude=is_magnitude,
+            verbose=verbose,
+        )
 
     def magnitude(self):
         """Compute magnitude of activity without directionality.
@@ -2702,7 +2913,13 @@ class _BaseVectorSourceEstimate(_BaseSourceEstimate):
         """
         data_mag = np.linalg.norm(self.data, axis=1)
         return self._scalar_class(
-            data_mag, self.vertices, self.tmin, self.tstep, self.subject
+            data_mag,
+            self.vertices,
+            self.tmin,
+            self.tstep,
+            self.subject,
+            method=self.method,
+            is_magnitude=True,
         )
 
     def _get_src_normals(self, src, use_cps):
@@ -2791,7 +3008,13 @@ class _BaseVectorSourceEstimate(_BaseSourceEstimate):
         _check_option("directions.shape", directions.shape, [(self.data.shape[0], 3)])
         data_norm = np.matmul(directions[:, np.newaxis], self.data)[:, 0]
         stc = self._scalar_class(
-            data_norm, self.vertices, self.tmin, self.tstep, self.subject
+            data_norm,
+            self.vertices,
+            self.tmin,
+            self.tstep,
+            self.subject,
+            method=self.method,
+            is_magnitude=False,
         )
         return stc, directions
 
@@ -2825,6 +3048,7 @@ class _BaseVectorSourceEstimate(_BaseSourceEstimate):
         show_traces="auto",
         src=None,
         volume_options=1.0,
+        trans=None,
         view_layout="vertical",
         add_data_kwargs=None,
         brain_kwargs=None,
@@ -2874,7 +3098,8 @@ class _BaseVectorSourceEstimate(_BaseSourceEstimate):
             automatically determine a sane value.
         time_viewer : bool | str
             Display time viewer GUI. Can be "auto", which is True for the PyVista
-            backend and False otherwise.
+            backend and False otherwise (including the ``offscreen`` backend, which
+            has no window).
 
             .. versionchanged:: 0.20
                Added "auto" option and default.
@@ -2972,6 +3197,15 @@ class _BaseVectorSourceEstimate(_BaseSourceEstimate):
 
             A float input (default 1.) or None will be used for the ``'resolution'``
             entry.
+        trans : path-like | instance of Transform | ``"fsaverage"`` | None
+            If str, the path to the head<->MRI transform ``*-trans.fif`` file produced
+            during coregistration. Can also be ``'fsaverage'`` to use the built-in
+            fsaverage transformation.
+            Only needed when ``src`` contains subcortical surface source spaces (see
+            :func:`mne.setup_subcortical_source_space`) in head coordinates, such as
+            ``fwd["src"]``.
+
+            .. versionadded:: 1.14
         view_layout : str
             Can be "vertical" (default) or "horizontal". When using "horizontal" mode,
             the PyVista backend must be used and hemi cannot be "split".
@@ -3029,6 +3263,7 @@ class _BaseVectorSourceEstimate(_BaseSourceEstimate):
             show_traces=show_traces,
             src=src,
             volume_options=volume_options,
+            trans=trans,
             view_layout=view_layout,
             add_data_kwargs=add_data_kwargs,
             brain_kwargs=brain_kwargs,
@@ -3068,6 +3303,7 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
         show_traces="auto",
         src=None,
         volume_options=1.0,
+        trans=None,
         view_layout="vertical",
         add_data_kwargs=None,
         brain_kwargs=None,
@@ -3111,7 +3347,8 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             Alpha value to apply globally to the overlay.
         time_viewer : bool | str
             Display time viewer GUI. Can also be 'auto', which will mean True
-            for the PyVista backend and False otherwise.
+            for the PyVista backend and False otherwise (including the
+            ``offscreen`` backend, which has no window).
 
             .. versionchanged:: 0.20.0
                "auto" mode added.
@@ -3228,6 +3465,15 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
 
             A float input (default 1.) or None will be used for the ``'resolution'``
             entry.
+        trans : path-like | instance of Transform | ``"fsaverage"`` | None
+            If str, the path to the head<->MRI transform ``*-trans.fif`` file produced
+            during coregistration. Can also be ``'fsaverage'`` to use the built-in
+            fsaverage transformation.
+            Only needed when ``src`` contains subcortical surface source spaces (see
+            :func:`mne.setup_subcortical_source_space`) in head coordinates, such as
+            ``fwd["src"]``.
+
+            .. versionadded:: 1.14
         view_layout : str
             Can be "vertical" (default) or "horizontal". When using "horizontal" mode,
             the PyVista backend must be used and hemi cannot be "split".
@@ -3288,6 +3534,7 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             show_traces=show_traces,
             src=src,
             volume_options=volume_options,
+            trans=trans,
             view_layout=view_layout,
             add_data_kwargs=add_data_kwargs,
             brain_kwargs=brain_kwargs,
@@ -3453,6 +3700,7 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
         "mode_eltc",
         "allow_empty_eltc",
         "mri_resolution_eltc",
+        "on_bad_mode_eltc",
         "label_tc_el_returns",
         "eltc_mode_notes",
     )
@@ -3464,6 +3712,7 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
         allow_empty=False,
         *,
         mri_resolution=True,
+        on_bad_mode="raise",
         verbose=None,
     ):
         """Extract label time courses for lists of labels.
@@ -3473,20 +3722,29 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
 
         Parameters
         ----------
-        labels : Label | BiHemiLabel | list | tuple | str
+        labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
             If using a surface or mixed source space, this should be the
-            :class:`~mne.Label`'s for which to extract the time course.
-            If working with whole-brain volume source estimates, this must be one of:
+            :class:`~mne.Label`'s for which to extract the time course. For mixed source
+            spaces, it can also include :class:`~mne.VolLabel`'s, which select the sources
+            of the volume source spaces in their nearest voxels. If any
+            :class:`~mne.VolLabel` is given, exactly one time course is returned per label.
+            If working with whole-brain volume source estimates, this must be a
+            :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
+            grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
+            or a two-element list or tuple of an atlas path and the ``volume_labels`` to
+            extract, is deprecated.
 
-            - a string path to a FreeSurfer atlas for the subject (e.g., their
-              'aparc.a2009s+aseg.mgz') to extract time courses for all volumes in the
-              atlas
-            - a two-element list or tuple, the first element being a path to an atlas,
-              and the second being a list or dict of ``volume_labels`` to extract
-              (see :func:`mne.setup_volume_source_space` for details).
+            Otherwise, each structure of a :func:`mne.setup_subcortical_source_space`
+            source space adds one time course after those of the labels, extracted using
+            ``mode`` like a label. Without cortical source spaces, ``labels`` must be
+            ``None`` or :class:`~mne.VolLabel`'s.
 
             .. versionchanged:: 0.21.0
                Support for volume source estimates.
+
+            .. versionchanged:: 1.14
+               Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
+               Atlas paths and (atlas, volume_labels) pairs are deprecated.
         src : instance of SourceSpaces
             The source spaces for the source time courses.
         mode : str
@@ -3503,11 +3761,20 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
         mri_resolution : bool
             If True (default), the volume source space will be upsampled to the
             original MRI resolution via trilinear interpolation before the atlas values
-            are extracted. This ensnures that each atlas label will contain source
+            are extracted. This ensures that each atlas label will contain source
             activations. When False, only the original source space points are used,
             and some atlas labels thus may not contain any source space vertices.
+            Mixed source spaces always use only the original source space points.
 
             .. versionadded:: 0.21.0
+        on_bad_mode : 'raise' | 'warn' | 'ignore'
+            What to do if ``mode`` is incompatible with the source estimate's
+            ``is_magnitude`` attribute (for example, ``mode='mean_flip'`` or
+            ``mode='pca_flip'`` when ``stc.is_magnitude is True``). Can be ``'raise'``
+            (default) to raise an error, ``'warn'`` to emit a warning, or ``'ignore'``
+            to ignore.
+
+            .. versionadded:: 1.14
         verbose : bool | str | int | None
             Control verbosity of the logging output. If ``None``, use the default
             verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -3540,6 +3807,12 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             within each label, applies a sign-flip to time series at vertices whose
             orientation is more than 90° different from the dominant direction, and
             then averages across vertices at each time point within each label.
+            The sign flip assumes signed source estimates, such as those from a fixed
+            orientation inverse or ``pick_ori="normal"``. For non-negative estimates,
+            such as dSPM, sLORETA, or eLORETA magnitudes from a free or loose
+            orientation inverse with ``pick_ori=None``, the flipped vertices partially
+            cancel the others, and the sign of the result can differ between subjects;
+            use ``'mean'`` for these instead.
         - ``'pca_flip'``
             Applies singular value decomposition to the time courses within each label,
             and uses the first right-singular vector as the representative label time
@@ -3550,8 +3823,10 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             sign-flip ensures that extracting time courses from the same label in
             similar STCs does not result in 180° direction/phase changes.
         - ``'auto'`` (default)
-            Uses ``'mean_flip'`` when a standard source estimate is applied, and
-            ``'mean'`` when a vector source estimate is supplied.
+            Uses ``'mean_flip'`` when a signed (or unknown) scalar surface or
+            subcortical source estimate is applied, and ``'mean'`` when a vector,
+            volume, or magnitude (``stc.is_magnitude is True``) source estimate is
+            supplied.
         - ``None``
             No aggregation is performed, and an array of shape ``(n_vertices, n_times)``
             is returned.
@@ -3570,6 +3845,7 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             return_generator=False,
             allow_empty=allow_empty,
             mri_resolution=mri_resolution,
+            on_bad_mode=on_bad_mode,
             verbose=verbose,
         )
 
@@ -3614,7 +3890,8 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             volume_label = [label]
         else:
             volume_label = {f"Volume ID {label}": _ensure_int(label)}
-        label = _volume_labels(src, (mri, volume_label), mri_resolution=False)
+        label = _atlas_to_vol_labels((mri, volume_label), src._subject)
+        label = _volume_labels(src, label, mri_resolution=False)
         assert len(label) == 1
         label = label[0]
         vertices = label.vertices
@@ -3626,6 +3903,8 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             tmin=self.tmin,
             tstep=self.tstep,
             subject=self.subject,
+            method=self.method,
+            is_magnitude=self.is_magnitude,
         )
         return label_stc
 
@@ -3734,7 +4013,15 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
         )
 
 
-@fill_doc_static("vertices_volume", "tmin", "tstep", "subject_optional", "verbose")
+@fill_doc_static(
+    "vertices_volume",
+    "tmin",
+    "tstep",
+    "subject_optional",
+    "method_stc",
+    "is_magnitude_stc",
+    "verbose",
+)
 class VolSourceEstimate(_BaseVolSourceEstimate):
     """Container for volume source estimates.
 
@@ -3755,6 +4042,17 @@ class VolSourceEstimate(_BaseVolSourceEstimate):
     subject : str
         The FreeSurfer subject name. While not necessary, it is safer to set the
         subject parameter to avoid analysis errors.
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_magnitude : bool | None
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -3774,6 +4072,17 @@ class VolSourceEstimate(_BaseVolSourceEstimate):
         The data in source space.
     shape : tuple
         The shape of the data. A tuple of int (n_dipoles, n_times).
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_magnitude : bool | None
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
 
     See Also
     --------
@@ -3789,7 +4098,7 @@ class VolSourceEstimate(_BaseVolSourceEstimate):
     """
 
     @verbose_static("overwrite")
-    def save(self, fname, ftype="stc", *, overwrite=False, verbose=None):
+    def save(self, fname, ftype="auto", *, overwrite=False, verbose=None):
         """Save the source estimates to a file.
 
         Parameters
@@ -3797,10 +4106,14 @@ class VolSourceEstimate(_BaseVolSourceEstimate):
         fname : path-like
             The stem of the file name. The stem is extended with ``"-vl.stc"``
             or ``"-vl.w"``.
-        ftype : str
-            File format to use. Allowed values are ``"stc"`` (default),
-            ``"w"``, and ``"h5"``. The ``"w"`` format only supports a single
-            time point.
+        ftype : "auto" | "stc" | "w" | "h5"
+            File format to use. If ``"auto"`` (default), the format is
+            inferred from the extension of ``fname`` (``".h5"`` or ``".w"``),
+            falling back to ``"stc"``. The ``"w"`` format only supports a
+            single time point.
+
+            .. versionchanged:: 1.14
+               Added and defaulted to ``"auto"``.
         overwrite : bool
             If True (default False), overwrite the destination file if it
             exists.
@@ -3814,7 +4127,7 @@ class VolSourceEstimate(_BaseVolSourceEstimate):
         """
         # check overwrite individually below
         fname = str(_check_fname(fname=fname, overwrite=True))  # checked below
-        _check_option("ftype", ftype, ["stc", "w", "h5"])
+        ftype = _check_save_ftype(fname, ftype)
         if ftype != "h5" and len(self.vertices) != 1:
             raise ValueError(
                 "Can only write to .stc or .w if a single volume "
@@ -3847,7 +4160,15 @@ class VolSourceEstimate(_BaseVolSourceEstimate):
         logger.info("[done]")
 
 
-@fill_doc_static("vertices_volume", "tmin", "tstep", "subject_optional", "verbose")
+@fill_doc_static(
+    "vertices_volume",
+    "tmin",
+    "tstep",
+    "subject_optional",
+    "method_stc",
+    "is_magnitude_stc",
+    "verbose",
+)
 class VolVectorSourceEstimate(_BaseVolSourceEstimate, _BaseVectorSourceEstimate):
     """Container for volume source estimates.
 
@@ -3866,6 +4187,17 @@ class VolVectorSourceEstimate(_BaseVolSourceEstimate, _BaseVectorSourceEstimate)
     subject : str
         The FreeSurfer subject name. While not necessary, it is safer to set the
         subject parameter to avoid analysis errors.
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_magnitude : bool | None
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -3885,6 +4217,17 @@ class VolVectorSourceEstimate(_BaseVolSourceEstimate, _BaseVectorSourceEstimate)
         The data in source space.
     shape : tuple
         The shape of the data. A tuple of int (n_dipoles, n_times).
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_magnitude : bool | None
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
 
     See Also
     --------
@@ -3932,6 +4275,7 @@ class VolVectorSourceEstimate(_BaseVolSourceEstimate, _BaseVectorSourceEstimate)
         show_traces="auto",
         src=None,
         volume_options=1.0,
+        trans=None,
         view_layout="vertical",
         add_data_kwargs=None,
         brain_kwargs=None,
@@ -3981,7 +4325,8 @@ class VolVectorSourceEstimate(_BaseVolSourceEstimate, _BaseVectorSourceEstimate)
             automatically determine a sane value.
         time_viewer : bool | str
             Display time viewer GUI. Can be "auto", which is True for the PyVista
-            backend and False otherwise.
+            backend and False otherwise (including the ``offscreen`` backend, which
+            has no window).
 
             .. versionchanged:: 0.20
                Added "auto" option and default.
@@ -4079,6 +4424,15 @@ class VolVectorSourceEstimate(_BaseVolSourceEstimate, _BaseVectorSourceEstimate)
 
             A float input (default 1.) or None will be used for the ``'resolution'``
             entry.
+        trans : path-like | instance of Transform | ``"fsaverage"`` | None
+            If str, the path to the head<->MRI transform ``*-trans.fif`` file produced
+            during coregistration. Can also be ``'fsaverage'`` to use the built-in
+            fsaverage transformation.
+            Only needed when ``src`` contains subcortical surface source spaces (see
+            :func:`mne.setup_subcortical_source_space`) in head coordinates, such as
+            ``fwd["src"]``.
+
+            .. versionadded:: 1.14
         view_layout : str
             Can be "vertical" (default) or "horizontal". When using "horizontal" mode,
             the PyVista backend must be used and hemi cannot be "split".
@@ -4134,6 +4488,7 @@ class VolVectorSourceEstimate(_BaseVolSourceEstimate, _BaseVectorSourceEstimate)
             show_traces=show_traces,
             src=src,
             volume_options=volume_options,
+            trans=trans,
             view_layout=view_layout,
             add_data_kwargs=add_data_kwargs,
             brain_kwargs=brain_kwargs,
@@ -4141,7 +4496,9 @@ class VolVectorSourceEstimate(_BaseVolSourceEstimate, _BaseVectorSourceEstimate)
         )
 
 
-@fill_doc_static("tmin", "tstep", "subject_optional", "verbose")
+@fill_doc_static(
+    "tmin", "tstep", "subject_optional", "method_stc", "is_magnitude_stc", "verbose"
+)
 class VectorSourceEstimate(_BaseVectorSourceEstimate, _BaseSurfaceSourceEstimate):
     """Container for vector surface source estimates.
 
@@ -4164,6 +4521,17 @@ class VectorSourceEstimate(_BaseVectorSourceEstimate, _BaseSurfaceSourceEstimate
     subject : str
         The FreeSurfer subject name. While not necessary, it is safer to set the
         subject parameter to avoid analysis errors.
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_magnitude : bool | None
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -4178,6 +4546,17 @@ class VectorSourceEstimate(_BaseVectorSourceEstimate, _BaseSurfaceSourceEstimate
         The time vector.
     shape : tuple
         The shape of the data. A tuple of int (n_dipoles, n_times).
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_magnitude : bool | None
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
 
     See Also
     --------
@@ -4204,7 +4583,16 @@ class _BaseMixedSourceEstimate(_BaseSourceEstimate):
 
     @_verbose_control
     def __init__(
-        self, data, vertices=None, tmin=None, tstep=None, subject=None, verbose=None
+        self,
+        data,
+        vertices=None,
+        tmin=None,
+        tstep=None,
+        subject=None,
+        *,
+        method=None,
+        is_magnitude=None,
+        verbose=None,
     ):
         if not isinstance(vertices, list) or len(vertices) < 2:
             raise ValueError(
@@ -4217,6 +4605,8 @@ class _BaseMixedSourceEstimate(_BaseSourceEstimate):
             tmin=tmin,
             tstep=tstep,
             subject=subject,
+            method=method,
+            is_magnitude=is_magnitude,
             verbose=verbose,
         )
 
@@ -4242,6 +4632,8 @@ class _BaseMixedSourceEstimate(_BaseSourceEstimate):
             self.tmin,
             self.tstep,
             self.subject,
+            method=self.method,
+            is_magnitude=self.is_magnitude,
         )
 
     def volume(self):
@@ -4262,10 +4654,14 @@ class _BaseMixedSourceEstimate(_BaseSourceEstimate):
             self.tmin,
             self.tstep,
             self.subject,
+            method=self.method,
+            is_magnitude=self.is_magnitude,
         )
 
 
-@fill_doc_static("tmin", "tstep", "subject_optional", "verbose")
+@fill_doc_static(
+    "tmin", "tstep", "subject_optional", "method_stc", "is_magnitude_stc", "verbose"
+)
 class MixedSourceEstimate(_BaseMixedSourceEstimate):
     """Container for mixed surface and volume source estimates.
 
@@ -4286,6 +4682,17 @@ class MixedSourceEstimate(_BaseMixedSourceEstimate):
     subject : str
         The FreeSurfer subject name. While not necessary, it is safer to set the
         subject parameter to avoid analysis errors.
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_magnitude : bool | None
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -4305,6 +4712,17 @@ class MixedSourceEstimate(_BaseMixedSourceEstimate):
         The data in source space.
     shape : tuple
         The shape of the data. A tuple of int (n_dipoles, n_times).
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_magnitude : bool | None
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
 
     See Also
     --------
@@ -4319,7 +4737,9 @@ class MixedSourceEstimate(_BaseMixedSourceEstimate):
     """
 
 
-@fill_doc_static("tmin", "tstep", "subject_optional", "verbose")
+@fill_doc_static(
+    "tmin", "tstep", "subject_optional", "method_stc", "is_magnitude_stc", "verbose"
+)
 class MixedVectorSourceEstimate(_BaseVectorSourceEstimate, _BaseMixedSourceEstimate):
     """Container for volume source estimates.
 
@@ -4337,6 +4757,17 @@ class MixedVectorSourceEstimate(_BaseVectorSourceEstimate, _BaseMixedSourceEstim
     subject : str
         The FreeSurfer subject name. While not necessary, it is safer to set the
         subject parameter to avoid analysis errors.
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_magnitude : bool | None
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -4355,6 +4786,17 @@ class MixedVectorSourceEstimate(_BaseVectorSourceEstimate, _BaseMixedSourceEstim
         The data in source space.
     shape : tuple
         The shape of the data. A tuple of int (n_dipoles, n_times).
+    method : str | None
+        The inverse or estimation method used to compute the source estimate
+        (e.g., ``"dSPM"``, ``"MNE"``, ``"LCMV"``), or ``None`` if unknown.
+
+        .. versionadded:: 1.14
+    is_magnitude : bool | None
+        Whether the source estimate values are orientation-free magnitudes such as
+        amplitudes, power, or envelopes (``True``), signed values whose sign
+        reflects the source orientation (``False``), or unknown (``None``).
+
+        .. versionadded:: 1.14
 
     See Also
     --------
@@ -4701,7 +5143,7 @@ def spatial_inter_hemi_adjacency(src, dist, verbose=None):
     -------
     adjacency : ~scipy.sparse.coo_array
         The adjacency matrix describing the spatial graph structure.
-        Typically this should be combined (addititively) with another
+        Typically this should be combined (additively) with another
         existing intra-hemispheric adjacency matrix, e.g. computed
         using geodesic distances.
     """
@@ -4814,7 +5256,7 @@ def _prepare_label_extraction(stc, labels, src, mode, allow_empty, use_sparse):
     # only computes vertex indices and label_flip will be list of None.
     from scipy import sparse
 
-    from .label import BiHemiLabel, Label, label_sign_flip
+    from .label import BiHemiLabel, Label, VolLabel, label_sign_flip
 
     # if source estimate provided in stc, get vertices from source space and
     # check that they are the same as in the stcs
@@ -4825,6 +5267,7 @@ def _prepare_label_extraction(stc, labels, src, mode, allow_empty, use_sparse):
     # initialization
     label_flip = list()
     label_vertidx = list()
+    vol_vertidx = _vol_label_vertidx(labels, src, vertno)
 
     bad_labels = list()
     for li, label in enumerate(labels):
@@ -4859,31 +5302,36 @@ def _prepare_label_extraction(stc, labels, src, mode, allow_empty, use_sparse):
             label_flip.append(None)
             continue
         # standard case
-        _validate_type(label, (Label, BiHemiLabel), f"labels[{li}]")
+        _validate_type(label, (Label, BiHemiLabel, VolLabel), f"labels[{li}]")
 
-        if label.hemi == "both":
-            # handle BiHemiLabel
-            sub_labels = [label.lh, label.rh]
+        if isinstance(label, VolLabel):
+            this_vertidx = vol_vertidx[li]
         else:
-            sub_labels = [label]
-        this_vertidx = list()
-        for slabel in sub_labels:
-            if slabel.hemi == "lh":
-                this_vertices = np.intersect1d(vertno[0], slabel.vertices)
-                vertidx = np.searchsorted(vertno[0], this_vertices)
-            elif slabel.hemi == "rh":
-                this_vertices = np.intersect1d(vertno[1], slabel.vertices)
-                vertidx = nvert[0] + np.searchsorted(vertno[1], this_vertices)
+            if label.hemi == "both":
+                # handle BiHemiLabel
+                sub_labels = [label.lh, label.rh]
             else:
-                raise ValueError(f"label {label.name} has invalid hemi")
-            this_vertidx.append(vertidx)
+                sub_labels = [label]
+            this_vertidx = list()
+            for slabel in sub_labels:
+                if slabel.hemi == "lh":
+                    this_vertices = np.intersect1d(vertno[0], slabel.vertices)
+                    vertidx = np.searchsorted(vertno[0], this_vertices)
+                elif slabel.hemi == "rh":
+                    this_vertices = np.intersect1d(vertno[1], slabel.vertices)
+                    vertidx = nvert[0] + np.searchsorted(vertno[1], this_vertices)
+                else:
+                    raise ValueError(f"label {label.name} has invalid hemi")
+                this_vertidx.append(vertidx)
 
-        # convert it to an array
-        this_vertidx = np.concatenate(this_vertidx)
+            # convert it to an array
+            this_vertidx = np.concatenate(this_vertidx)
         this_flip = None
         if len(this_vertidx) == 0:
             bad_labels.append(label.name)
             this_vertidx = None  # to later check if label is empty
+        elif isinstance(label, VolLabel) and mode not in ("mean", "max"):
+            this_flip = np.ones((len(this_vertidx), 1))  # volumes have no orientation
         elif mode not in ("mean", "max"):  # mode-dependent initialization
             # label_sign_flip uses two properties:
             #
@@ -4930,63 +5378,134 @@ def _vol_src_rr(src):
     )
 
 
-def _volume_labels(src, labels, mri_resolution):
-    # This will create Label objects that should do the right thing for our
-    # given volumetric source space when used with extract_label_time_course
-    from .label import Label
+def _vol_labels_to_atlas(labels, subject):
+    """Build an in-memory atlas from a list of VolLabel."""
+    from .label import VolLabel
 
-    assert src.kind == "volume"
-    subject = src._subject
+    for li, label in enumerate(labels):
+        _validate_type(label, VolLabel, f"labels[{li}]")
+    shape, vox_mri_t = labels[0].mri_shape, labels[0].vox_mri_t
+    data = np.full(np.prod(shape), -1, np.int32)
+    names = dict()
+    for li, label in enumerate(labels):
+        if label.mri_shape != shape or not np.allclose(
+            label.vox_mri_t["trans"], vox_mri_t["trans"], atol=1e-6
+        ):
+            raise ValueError(
+                f"All VolLabels must use the same MRI voxel grid, labels[{li}] does "
+                "not match labels[0]"
+            )
+        name = label.name or f"labels[{li}]"  # unnamed labels use their position
+        if name in names or (data[label.voxel_indices] != -1).any():
+            raise ValueError(
+                f"VolLabels must have unique names and must not overlap, got "
+                f"labels[{li}] ({label.name!r})"
+            )
+        data[label.voxel_indices] = li
+        names[name] = li
+        subject = _check_subject(
+            label.subject,
+            subject,
+            raise_error=False,
+            first_kind=f"labels[{li}].subject",
+            second_kind="source space subject",
+        )
+    data = data.reshape(shape, order="F")
+    vol_info = dict(
+        data=data, vox_mri_t=vox_mri_t, mri_vox_t=invert_transform(vox_mri_t)
+    )
+    return vol_info, names, subject
+
+
+def _atlas_to_vol_labels(labels, subject):
+    """Convert an atlas path or an (atlas, names) pair to a list of VolLabel."""
+    from .label import read_vol_labels
+
     extra = " when using a volume source space"
-    _import_nibabel("use volume atlas labels")
     _validate_type(labels, ("path-like", list, tuple), "labels" + extra)
     if _path_like(labels):
-        mri = labels
-        infer_labels = True
+        mri, names = labels, None
     else:
         if len(labels) != 2:
             raise ValueError(
-                "labels, if list or tuple, must have length 2, got {len(labels)}"
+                f"labels, if list or tuple, must have length 2, got {len(labels)}"
             )
-        mri, labels = labels
-        infer_labels = False
+        mri, names = labels
         _validate_type(mri, "path-like", "labels[0]" + extra)
     logger.info(f"Reading atlas {mri}")
-    vol_info = _get_mri_info_data(str(mri), data=True)
-    atlas_data = vol_info["data"]
-    atlas_values = np.unique(atlas_data)
-    if atlas_values.dtype.kind == "f":  # MGZ will be 'i'
-        atlas_values = atlas_values[np.isfinite(atlas_values)]
-        if not (atlas_values == np.round(atlas_values)).all():
-            raise RuntimeError("Non-integer values present in atlas, cannot labelize")
-        atlas_values = np.round(atlas_values).astype(np.int64)
-    if infer_labels:
-        labels = {
-            k: v for k, v in read_freesurfer_lut()[0].items() if v in atlas_values
-        }
-    labels = _check_volume_labels(labels, mri, name="labels[1]")
-    assert isinstance(labels, dict)
-    del atlas_values
+    if names is None:  # all regions of the atlas, including "Unknown"
+        values = np.unique(_get_mri_info_data(str(mri), data=True)["data"])
+        names = {k: v for k, v in read_freesurfer_lut()[0].items() if v in values}
+    return read_vol_labels(subject, mri, names)
 
-    vox_mri_t = vol_info["vox_mri_t"]
-    want = src[0].get("vox_mri_t", None)
+
+def _check_vol_src_atlas(s, vol_info):
+    """Check that a volume source space uses the voxel grid of an atlas."""
+    want = s.get("vox_mri_t", None)
     if want is None:
         raise RuntimeError(
             "Cannot use volumetric atlas if no mri was supplied during "
             "source space creation"
         )
-    vox_mri_t, want = vox_mri_t["trans"], want["trans"]
-    if not np.allclose(vox_mri_t, want, atol=1e-6):
+    if not np.allclose(vol_info["vox_mri_t"]["trans"], want["trans"], atol=1e-6):
         raise RuntimeError(
             "atlas vox_mri_t does not match that used to create the source space"
         )
-    src_shape = tuple(src[0]["mri_" + k] for k in ("width", "height", "depth"))
-    atlas_shape = atlas_data.shape
-    if atlas_shape != src_shape:
+    src_shape = tuple(s["mri_" + k] for k in ("width", "height", "depth"))
+    if vol_info["data"].shape != src_shape:
         raise RuntimeError(
-            f"atlas shape {atlas_shape} does not match source space MRI "
+            f"atlas shape {vol_info['data'].shape} does not match source space MRI "
             f"shape {src_shape}"
         )
+    return src_shape
+
+
+def _vol_label_vertidx(labels, src, vertno):
+    """Get the sources of the volume source spaces in each VolLabel (nearest)."""
+    from .label import VolLabel
+
+    vol_li = [li for li, label in enumerate(labels) if isinstance(label, VolLabel)]
+    if not vol_li:
+        return dict()
+    vol_si = [si for si, s in enumerate(src or []) if s["type"] == "vol"]
+    if not vol_si:
+        raise ValueError("VolLabel can only be used with volume source spaces")
+    vol_info = _vol_labels_to_atlas([labels[li] for li in vol_li], src._subject)[0]
+    offsets = np.cumsum([0] + [len(v) for v in vertno])
+    vertidx = {li: list() for li in vol_li}
+    for si in vol_si:
+        _check_vol_src_atlas(src[si], vol_info)
+        values = _get_atlas_values(vol_info, _vol_src_rr([src[si]])[vertno[si]])
+        for k, li in enumerate(vol_li):  # atlas value k is the k-th VolLabel
+            vertidx[li].append(offsets[si] + np.where(values == k)[0])
+    return {li: np.concatenate(v) for li, v in vertidx.items()}
+
+
+def _volume_labels(src, labels, mri_resolution):
+    # This will create Label objects that should do the right thing for our
+    # given volumetric source space when used with extract_label_time_course
+    from .label import Label, VolLabel
+
+    assert src.kind == "volume"
+    subject = src._subject
+    _import_nibabel("use volume atlas labels")
+    if isinstance(labels, VolLabel):
+        labels = [labels]
+    if not (
+        isinstance(labels, (list, tuple))
+        and any(isinstance(label, VolLabel) for label in labels)
+    ):
+        warn(
+            "Passing an atlas path or an (atlas, names) pair as labels is "
+            "deprecated and will be removed in 1.15, use mne.read_vol_labels to get "
+            "a list of VolLabel instead.",
+            FutureWarning,
+        )
+        labels = _atlas_to_vol_labels(labels, subject)
+    vol_info, labels, subject = _vol_labels_to_atlas(labels, subject)
+    atlas_data = vol_info["data"]
+
+    src_shape = _check_vol_src_atlas(src[0], vol_info)
     atlas_data = atlas_data.ravel(order="F")
     if mri_resolution:
         # Upsample then just index
@@ -5026,8 +5545,12 @@ def _get_default_label_modes():
     return sorted(_label_funcs.keys(), key=lambda x: (x is None, x)) + ["auto"]
 
 
-def _get_allowed_label_modes(stc):
-    if isinstance(stc, _BaseVolSourceEstimate | _BaseVectorSourceEstimate):
+def _get_allowed_label_modes(stc, kind=None):
+    # subcortical surfaces have oriented sources like the cortex, even though
+    # their (scalar) source estimate class is a volume one
+    if isinstance(stc, _BaseVectorSourceEstimate) or (
+        isinstance(stc, _BaseVolSourceEstimate) and kind != "subcortical_surf"
+    ):
         return ("mean", "max", "auto")
     else:
         return _get_default_label_modes()
@@ -5041,10 +5564,13 @@ def _gen_extract_label_time_course(
     mode="mean",
     allow_empty=False,
     mri_resolution=True,
+    on_bad_mode="raise",
     verbose=None,
 ):
     # loop through source estimates and extract time series
     from scipy import sparse
+
+    from .label import VolLabel, _ori_sign_flip
 
     if src is None and mode in ["mean", "max"]:
         kind = "surface"
@@ -5052,30 +5578,61 @@ def _gen_extract_label_time_course(
         _validate_type(src, SourceSpaces)
         kind = src.kind
     _check_option("mode", mode, _get_default_label_modes())
+    _check_on_missing(on_bad_mode, name="on_bad_mode")
 
-    if kind in ("surface", "mixed"):
-        if not isinstance(labels, (list, tuple)):
-            labels = [labels]
+    n_cortex = 2 if kind == "surface" else 0
+    if kind in ("mixed", "subcortical_surf"):
+        # "mixed" need not start with cortex, e.g. subcortical + volume
+        for s in src[:2]:
+            if s["type"] != "surf" or _is_subcortical(s):
+                break
+            n_cortex += 1
+    if kind in ("surface", "mixed", "subcortical_surf"):
         use_sparse = False
+        if labels is None and not n_cortex:
+            labels = []
+        else:
+            if not isinstance(labels, (list, tuple)):
+                labels = [labels]
+            if not n_cortex and not all(isinstance(lab, VolLabel) for lab in labels):
+                raise ValueError(
+                    "labels must be None or VolLabel for a source space without "
+                    f"cortical source spaces, got {labels!r}"
+                )
     else:
         labels = _volume_labels(src, labels, mri_resolution)
         use_sparse = bool(mri_resolution)
     n_mode = len(labels)  # how many processed with the given mode
-    n_mean = len(src[2:]) if kind == "mixed" else 0
-    n_labels = n_mode + n_mean
+    # source spaces after the cortical ones each give one time course, unless
+    # VolLabels are given, then there is exactly one per label
+    n_extra = 0
+    if kind in ("mixed", "subcortical_surf"):
+        if not any(isinstance(label, VolLabel) for label in labels):
+            n_extra = len(src) - n_cortex
+    n_labels = n_mode + n_extra
     vertno = func = None
     for si, stc in enumerate(stcs):
         _validate_type(stc, _BaseSourceEstimate, f"stcs[{si}]", "source estimate")
+        allowed_modes = _get_allowed_label_modes(stc, kind)
         _check_option(
             "mode",
             mode,
-            _get_allowed_label_modes(stc),
+            allowed_modes,
             "when using a vector and/or volume source estimate",
         )
-        if isinstance(stc, _BaseVolSourceEstimate | _BaseVectorSourceEstimate):
-            mode = "mean" if mode == "auto" else mode
-        else:
-            mode = "mean_flip" if mode == "auto" else mode
+        if mode == "auto":
+            mode = (
+                "mean_flip"
+                if "mean_flip" in allowed_modes and not stc.is_magnitude
+                else "mean"
+            )
+        elif stc.is_magnitude and mode in ("mean_flip", "pca_flip"):
+            msg = (
+                f"Cannot use mode={mode!r} with a magnitude source estimate "
+                "(stc.is_magnitude is True); use mode='mean' or mode='max', "
+                "or pass on_bad_mode='warn' or 'ignore' to override"
+            )
+            _on_missing(on_bad_mode, msg, name="on_bad_mode")
         if vertno is None:
             vertno = copy.deepcopy(stc.vertices)  # avoid keeping a ref
             nvert = np.array([len(v) for v in vertno])
@@ -5083,6 +5640,12 @@ def _gen_extract_label_time_course(
                 stc, labels, src, mode, allow_empty, use_sparse
             )
             func = _label_funcs[mode]
+            # subcortical surfaces are closed, so averaging without the sign flip
+            # cancels; volumes have no orientation (None)
+            extra_flip = [
+                _ori_sign_flip(s["nn"][v])[:, None] if s["type"] == "surf" else None
+                for s, v in zip(src[n_cortex:] if n_extra else [], vertno[n_cortex:])
+            ]
         # make sure the stc is compatible with the source space
         if len(vertno) != len(stc.vertices):
             raise ValueError("stc not compatible with source space")
@@ -5122,12 +5685,15 @@ def _gen_extract_label_time_course(
                 label_tc[i] = func(flip, this_data)
 
         if mode is not None:
-            offset = nvert[:-n_mean].sum()  # effectively :2 or :0
-            for i, nv in enumerate(nvert[2:]):
+            offset = nvert[:n_cortex].sum()
+            for i, (nv, flip) in enumerate(zip(nvert[n_cortex:], extra_flip)):
                 if nv != 0:
-                    v2 = offset + nv
-                    label_tc[n_mode + i] = np.mean(stc.data[offset:v2], axis=0)
-                    offset = v2
+                    this_data = stc.data[offset : offset + nv]
+                    if flip is None:
+                        label_tc[n_mode + i] = np.mean(this_data, axis=0)
+                    else:
+                        label_tc[n_mode + i] = func(flip, this_data)
+                    offset += nv
         yield label_tc
 
 
@@ -5137,6 +5703,7 @@ def _gen_extract_label_time_course(
     "mode_eltc",
     "allow_empty_eltc",
     "mri_resolution_eltc",
+    "on_bad_mode_eltc",
     "label_tc_el_returns",
     "eltc_mode_notes",
 )
@@ -5149,6 +5716,7 @@ def extract_label_time_course(
     return_generator=False,
     *,
     mri_resolution=True,
+    on_bad_mode="raise",
     verbose=None,
 ):
     """Extract label time course for lists of labels and source estimates.
@@ -5161,20 +5729,29 @@ def extract_label_time_course(
     ----------
     stcs : SourceEstimate | list (or generator) of SourceEstimate
         The source estimates from which to extract the time course.
-    labels : Label | BiHemiLabel | list | tuple | str
+    labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
         If using a surface or mixed source space, this should be the
-        :class:`~mne.Label`'s for which to extract the time course.
-        If working with whole-brain volume source estimates, this must be one of:
+        :class:`~mne.Label`'s for which to extract the time course. For mixed source
+        spaces, it can also include :class:`~mne.VolLabel`'s, which select the sources
+        of the volume source spaces in their nearest voxels. If any
+        :class:`~mne.VolLabel` is given, exactly one time course is returned per label.
+        If working with whole-brain volume source estimates, this must be a
+        :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
+        grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
+        or a two-element list or tuple of an atlas path and the ``volume_labels`` to
+        extract, is deprecated.
 
-        - a string path to a FreeSurfer atlas for the subject (e.g., their
-          'aparc.a2009s+aseg.mgz') to extract time courses for all volumes in the
-          atlas
-        - a two-element list or tuple, the first element being a path to an atlas,
-          and the second being a list or dict of ``volume_labels`` to extract
-          (see :func:`mne.setup_volume_source_space` for details).
+        Otherwise, each structure of a :func:`mne.setup_subcortical_source_space`
+        source space adds one time course after those of the labels, extracted using
+        ``mode`` like a label. Without cortical source spaces, ``labels`` must be
+        ``None`` or :class:`~mne.VolLabel`'s.
 
         .. versionchanged:: 0.21.0
            Support for volume source estimates.
+
+        .. versionchanged:: 1.14
+           Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
+           Atlas paths and (atlas, volume_labels) pairs are deprecated.
     src : instance of SourceSpaces
         The source spaces for the source time courses.
     mode : str
@@ -5193,11 +5770,20 @@ def extract_label_time_course(
     mri_resolution : bool
         If True (default), the volume source space will be upsampled to the
         original MRI resolution via trilinear interpolation before the atlas values
-        are extracted. This ensnures that each atlas label will contain source
+        are extracted. This ensures that each atlas label will contain source
         activations. When False, only the original source space points are used,
         and some atlas labels thus may not contain any source space vertices.
+        Mixed source spaces always use only the original source space points.
 
         .. versionadded:: 0.21.0
+    on_bad_mode : 'raise' | 'warn' | 'ignore'
+        What to do if ``mode`` is incompatible with the source estimate's
+        ``is_magnitude`` attribute (for example, ``mode='mean_flip'`` or
+        ``mode='pca_flip'`` when ``stc.is_magnitude is True``). Can be ``'raise'``
+        (default) to raise an error, ``'warn'`` to emit a warning, or ``'ignore'``
+        to ignore.
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -5226,6 +5812,12 @@ def extract_label_time_course(
         within each label, applies a sign-flip to time series at vertices whose
         orientation is more than 90° different from the dominant direction, and
         then averages across vertices at each time point within each label.
+        The sign flip assumes signed source estimates, such as those from a fixed
+        orientation inverse or ``pick_ori="normal"``. For non-negative estimates,
+        such as dSPM, sLORETA, or eLORETA magnitudes from a free or loose
+        orientation inverse with ``pick_ori=None``, the flipped vertices partially
+        cancel the others, and the sign of the result can differ between subjects;
+        use ``'mean'`` for these instead.
     - ``'pca_flip'``
         Applies singular value decomposition to the time courses within each label,
         and uses the first right-singular vector as the representative label time
@@ -5236,8 +5828,10 @@ def extract_label_time_course(
         sign-flip ensures that extracting time courses from the same label in
         similar STCs does not result in 180° direction/phase changes.
     - ``'auto'`` (default)
-        Uses ``'mean_flip'`` when a standard source estimate is applied, and
-        ``'mean'`` when a vector source estimate is supplied.
+        Uses ``'mean_flip'`` when a signed (or unknown) scalar surface or
+        subcortical source estimate is applied, and ``'mean'`` when a vector,
+        volume, or magnitude (``stc.is_magnitude is True``) source estimate is
+        supplied.
     - ``None``
         No aggregation is performed, and an array of shape ``(n_vertices, n_times)``
         is returned.
@@ -5269,6 +5863,7 @@ def extract_label_time_course(
         mode=mode,
         allow_empty=allow_empty,
         mri_resolution=mri_resolution,
+        on_bad_mode=on_bad_mode,
     )
 
     if not return_generator:
