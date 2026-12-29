@@ -895,7 +895,7 @@ def test_scalar_bar_ticks_title_and_hover(
     assert title.endswith("…")
     assert len(title) <= 20
 
-    assert brain._show_hover_info is False
+    assert brain._time_viewer_ui._show_hover_info is False
     from qtpy.QtCore import QPoint, Qt
     from qtpy.QtTest import QTest
 
@@ -908,19 +908,19 @@ def test_scalar_bar_ticks_title_and_hover(
     widget = brain.plotter.interactor
     vertex_id, point = _closest_vertex_point(brain, widget)
     _send_mouse_move(widget, point)
-    assert not brain._hover_caption.GetVisibility()  # toggle is off
+    assert not brain._time_viewer_ui._hover_caption.GetVisibility()  # toggle is off
 
     QTest.keyClick(widget, Qt.Key_V)  # the hover-info toggle shortcut
-    assert brain._show_hover_info is True
+    assert brain._time_viewer_ui._show_hover_info is True
     _send_mouse_move(widget, point)
-    assert brain._hover_caption.GetVisibility()
-    assert "vertex" in brain._hover_caption.GetCaption()
+    assert brain._time_viewer_ui._hover_caption.GetVisibility()
+    assert "vertex" in brain._time_viewer_ui._hover_caption.GetCaption()
     _send_mouse_move(widget, QPoint(1, 1))  # background corner hides it
-    assert not brain._hover_caption.GetVisibility()
+    assert not brain._time_viewer_ui._hover_caption.GetVisibility()
 
     QTest.keyClick(widget, Qt.Key_V)
-    assert brain._show_hover_info is False
-    assert not brain._hover_caption.GetVisibility()
+    assert brain._time_viewer_ui._show_hover_info is False
+    assert not brain._time_viewer_ui._hover_caption.GetVisibility()
     brain.close()
 
 

@@ -646,7 +646,7 @@ class RawNIRX(BaseRaw):
             files["tri"] = tri_files[0] if len(tri_files) == 1 else ""
         if op.isfile(files["tri"]):
             with _open(files["tri"]) as fid:
-                t = [re.findall(r"(\d+)", line) for line in fid]
+                t = [re.findall(r"(\d+)", line) for line in fid if line.strip()]
             if is_aurora:
                 tf_idx, desc_idx = _determine_tri_idxs(t[0])
             for t_ in t:

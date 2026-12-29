@@ -378,6 +378,7 @@
 .. _Pierre-Antoine Bannier: https://github.com/PABannier
 .. _Ping-Keng Jao: https://github.com/nafraw
 .. _Piotr Durka: https://github.com/pjdurka
+.. _Pittala Sandeep: https://github.com/thesandeep-dev
 .. _Pragnya Khandelwal: https://github.com/PragnyaKhandelwal
 .. _Praveen Sripad: https://github.com/pravsripad
 .. _Proloy Das: https://github.com/proloyd
