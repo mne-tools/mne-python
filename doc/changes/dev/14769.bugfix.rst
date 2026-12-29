@@ -1,1 +1,1 @@
-Fix bug in :func:`mne.utils.split_list` where the final piece was truncated to a single element when ``idx=False`` (the default), silently dropping the remaining elements, by `Saifullah Fayyaz`_.
+Fix bug in ``mne.utils.split_list`` where the final piece was truncated to a single element when ``idx=False`` (the default), silently dropping the remaining elements, by :newcontrib:`Saifullah Fayyaz`.
