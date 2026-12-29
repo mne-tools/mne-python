@@ -895,7 +895,7 @@ def test_scalar_bar_ticks_title_and_hover(
     assert title.endswith("…")
     assert len(title) <= 20
 
-    assert brain._show_hover_info is False
+    assert brain._time_viewer_ui._show_hover_info is False
     from qtpy.QtCore import QPoint, Qt
     from qtpy.QtTest import QTest
 
@@ -908,19 +908,19 @@ def test_scalar_bar_ticks_title_and_hover(
     widget = brain.plotter.interactor
     vertex_id, point = _closest_vertex_point(brain, widget)
     _send_mouse_move(widget, point)
-    assert not brain._hover_caption.GetVisibility()  # toggle is off
+    assert not brain._time_viewer_ui._hover_caption.GetVisibility()  # toggle is off
 
     QTest.keyClick(widget, Qt.Key_V)  # the hover-info toggle shortcut
-    assert brain._show_hover_info is True
+    assert brain._time_viewer_ui._show_hover_info is True
     _send_mouse_move(widget, point)
-    assert brain._hover_caption.GetVisibility()
-    assert "vertex" in brain._hover_caption.GetCaption()
+    assert brain._time_viewer_ui._hover_caption.GetVisibility()
+    assert "vertex" in brain._time_viewer_ui._hover_caption.GetCaption()
     _send_mouse_move(widget, QPoint(1, 1))  # background corner hides it
-    assert not brain._hover_caption.GetVisibility()
+    assert not brain._time_viewer_ui._hover_caption.GetVisibility()
 
     QTest.keyClick(widget, Qt.Key_V)
-    assert brain._show_hover_info is False
-    assert not brain._hover_caption.GetVisibility()
+    assert brain._time_viewer_ui._show_hover_info is False
+    assert not brain._time_viewer_ui._hover_caption.GetVisibility()
     brain.close()
 
 
@@ -1339,12 +1339,12 @@ def test_brain_time_viewer(renderer_interactive_pyvistaqt, pixel_ratio, brain_gc
         _assert_view_allclose(brain, r_, d_, a_, e_, f_)
     got_view = np.array(brain.get_view()[:4], float)
     assert_allclose(got_view, want_view, rtol=1e-5, atol=1e-6)
-    brain._rotate_camera("azimuth", 15)
+    brain._time_viewer_ui._rotate_camera("azimuth", 15)
     want_view[2] += 15
     got_view = np.array(brain.get_view()[:4], float)
     # roll changes when you adjust these because of the affine
     assert_allclose(got_view[1:], want_view[1:], rtol=1e-5, atol=1e-6)
-    brain._rotate_camera("elevation", 15)
+    brain._time_viewer_ui._rotate_camera("elevation", 15)
     want_view[3] += 15
     got_view = np.array(brain.get_view()[:4], float)
     assert_allclose(got_view[1:], want_view[1:], rtol=1e-5, atol=1e-6)
@@ -1357,14 +1357,14 @@ def test_brain_time_viewer(renderer_interactive_pyvistaqt, pixel_ratio, brain_gc
     brain.restore_user_scaling()
     brain.reset()
 
-    assert brain.help_canvas is not None
-    assert not brain.help_canvas.isVisible()
+    assert brain._time_viewer_ui.help_canvas is not None
+    assert not brain._time_viewer_ui.help_canvas.isVisible()
     brain.help()
-    assert brain.help_canvas.isVisible()
-    brain.help_canvas.hide()
-    assert not brain.help_canvas.isVisible()
-    brain.status_msg.widget.mousePressEvent(None)
-    assert brain.help_canvas.isVisible()
+    assert brain._time_viewer_ui.help_canvas.isVisible()
+    brain._time_viewer_ui.help_canvas.hide()
+    assert not brain._time_viewer_ui.help_canvas.isVisible()
+    brain._time_viewer_ui.status_msg.widget.mousePressEvent(None)
+    assert brain._time_viewer_ui.help_canvas.isVisible()
 
     # screenshot
     # Need to turn the interface back on otherwise the window is too wide

@@ -1194,7 +1194,7 @@ class BaseRaw(
                 data = np.zeros((len(picks), n_kept))
                 times = np.zeros(data.shape[1]) if return_times else None
                 idx = 0
-                for start, stop in zip(starts, stops):  # get the data
+                for start, stop in zip(starts.tolist(), stops.tolist()):  # get the data
                     if start == stop:
                         continue
                     end = idx + stop - start

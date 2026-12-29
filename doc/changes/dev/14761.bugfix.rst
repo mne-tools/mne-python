@@ -1,0 +1,1 @@
+Fix bug where :func:`mne.stats.cluster_test` gave too small p-values between groups with a signed ``stat_fun`` and ``tail=0`` or ``tail=-1``, by :newcontrib:`Yashas Sadananda`.
