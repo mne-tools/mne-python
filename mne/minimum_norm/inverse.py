@@ -994,8 +994,8 @@ def apply_inverse(
             orientations. In case of a fixed source space no norm is computed
             leading to signed source activity.
         - ``"normal"``
-            Only the normal to the cortical surface is kept. This is only
-            implemented when working with loose orientations.
+            Only the normal to the cortical or subcortical surface is kept. This
+            is only implemented when working with loose orientations.
 
         - ``"vector"``
             No pooling of the orientations is done, and the vector result
@@ -1242,8 +1242,8 @@ def apply_inverse_raw(
             orientations. In case of a fixed source space no norm is computed
             leading to signed source activity.
         - ``"normal"``
-            Only the normal to the cortical surface is kept. This is only
-            implemented when working with loose orientations.
+            Only the normal to the cortical or subcortical surface is kept. This
+            is only implemented when working with loose orientations.
 
         - ``"vector"``
             No pooling of the orientations is done, and the vector result
@@ -1511,8 +1511,8 @@ def apply_inverse_epochs(
             orientations. In case of a fixed source space no norm is computed
             leading to signed source activity.
         - ``"normal"``
-            Only the normal to the cortical surface is kept. This is only
-            implemented when working with loose orientations.
+            Only the normal to the cortical or subcortical surface is kept. This
+            is only implemented when working with loose orientations.
 
         - ``"vector"``
             No pooling of the orientations is done, and the vector result
@@ -1656,8 +1656,8 @@ def apply_inverse_tfr_epochs(
             orientations. In case of a fixed source space no norm is computed
             leading to signed source activity.
         - ``"normal"``
-            Only the normal to the cortical surface is kept. This is only
-            implemented when working with loose orientations.
+            Only the normal to the cortical or subcortical surface is kept. This
+            is only implemented when working with loose orientations.
 
         - ``"vector"``
             No pooling of the orientations is done, and the vector result
@@ -1764,8 +1764,8 @@ def apply_inverse_cov(
             orientations. In case of a fixed source space no norm is computed
             leading to signed source activity.
         - ``"normal"``
-            Only the normal to the cortical surface is kept. This is only
-            implemented when working with loose orientations.
+            Only the normal to the cortical or subcortical surface is kept. This
+            is only implemented when working with loose orientations.
     prepared : bool
         If True, do not call :func:`prepare_inverse_operator`.
     label : Label | None
