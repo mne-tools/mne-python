@@ -250,7 +250,11 @@ def test_snirf_against_nirx():
     raw_orig = read_raw_nirx(sfnirs_homer_103_wShort_original, preload=True)
 
     # Check annotations are the same
-    assert_allclose(raw_homer.annotations.onset, raw_orig.annotations.onset)
+    # Homer file starts at 1 / sfreq instead of 0 like the original
+    assert_allclose(
+        raw_homer.annotations.onset + 1 / raw_homer.info["sfreq"],
+        raw_orig.annotations.onset,
+    )
     assert_allclose(
         [float(d) for d in raw_homer.annotations.description],
         [float(d) for d in raw_orig.annotations.description],
@@ -783,12 +787,14 @@ def test_snirf_processed_mixed_dataunits(tmp_path):
     units = ["%", "uM", "uM", "uM"]
     data = np.arange(10.0 * len(labels)).reshape(10, -1) + 10.0
     with h5py.File(fname, "w") as f:
-        for key, val in dict(SubjectID=b"0", TimeUnit=b"s", LengthUnit=b"m").items():
+        for key, val in dict(SubjectID=b"0", TimeUnit=b"ms", LengthUnit=b"m").items():
             f[f"nirs/metaDataTags/{key}"] = val
         f["nirs/probe/sourcePos3D"] = np.zeros((1, 3))
         f["nirs/probe/detectorPos3D"] = np.full((1, 3), 0.03)
         f["nirs/data1/dataTimeSeries"] = data
-        f["nirs/data1/time"] = np.arange(10) / 10.0
+        f["nirs/data1/time"] = [5000.0, 100.0]  # start and spacing (ms)
+        f["nirs/stim1/name"] = "A"
+        f["nirs/stim1/data"] = [[5.3, 1.0, 1.0]]  # onset in s, from the time origin
         for ii, (label, unit) in enumerate(zip(labels, units), 1):
             ml = f.create_group(f"nirs/data1/measurementList{ii}")
             ml["sourceIndex"] = 1
@@ -801,6 +807,7 @@ def test_snirf_processed_mixed_dataunits(tmp_path):
     assert raw.get_channel_types() == ["misc", "hbo", "hbr", "misc"]
     want = data.T * np.array([1.0, 1e-6, 1e-6, 1e-6])[:, np.newaxis]
     assert_allclose(raw.get_data(), want)
+    assert_allclose(raw.annotations.onset, [0.3])  # relative to the first sample
 
 
 @requires_testing_data
