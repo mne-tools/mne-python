@@ -762,6 +762,17 @@ def test_setup_subcortical_source_space(tmp_path):
     assert tc["mean"].shape == (len(labels), 1)
     assert_array_equal(tc["auto"], tc["mean_flip"])
     assert_array_less(5 * np.abs(tc["mean"]), np.abs(tc["mean_flip"]))
+    # SubcorticalSurfLabel: one time course per label, in the order given
+    surf_labels = [mne.SubcorticalSurfLabel(name) for name in labels[::-1]]
+    assert surf_labels[0].seg_id == atlas_ids[labels[-1]]
+    tc_label = extract_label_time_course(stc, surf_labels, src_label)
+    assert_allclose(tc_label, tc["mean_flip"][::-1])
+    with pytest.raises(ValueError, match="not in the FreeSurfer LUT"):
+        mne.SubcorticalSurfLabel("foo")
+    with pytest.raises(ValueError, match="must match one subcortical"):
+        extract_label_time_course(
+            stc, mne.SubcorticalSurfLabel("Brain-Stem"), src_label
+        )
     # same flipped time courses after cortex, or with a volume and no cortex
     src_cortex, src_vol = read_source_spaces(fname_src), read_source_spaces(fname_vol)
     for src_mixed, labels_mixed, sl in (
@@ -781,6 +792,10 @@ def test_setup_subcortical_source_space(tmp_path):
         assert_allclose(tc_mixed[sl], tc["mean_flip"])
         op = make_label_operator(labels_mixed, src_mixed, "mean_flip")
         assert_allclose(op @ data, tc_mixed)
+        tc_label = extract_label_time_course(stc, surf_labels, src_mixed)
+        assert_allclose(tc_label, tc["mean_flip"][::-1])
+        op = make_label_operator(surf_labels, src_mixed, "mean_flip")
+        assert_allclose(op @ data, tc_label)
 
     # forward and inverse I/O keep the subcortical ids (gh-14460)
     info = mne.io.read_info(

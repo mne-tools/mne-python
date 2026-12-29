@@ -686,12 +686,14 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
 
         Parameters
         ----------
-        labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
+        labels : Label | BiHemiLabel | VolLabel | SubcorticalSurfLabel | list | tuple | str | None
             If using a surface or mixed source space, this should be the
             :class:`~mne.Label`'s for which to extract the time course. For mixed source
             spaces, it can also include :class:`~mne.VolLabel`'s, which select the sources
-            of the volume source spaces in their nearest voxels. If any
-            :class:`~mne.VolLabel` is given, exactly one time course is returned per label.
+            of the volume source spaces in their nearest voxels, and
+            :class:`~mne.SubcorticalSurfLabel`'s, which select the structures of a
+            :func:`mne.setup_subcortical_source_space` source space. If any of these is
+            given, exactly one time course is returned per label.
             If working with whole-brain volume source estimates, this must be a
             :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
             grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
@@ -701,14 +703,15 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
             Otherwise, each structure of a :func:`mne.setup_subcortical_source_space`
             source space adds one time course after those of the labels, extracted using
             ``mode`` like a label. Without cortical source spaces, ``labels`` must be
-            ``None`` or :class:`~mne.VolLabel`'s.
+            ``None``, :class:`~mne.VolLabel`'s or :class:`~mne.SubcorticalSurfLabel`'s.
 
             .. versionchanged:: 0.21.0
                Support for volume source estimates.
 
             .. versionchanged:: 1.14
-               Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
-               Atlas paths and (atlas, volume_labels) pairs are deprecated.
+               Support for subcortical surface source spaces, :class:`~mne.VolLabel` and
+               :class:`~mne.SubcorticalSurfLabel`. Atlas paths and (atlas, volume_labels)
+               pairs are deprecated.
         src : instance of SourceSpaces
             The source spaces for the source time courses.
         mode : str
@@ -3727,12 +3730,14 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
 
         Parameters
         ----------
-        labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
+        labels : Label | BiHemiLabel | VolLabel | SubcorticalSurfLabel | list | tuple | str | None
             If using a surface or mixed source space, this should be the
             :class:`~mne.Label`'s for which to extract the time course. For mixed source
             spaces, it can also include :class:`~mne.VolLabel`'s, which select the sources
-            of the volume source spaces in their nearest voxels. If any
-            :class:`~mne.VolLabel` is given, exactly one time course is returned per label.
+            of the volume source spaces in their nearest voxels, and
+            :class:`~mne.SubcorticalSurfLabel`'s, which select the structures of a
+            :func:`mne.setup_subcortical_source_space` source space. If any of these is
+            given, exactly one time course is returned per label.
             If working with whole-brain volume source estimates, this must be a
             :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
             grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
@@ -3742,14 +3747,15 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             Otherwise, each structure of a :func:`mne.setup_subcortical_source_space`
             source space adds one time course after those of the labels, extracted using
             ``mode`` like a label. Without cortical source spaces, ``labels`` must be
-            ``None`` or :class:`~mne.VolLabel`'s.
+            ``None``, :class:`~mne.VolLabel`'s or :class:`~mne.SubcorticalSurfLabel`'s.
 
             .. versionchanged:: 0.21.0
                Support for volume source estimates.
 
             .. versionchanged:: 1.14
-               Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
-               Atlas paths and (atlas, volume_labels) pairs are deprecated.
+               Support for subcortical surface source spaces, :class:`~mne.VolLabel` and
+               :class:`~mne.SubcorticalSurfLabel`. Atlas paths and (atlas, volume_labels)
+               pairs are deprecated.
         src : instance of SourceSpaces
             The source spaces for the source time courses.
         mode : str
@@ -5261,7 +5267,14 @@ def _prepare_label_extraction(stc, labels, src, mode, allow_empty, use_sparse):
     # only computes vertex indices and label_flip will be list of None.
     from scipy import sparse
 
-    from .label import BiHemiLabel, Label, VolLabel, label_sign_flip
+    from .label import (
+        BiHemiLabel,
+        Label,
+        SubcorticalSurfLabel,
+        VolLabel,
+        _ori_sign_flip,
+        label_sign_flip,
+    )
 
     # if source estimate provided in stc, get vertices from source space and
     # check that they are the same as in the stcs
@@ -5307,10 +5320,21 @@ def _prepare_label_extraction(stc, labels, src, mode, allow_empty, use_sparse):
             label_flip.append(None)
             continue
         # standard case
-        _validate_type(label, (Label, BiHemiLabel, VolLabel), f"labels[{li}]")
+        _validate_type(
+            label, (Label, BiHemiLabel, VolLabel, SubcorticalSurfLabel), f"labels[{li}]"
+        )
 
         if isinstance(label, VolLabel):
             this_vertidx = vol_vertidx[li]
+        elif isinstance(label, SubcorticalSurfLabel):
+            want_id = FIFF.FIFFV_MNE_SURF_SUBCORTICAL_OFFSET + label.seg_id
+            sis = [si for si, s in enumerate(src or []) if s["id"] == want_id]
+            if len(sis) != 1:
+                raise ValueError(
+                    f"label {label.name!r} must match one subcortical surface source "
+                    f"space with segmentation value {label.seg_id}, got {len(sis)}"
+                )
+            this_vertidx = sum(nvert[: sis[0]]) + np.arange(nvert[sis[0]])
         else:
             if label.hemi == "both":
                 # handle BiHemiLabel
@@ -5337,6 +5361,9 @@ def _prepare_label_extraction(stc, labels, src, mode, allow_empty, use_sparse):
             this_vertidx = None  # to later check if label is empty
         elif isinstance(label, VolLabel) and mode not in ("mean", "max"):
             this_flip = np.ones((len(this_vertidx), 1))  # volumes have no orientation
+        elif isinstance(label, SubcorticalSurfLabel) and mode not in ("mean", "max"):
+            # closed surfaces, so averaging without the sign flip cancels
+            this_flip = _ori_sign_flip(src[sis[0]]["nn"][vertno[sis[0]]])[:, None]
         elif mode not in ("mean", "max"):  # mode-dependent initialization
             # label_sign_flip uses two properties:
             #
@@ -5563,8 +5590,9 @@ def _get_allowed_label_modes(stc, kind=None):
 
 def _prepare_nonvolume_labels(labels, src, kind):
     """Standardize labels for surface, mixed, and subcortical source spaces."""
-    from .label import VolLabel
+    from .label import SubcorticalSurfLabel, VolLabel
 
+    no_cortex = (VolLabel, SubcorticalSurfLabel)
     n_cortex = 2 if kind == "surface" else 0
     if kind in ("mixed", "subcortical_surf"):
         # "mixed" need not start with cortex, e.g. subcortical + volume
@@ -5577,16 +5605,16 @@ def _prepare_nonvolume_labels(labels, src, kind):
     else:
         if not isinstance(labels, (list, tuple)):
             labels = [labels]
-        if not n_cortex and not all(isinstance(lab, VolLabel) for lab in labels):
+        if not n_cortex and not all(isinstance(lab, no_cortex) for lab in labels):
             raise ValueError(
-                "labels must be None or VolLabel for a source space without "
-                f"cortical source spaces, got {labels!r}"
+                "labels must be None, VolLabel or SubcorticalSurfLabel for a "
+                f"source space without cortical source spaces, got {labels!r}"
             )
     # source spaces after the cortical ones each give one time course, unless
-    # VolLabels are given, then there is exactly one per label
+    # non-cortical labels are given, then there is exactly one per label
     n_extra = 0
     if kind in ("mixed", "subcortical_surf"):
-        if not any(isinstance(label, VolLabel) for label in labels):
+        if not any(isinstance(label, no_cortex) for label in labels):
             n_extra = len(src) - n_cortex
     return labels, n_cortex, n_extra
 
@@ -5748,12 +5776,14 @@ def extract_label_time_course(
     ----------
     stcs : SourceEstimate | list (or generator) of SourceEstimate
         The source estimates from which to extract the time course.
-    labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
+    labels : Label | BiHemiLabel | VolLabel | SubcorticalSurfLabel | list | tuple | str | None
         If using a surface or mixed source space, this should be the
         :class:`~mne.Label`'s for which to extract the time course. For mixed source
         spaces, it can also include :class:`~mne.VolLabel`'s, which select the sources
-        of the volume source spaces in their nearest voxels. If any
-        :class:`~mne.VolLabel` is given, exactly one time course is returned per label.
+        of the volume source spaces in their nearest voxels, and
+        :class:`~mne.SubcorticalSurfLabel`'s, which select the structures of a
+        :func:`mne.setup_subcortical_source_space` source space. If any of these is
+        given, exactly one time course is returned per label.
         If working with whole-brain volume source estimates, this must be a
         :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
         grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
@@ -5763,14 +5793,15 @@ def extract_label_time_course(
         Otherwise, each structure of a :func:`mne.setup_subcortical_source_space`
         source space adds one time course after those of the labels, extracted using
         ``mode`` like a label. Without cortical source spaces, ``labels`` must be
-        ``None`` or :class:`~mne.VolLabel`'s.
+        ``None``, :class:`~mne.VolLabel`'s or :class:`~mne.SubcorticalSurfLabel`'s.
 
         .. versionchanged:: 0.21.0
            Support for volume source estimates.
 
         .. versionchanged:: 1.14
-           Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
-           Atlas paths and (atlas, volume_labels) pairs are deprecated.
+           Support for subcortical surface source spaces, :class:`~mne.VolLabel` and
+           :class:`~mne.SubcorticalSurfLabel`. Atlas paths and (atlas, volume_labels)
+           pairs are deprecated.
     src : instance of SourceSpaces
         The source spaces for the source time courses.
     mode : str
@@ -5904,7 +5935,7 @@ def make_label_operator(
 
     Parameters
     ----------
-    labels : Label | BiHemiLabel | VolLabel | list | tuple | None
+    labels : Label | BiHemiLabel | VolLabel | SubcorticalSurfLabel | list | tuple | None
         The labels, see :func:`mne.extract_label_time_course`.
     src : instance of SourceSpaces
         The source spaces for the source data. Can be surface, mixed, or subcortical

@@ -13,6 +13,7 @@ Source Space Data
    MixedSourceEstimate
    MixedVectorSourceEstimate
    SourceEstimate
+   SubcorticalSurfLabel
    VectorSourceEstimate
    VolLabel
    VolSourceEstimate
