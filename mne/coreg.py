@@ -67,6 +67,7 @@ from .utils import (
     _check_option,
     _check_subject,
     _import_nibabel,
+    _path_like,
     _validate_type,
     _verbose_safe_false,
     fill_doc_static,
@@ -139,18 +140,20 @@ def _find_head_bem(subject, subjects_dir, high_res=False):
             return path
 
 
-@fill_doc_static("info_not_none")
+@fill_doc_static("info_str")
 def coregister_fiducials(info, fiducials, tol=0.01):
     """Create a head-MRI transform by aligning 3 fiducial points.
 
     Parameters
     ----------
-    info : mne.Info
+    info : mne.Info | path-like
         The :class:`mne.Info` object with information about the
-        sensors and methods of measurement.
+        sensors and methods of measurement. If ``path-like``, it should be a
+        :class:`str` or :class:`pathlib.Path` to a file with measurement information
+        (e.g. :class:`mne.io.Raw`).
     fiducials : path-like | list of dict
-        Fiducials in MRI coordinate space (either path to a ``*-fiducials.fif``
-        file or list of fiducials as returned by :func:`read_fiducials`.
+        Fiducials in MRI coordinate space, either a path to a ``*-fiducials.fif``
+        file or a list of fiducials as returned by :func:`mne.io.read_fiducials`.
 
     Returns
     -------
@@ -160,10 +163,10 @@ def coregister_fiducials(info, fiducials, tol=0.01):
     .. note:: The :class:`mne.Info` object fiducials must be in the
               head coordinate space.
     """
-    if isinstance(info, str):
-        info = read_info(info)
-    if isinstance(fiducials, str):
-        fiducials, coord_frame_to = read_fiducials(fiducials)
+    if _path_like(info):
+        info = read_info(os.fspath(info))
+    if _path_like(fiducials):
+        fiducials, coord_frame_to = read_fiducials(os.fspath(fiducials))
     else:
         coord_frame_to = FIFF.FIFFV_COORD_MRI
     frames_from = {d["coord_frame"] for d in info["dig"]}

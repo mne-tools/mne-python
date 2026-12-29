@@ -63,7 +63,8 @@ def few_surfaces(monkeypatch):
     yield
 
 
-def test_coregister_fiducials():
+@pytest.mark.parametrize("path_arg", [None, "info", "fiducials"])
+def test_coregister_fiducials(tmp_path, path_arg):
     """Test coreg.coregister_fiducials()."""
     # prepare head and MRI fiducials
     trans = Transform(
@@ -86,7 +87,17 @@ def test_coregister_fiducials():
         )
 
     mri_fiducials = make_dig(coords_trans, FIFF.FIFFV_COORD_MRI)
-    info = {"dig": make_dig(coords_orig, FIFF.FIFFV_COORD_HEAD)}
+    info = mne.create_info(1, 1000)
+    with info._unlock():
+        info["dig"] = list(make_dig(coords_orig, FIFF.FIFFV_COORD_HEAD))
+    if path_arg == "info":
+        info_path = tmp_path / "test-info.fif"
+        mne.io.write_info(info_path, info)
+        info = info_path
+    elif path_arg == "fiducials":
+        fid_path = tmp_path / "test-fiducials.fif"
+        mne.io.write_fiducials(fid_path, mri_fiducials, coord_frame="mri")
+        mri_fiducials = fid_path
 
     # test coregister_fiducials()
     trans_est = coregister_fiducials(info, mri_fiducials)
