@@ -624,7 +624,7 @@ class RawSNIRF(BaseRaw):
                 str_datetime = str_date + str_time
 
                 for dt_code in [
-                    "%Y-%m-%d%H:%M:%SZ",
+                    "%Y-%m-%d%H:%M:%S%z",
                     "%Y-%m-%d%H:%M:%S",
                     "%Y-%m-%d%H:%M:%S.%f",
                     "%Y-%m-%d%H:%M:%S.%f%z",
@@ -676,6 +676,8 @@ class RawSNIRF(BaseRaw):
             # Extract annotations
             # As described at https://github.com/fNIRS/snirf/
             # blob/master/snirf_specification.md#nirsistimjdata
+            time_unit = _get_metadata_str(dat, "TimeUnit")
+            first_time = dat["nirs/data1/time"][0] / _get_timeunit_scaling(time_unit)
             annot = Annotations([], [], [])
             for key in dat["nirs"]:
                 if "stim" not in key:
@@ -683,7 +685,7 @@ class RawSNIRF(BaseRaw):
                 data = np.atleast_2d(np.array(dat.get(f"/nirs/{key}/data")))
                 if data.shape[1] < 2:
                     continue
-                onsets = data[:, 0]
+                onsets = data[:, 0] - first_time
                 durations = data[:, 1]
                 desc = _correct_shape(np.array(dat.get(f"/nirs/{key}/name")))[0].decode(
                     "UTF-8"

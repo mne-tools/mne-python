@@ -24,12 +24,14 @@ from ..utils import (
     GetEpochsMixin,
     ProgressBar,
     _check_option,
+    _check_pandas_installed,
     _check_rng,
     _legacy_rng,
     _pl,
     _soft_import,
     _validate_type,
     _verbose_control,
+    fill_doc_static,
     legacy,
     logger,
     split_list,
@@ -505,23 +507,6 @@ def _cluster_mask_to_indices(components, shape):
     return components
 
 
-def _pval_from_histogram(T, H0, tail):
-    """Get p-values from stats values given an H0 distribution.
-
-    For each stat compute a p-value as percentile of its statistics
-    within all statistics in surrogate data
-    """
-    # from pct to fraction
-    if tail == -1:  # up tail
-        pval = np.array([np.mean(H0 <= t) for t in T])
-    elif tail == 1:  # low tail
-        pval = np.array([np.mean(H0 >= t) for t in T])
-    else:  # both tails
-        pval = np.array([np.mean(abs(H0) >= abs(t)) for t in T])
-
-    return pval
-
-
 def _setup_adjacency(adjacency, n_tests, n_times):
     from scipy import sparse
 
@@ -536,8 +521,8 @@ def _setup_adjacency(adjacency, n_tests, n_times):
         if got_times != n_times or mod != 0:
             raise ValueError(
                 f"adjacency (len {adjacency.shape[0]}) must be of the correct size, "
-                "i.e. be equal to or evenly divide the number of tests ({n_tests}).\n\n"
-                "If adjacency was computed for a source space, try using "
+                f"i.e. be equal to or evenly divide the number of tests ({n_tests})."
+                "\n\nIf adjacency was computed for a source space, try using "
                 'the fwd["src"] or inv["src"] as some original source space '
                 "vertices can be excluded during forward computation"
             )
@@ -1095,16 +1080,13 @@ def _permutation_cluster_test(
                 for idx, order in split_list(orders, n_jobs, idx=True)
             )
         # include original (true) ordering
-        if tail == -1:  # up tail
-            orig = cluster_stats.min()
-        elif tail == 1:
-            orig = cluster_stats.max()
-        else:
-            orig = abs(cluster_stats).max()
+        # use absolute values: TFCE scores are positive even when tail == -1
+        orig = cluster_stats[np.argmax(np.abs(cluster_stats))]
         H0.insert(0, [orig])
         H0 = np.concatenate(H0)
         logger.debug("Computing cluster p-values")
-        cluster_pv = _pval_from_histogram(cluster_stats, H0, tail)
+        # p-value = fraction of H0 at least as far from zero as the cluster statistic
+        cluster_pv = np.array([np.mean(abs(H0) >= abs(t)) for t in cluster_stats])
 
         # figure out how many new ones will be removed for step-down
         to_remove = np.where(cluster_pv < step_down_p)[0]
@@ -2988,13 +2970,95 @@ class ClusterResult:
         else:
             self.stat_name = "test statistic"
 
+    @fill_doc_static("info_not_none")
+    def to_data_frame(self, info, times):
+        """Export clusters in tabular structure as a pandas DataFrame.
+
+        Only results of shape ``(n_channels, n_times)`` are supported.
+
+        Parameters
+        ----------
+        info : mne.Info
+            The :class:`mne.Info` object with information about the
+            sensors and methods of measurement.
+
+            Must have the same channels, in the same order, as the data passed to
+            :func:`~mne.stats.cluster_test`.
+        times : array-like
+            The time points of the data passed to :func:`~mne.stats.cluster_test`,
+            in seconds.
+
+        Returns
+        -------
+        df : instance of pandas.DataFrame
+            One row per cluster, in the order of ``clusters``, with columns:
+
+            - ``p_value``: p-value of the cluster.
+            - ``mass``: mass of the cluster (see ``cluster_masses``). Its sign is the
+              sign of the test statistic in the cluster.
+            - ``n_points``: number of (channel, time) points in the cluster.
+            - ``tmin``, ``tmax``: first and last time point in the cluster, across all
+              its channels.
+            - ``peak_time``, ``peak_channel``: location of the largest absolute test
+              statistic in the cluster.
+            - ``channels``: list of the channels in the cluster.
+
+            If there are no clusters, the DataFrame has these columns and no rows.
+
+        Notes
+        -----
+        .. versionadded:: 1.14
+        """
+        pd = _check_pandas_installed()
+        ch_names = info["ch_names"]
+        times = np.asarray(times, float)
+        if self.stat_obs.shape != (len(ch_names), len(times)):
+            raise ValueError(
+                f"stat_obs has shape {self.stat_obs.shape}, but info and times "
+                f"give (n_channels, n_times) = ({len(ch_names)}, {len(times)})."
+            )
+        rows = list()
+        for cluster, p_value, mass in zip(
+            self.clusters, self.cluster_p_values, self.cluster_masses
+        ):
+            # clusters are index tuples or boolean masks, depending on out_type
+            is_indices = isinstance(cluster, tuple)
+            ch_idx, time_idx = cluster if is_indices else np.nonzero(cluster)
+            peak = np.argmax(np.abs(self.stat_obs[ch_idx, time_idx]))
+            rows.append(
+                (
+                    p_value,
+                    mass,
+                    len(ch_idx),
+                    times[time_idx.min()],
+                    times[time_idx.max()],
+                    times[time_idx[peak]],
+                    ch_names[ch_idx[peak]],
+                    [ch_names[idx] for idx in np.unique(ch_idx)],
+                )
+            )
+        # set the types, which pandas cannot infer when there are no rows
+        dtypes = dict(
+            p_value=float,
+            mass=float,
+            n_points=int,
+            tmin=float,
+            tmax=float,
+            peak_time=float,
+            peak_channel=str,
+            channels=object,
+        )
+        return pd.DataFrame(rows, columns=list(dtypes)).astype(dtypes)
+
     def __repr__(self):  # noqa: D105
         contrast = (
             ""
             if self.contrast is None
             else f", {self.contrast[0]} - {self.contrast[1]}"
         )
+        p_value = f"p={self.cluster_p_values.min()}, " if len(self.clusters) else ""
+        n_clusters = len(self.clusters)
         return (
-            f"<ClusterResult | p={self.cluster_p_values.min()}, "
-            f"{len(self.clusters)} clusters{contrast}>"
+            f"<ClusterResult | {p_value}{n_clusters} "
+            f"cluster{_pl(n_clusters)}{contrast}>"
         )

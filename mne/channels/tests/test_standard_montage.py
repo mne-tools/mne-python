@@ -98,6 +98,9 @@ def test_spherical_montages_superset():
     # strict superset chain (1005 ⊃ 1010 ⊃ 1020)
     assert set(m_1010.ch_names) < set(m_1005.ch_names)
     assert set(m_1020.ch_names) < set(m_1010.ch_names)
+    # common 10-10 caps are covered
+    m_biosemi = make_standard_montage("biosemi64")
+    assert set(m_biosemi.ch_names) < set(m_1010.ch_names)
 
     # shared channel positions are consistent across the chain
     p_1005 = m_1005._get_ch_pos()
