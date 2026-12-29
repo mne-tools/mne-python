@@ -5945,7 +5945,8 @@ def make_label_operator(
     ``label_op @ stc.data`` is equal to
     ``mne.extract_label_time_course(stc, labels, src, mode=mode)`` for scalar source
     estimates. For vector source estimates, use ``mode="mean"`` and apply
-    ``label_op`` along the first axis.
+    ``label_op`` along the first axis, e.g.,
+    ``np.tensordot(label_op.toarray(), stc.data, 1)``.
 
     Because the operator is linear, it can be combined with other linear operators,
     e.g., ``label_op @ kernel`` with a ``kernel`` from
