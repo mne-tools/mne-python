@@ -2555,12 +2555,14 @@ labels : list of str | None
     ``None``, all labels that are defined in the segmentation file are used.
 """
 docdict["labels_eltc"] = """
-labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
+labels : Label | BiHemiLabel | VolLabel | SubcorticalSurfLabel | list | tuple | str | None
     If using a surface or mixed source space, this should be the
     :class:`~mne.Label`'s for which to extract the time course. For mixed source
     spaces, it can also include :class:`~mne.VolLabel`'s, which select the sources
-    of the volume source spaces in their nearest voxels. If any
-    :class:`~mne.VolLabel` is given, exactly one time course is returned per label.
+    of the volume source spaces in their nearest voxels, and
+    :class:`~mne.SubcorticalSurfLabel`'s, which select the structures of a
+    :func:`mne.setup_subcortical_source_space` source space. If any of these two
+    is given, exactly one time course is returned per label.
     If working with whole-brain volume source estimates, this must be a
     :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
     grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
@@ -2570,14 +2572,14 @@ labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
     Otherwise, each structure of a :func:`mne.setup_subcortical_source_space`
     source space adds one time course after those of the labels, extracted using
     ``mode`` like a label. Without cortical source spaces, ``labels`` must be
-    ``None`` or :class:`~mne.VolLabel`'s.
+    ``None``, :class:`~mne.VolLabel`'s or :class:`~mne.SubcorticalSurfLabel`'s.
 
     .. versionchanged:: 0.21.0
        Support for volume source estimates.
 
     .. versionchanged:: 1.14
-       Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
-       Atlas paths and (atlas, volume_labels) pairs are deprecated.
+       Support for subcortical surface source spaces, :class:`~mne.VolLabel` and
+       :class:`~mne.SubcorticalSurfLabel`. Atlas paths and (atlas, volume_labels) pairs are deprecated.
 """
 docdict["layout_scale"] = """
 layout_scale : float
