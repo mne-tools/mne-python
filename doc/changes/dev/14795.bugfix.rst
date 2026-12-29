@@ -1,0 +1,1 @@
+Fix bug where :func:`mne.io.read_raw_snirf` shifted annotation onsets for files whose time vector does not start at 0, by `Kalle Mäkelä`_.

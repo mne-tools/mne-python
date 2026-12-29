@@ -506,8 +506,8 @@ def mixed_norm(
             orientations. In case of a fixed source space no norm is computed
             leading to signed source activity.
         - ``"normal"``
-            Only the normal to the cortical surface is kept. This is only
-            implemented when working with loose orientations.
+            Only the normal to the cortical or subcortical surface is kept. This
+            is only implemented when working with loose orientations.
 
         - ``"vector"``
             No pooling of the orientations is done, and the vector result
@@ -938,8 +938,8 @@ def tf_mixed_norm(
             orientations. In case of a fixed source space no norm is computed
             leading to signed source activity.
         - ``"normal"``
-            Only the normal to the cortical surface is kept. This is only
-            implemented when working with loose orientations.
+            Only the normal to the cortical or subcortical surface is kept. This
+            is only implemented when working with loose orientations.
 
         - ``"vector"``
             No pooling of the orientations is done, and the vector result
