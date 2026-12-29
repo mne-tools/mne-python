@@ -87,6 +87,7 @@ def test_export_raw_pybv(tmp_path, meas_date, orig_time, ext):
         raw.export(temp_fname)
     raw_read = read_raw_brainvision(str(temp_fname).replace(".eeg", ".vhdr"))
     assert raw.ch_names == raw_read.ch_names
+    assert list(raw_read.annotations.ch_names) == list(annots.ch_names)
     assert_allclose(raw.times, raw_read.times)
     assert_allclose(raw.get_data(), raw_read.get_data())
 

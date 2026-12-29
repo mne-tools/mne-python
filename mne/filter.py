@@ -2083,12 +2083,20 @@ def _mt_f_stat(x_p, H0, n_tapers):
     return num / den, A
 
 
-@lru_cache(maxsize=100)
-def _get_czt(n_times, n_zoom, step_norm):
-    """Get a (cached) chirp-z transform to zoom in on a frequency band."""
-    from scipy.signal import CZT
+@lru_cache(maxsize=2)  # all full windows, and the last one
+def _get_zoom(n_times, n_fft, n_zoom):
+    """Get (cached) matrices to evaluate spectra within +/- 1 bin of a frequency.
 
-    return CZT(n_times, n_zoom, w=np.exp(-2j * np.pi * step_norm))
+    Within the window, such an offset changes the phase by at most pi / 4 from the
+    center, so 14 terms of the Taylor series of exp are accurate to about 1e-12.
+    """
+    n_terms = 14
+    center = (n_times - 1) / 2.0
+    offsets = -2j * np.pi / n_fft * np.linspace(-1, 1, n_zoom) * center
+    powers = np.vander(np.linspace(-1, 1, n_times), n_terms, increasing=True)
+    factors = np.cumprod(np.r_[1, np.arange(1, n_terms)])
+    coefs = np.vander(offsets, n_terms, increasing=True) / factors
+    return powers, (coefs * np.exp(offsets)[:, np.newaxis]).T
 
 
 def _mt_spectrum_remove(
@@ -2121,14 +2129,14 @@ def _mt_spectrum_remove(
     n_fft = next_fast_len(4 * x.size)
     x_p, freqs = _mt_spectra(x[np.newaxis], window_fun, sfreq, n_fft=n_fft)
     x_p = x_p[0]
-    f_stat, _ = _mt_f_stat(x_p, H0, n_tapers)
     # DC and Nyquist are scaled differently by _mt_spectra, and DC was removed
-    f_stat[[0, -1]] = 0
+    x_p[:, [0, -1]] = 0
 
     if line_freqs is None:
         # figure out which freqs to remove using F stat, keeping only the
         # peak of each group of hits closer than the resolution 2W (inspired by
         # nitime.utils.detect_lines, BSD-3)
+        f_stat, _ = _mt_f_stat(x_p, H0, n_tapers)
         detected = np.where(f_stat > threshold)[0]
         n_bins_bw = 4 * (n_tapers + 1)  # 2W in padded bins, as n_tapers = 2NW - 1
         breaks = np.where(np.diff(detected) >= n_bins_bw)[0] + 1
@@ -2144,23 +2152,26 @@ def _mt_spectrum_remove(
             sel = np.where(np.abs(freqs - lf) <= nw / 2.0)[0]
             if len(sel) == 0:
                 sel = [np.argmin(np.abs(freqs - lf))]
-            indices.append(sel[np.argmax(f_stat[sel])])
+            f_stat, _ = _mt_f_stat(x_p[:, sel], H0, n_tapers)
+            indices.append(sel[np.argmax(f_stat)])
 
     # fitted sinusoids are subtracted from data, refining each frequency by
     # maximizing the F statistic on a fine grid around the grid peak, following
     # Thomson (1982), who estimates the line frequency as the location of the
-    # maximum of F. Evaluating F locally with a chirp-z transform is much cheaper
+    # maximum of F. Evaluating F locally with a Taylor series is much cheaper
     # than zero-padding the full FFT enough to resolve the (very narrow) F peak.
     # 201 points across +/- 1 padded bin gives a step of 1/100 of a bin, which
     # is fine enough to reach the noise floor when subtracting the sinusoid.
     n_zoom = 201
     df = freqs[1] - freqs[0]
     step = 2 * df / (n_zoom - 1)
-    czt = _get_czt(x.size, n_zoom, step / sfreq)
+    powers, coefs = _get_zoom(x.size, n_fft, n_zoom)
     rm_freqs = list()
     for idx in indices:
         f_zoom = freqs[idx] - df + step * np.arange(n_zoom)
-        x_z = czt(window_fun * x * np.exp(-1j * f_zoom[0] * rads))
+        x_z = (x * np.exp(-1j * freqs[idx] * rads))[:, np.newaxis] * powers
+        # multiply as real numbers, as window_fun is real
+        x_z = (window_fun @ x_z.view(float)).view(complex) @ coefs
         f_stat_z, A_z = _mt_f_stat(x_z, H0, n_tapers)
         best = np.argmax(f_stat_z)
         c = 2 * A_z[best]

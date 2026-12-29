@@ -96,7 +96,7 @@ _aspect_dict = {
     "squid_modulation_upper_bound": FIFF.FIFFV_ASPECT_IFII_HIGH,
     "squid_gate_setting": FIFF.FIFFV_ASPECT_GATE,
 }
-_aspect_rev = {val: key for key, val in _aspect_dict.items()}
+_aspect_rev: dict[int, str] = {val: key for key, val in _aspect_dict.items()}
 
 
 @fill_doc_static("verbose", "info_not_none")
@@ -3282,7 +3282,7 @@ def _get_entries(fid, evoked_node, allow_maxshield=False):
     if len(comments) != len(aspect_kinds) or len(comments) == 0:
         fid.close()
         raise ValueError("Dataset names in FIF file could not be found.")
-    t = [_aspect_rev[a] for a in aspect_kinds]
+    t = [_aspect_rev[a] for a in aspect_kinds.tolist()]
     t = ['"' + c + '" (' + tt + ")" for tt, c in zip(t, comments)]
     t = "\n".join(t)
     return comments, aspect_kinds, t
@@ -3312,7 +3312,7 @@ def _get_evoked_node(fname):
     return evoked_node
 
 
-def _check_evokeds_ch_names_times(all_evoked, inplace=False):
+def _check_evokeds_ch_names_times(all_evoked):
     evoked = all_evoked[0]
     ch_names = evoked.ch_names
     for ii, ev in enumerate(all_evoked[1:]):
@@ -3321,9 +3321,7 @@ def _check_evokeds_ch_names_times(all_evoked, inplace=False):
                 raise ValueError(f"{evoked} and {ev} do not contain the same channels.")
             else:
                 warn("Order of channels differs, reordering channels ...")
-                if not inplace:
-                    ev = ev.copy()
-                ev.reorder_channels(ch_names)
+                ev = ev.copy().reorder_channels(ch_names)
                 all_evoked[ii + 1] = ev
         if not np.max(np.abs(ev.times - evoked.times)) < 1e-7:
             raise ValueError(f"{evoked} and {ev} do not contain the same time instants")

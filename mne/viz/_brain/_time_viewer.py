@@ -31,6 +31,189 @@ from .colormap import _CORTEX_PRESETS
 from .view import _lh_views_dict
 
 
+class _TimeViewer:
+    """The interactive time viewer of a Brain.
+
+    The time viewer is being moved here from ``_TimeViewerMixin`` piece by piece,
+    see https://github.com/mne-tools/mne-python/issues/14331.
+    """
+
+    def __init__(self, brain):
+        self._brain = brain
+        self._show_hover_info = False
+        self._hover_caption = None
+        self.default_status_bar_msg = "Press ? for help"
+        self.help_canvas = None
+        self.status_msg = None
+        self.status_progress = None
+
+    def _configure_hover(self):
+        brain = self._brain
+        self._hover_caption = brain._create_caption()
+        brain.plotter.add_actor(
+            self._hover_caption,
+            name=None,
+            culling=False,
+            pickable=False,
+            reset_camera=False,
+            render=False,
+        )
+
+        @_auto_weakref
+        def on_surface_hover(iren, event):
+            self._on_surface_hover(iren, event)
+
+        brain.plotter.iren.add_observer("MouseMoveEvent", on_surface_hover)
+
+    def _on_surface_hover(self, iren, event):  # event == "MouseMoveEvent"
+        if not self._show_hover_info:
+            return
+        from pyvista import DataSetMapper
+
+        brain = self._brain
+        x, y = iren.GetEventPosition()
+        picked_renderer = iren.FindPokedRenderer(x, y)
+        vtk_picker = brain._renderer._hover_picker
+        vtk_picker.Pick(x, y, 0, picked_renderer)
+        cell_id = vtk_picker.GetCellId()
+        mapper = vtk_picker.GetMapper()
+        if not isinstance(mapper, DataSetMapper) or cell_id == -1:
+            if self._hover_caption.GetVisibility():
+                self._hover_caption.SetVisibility(False)
+                brain._renderer._update()
+            return  # didn't find a mesh
+        for _, this_mesh in brain.layered_meshes.items():
+            if this_mesh._polydata is mapper.dataset:
+                mesh = this_mesh._polydata
+                break
+        else:
+            return
+        pos = np.array(vtk_picker.GetPickPosition())
+        vtk_cell = mesh.GetCell(cell_id)
+        cell = [
+            vtk_cell.GetPointId(point_id)
+            for point_id in range(vtk_cell.GetNumberOfPoints())
+        ]
+        vert_pos = mesh.points[cell]
+        vertex_id = cell[np.argmin(np.linalg.norm(vert_pos - pos, axis=1))]
+        _, _, azimuth, elevation, _ = brain._renderer.get_camera(rigid=brain._rigid)
+        text = (
+            f"vertex {vertex_id}\n"
+            f"({pos[0]:.1f}, {pos[1]:.1f}, {pos[2]:.1f}) mm\n"
+            f"az {azimuth:.0f}\N{DEGREE SIGN}  el {elevation:.0f}\N{DEGREE SIGN}"
+        )
+        self._hover_caption.SetCaption(text)
+        self._hover_caption.SetAttachmentPoint(*pos)
+        self._hover_caption.SetVisibility(True)
+        actor = self._hover_caption.GetTextActor()
+        wh = np.zeros(2)
+        actor.GetSize(brain.plotter.renderer, wh)
+        self._hover_caption.SetPosition2(wh)
+        brain._renderer._update()
+
+    def _toggle_hover_info(self):
+        self._show_hover_info = not self._show_hover_info
+        if not self._show_hover_info and self._hover_caption is not None:
+            self._hover_caption.SetVisibility(False)
+            self._brain._renderer._update()
+
+    def _rotate_camera(self, which, value):
+        brain = self._brain
+        _, _, azimuth, elevation, _ = brain._renderer.get_camera(rigid=brain._rigid)
+        kwargs = dict(update=True)
+        if which == "azimuth":
+            value = azimuth + value
+            # Our view_up threshold is 5/175, so let's be safe here
+            if elevation < 7.5 or elevation > 172.5:
+                kwargs["elevation"] = np.clip(elevation, 10, 170)
+        else:
+            value = np.clip(elevation + value, 10, 170)
+        kwargs[which] = value
+        brain._set_camera(**kwargs)
+
+    def _configure_shortcuts(self):
+        brain = self._brain
+        # Remove the default key binding
+        if getattr(brain.plotter, "iren", None) is not None:
+            brain.plotter.iren.clear_key_event_callbacks()
+        # Then, we add our own:
+        brain.plotter.add_key_event("i", brain.toggle_interface)
+        brain.plotter.add_key_event("s", brain.apply_auto_scaling)
+        brain.plotter.add_key_event("r", brain.restore_user_scaling)
+        brain.plotter.add_key_event("c", brain.clear_glyphs)
+        brain.plotter.add_key_event("v", self._toggle_hover_info)
+        self._configure_arrow_keys()
+
+    def _configure_arrow_keys(self):
+        """(Re)bind the arrow keys, which cannot rotate a flat patch."""
+        brain = self._brain
+        if getattr(brain.plotter, "iren", None) is None:
+            return
+        for key, which, amt in (
+            ("Left", "azimuth", 10),
+            ("Right", "azimuth", -10),
+            ("Up", "elevation", 10),
+            ("Down", "elevation", -10),
+        ):
+            # always clear, so PyVista's own bindings cannot rotate a flat map
+            brain.plotter.clear_events_for_key(key)
+            if brain._surf != "flat":
+                func = partial(self._rotate_camera, which, amt)
+                brain.plotter.add_key_event(key, func)
+
+    def _configure_status_bar(self):
+        brain = self._brain
+        brain._renderer._status_bar_initialize()
+        self.status_msg = brain._renderer._status_bar_add_label(
+            self.default_status_bar_msg, stretch=1, on_click=self.help
+        )
+        self.status_progress = brain._renderer._status_bar_add_progress_bar()
+        if self.status_progress is not None:
+            self.status_progress.hide()
+
+    def _configure_help(self):
+        brain = self._brain
+        pairs = [
+            ("?", "Display help window"),
+            ("i", "Toggle interface"),
+            ("s", "Apply auto-scaling"),
+            ("r", "Restore original clim"),
+            ("c", "Clear all traces"),
+            ("v", "Toggle vertex/camera hover info"),
+            ("n", "Shift the time forward by the playback speed"),
+            ("b", "Shift the time backward by the playback speed"),
+            ("Space", "Start/Pause playback"),
+        ]
+        if brain._surf == "flat":
+            # a flat map is 2D: the arrow keys are not bound and the camera
+            # uses the rubber-band style rather than rotation
+            mouse_pairs = [
+                ("Middle-click-and-drag", "Pan the view"),
+                ("Right-click-and-drag / scroll", "Zoom the view"),
+            ]
+        else:
+            pairs += [
+                ("Up", "Decrease camera elevation angle"),
+                ("Down", "Increase camera elevation angle"),
+                ("Left", "Decrease camera azimuth angle"),
+                ("Right", "Increase camera azimuth angle"),
+            ]
+            mouse_pairs = [
+                ("Left-click-and-drag", "Rotate the view"),
+                ("Middle-click-and-drag", "Pan the view"),
+                ("Right-click-and-drag / scroll", "Zoom the view"),
+            ]
+        if self.help_canvas is not None:  # rebuilt when the bindings change
+            close = getattr(self.help_canvas, "close", None)
+            if close is not None:
+                close()
+        self.help_canvas = brain._renderer._window_get_help_canvas(pairs, mouse_pairs)
+
+    def help(self):
+        """Display the help window."""
+        self.help_canvas.show()
+
+
 class _TimeViewerMixin:
     """Mixin providing the interactive time viewer (GUI) of Brain."""
 
@@ -80,7 +263,6 @@ class _TimeViewerMixin:
         self.visibility = False
         self.default_playback_speed_range = [0.01, 1]
         self.default_playback_speed_value = 0.01
-        self.default_status_bar_msg = "Press ? for help"
         self.default_label_extract_modes = {
             "stc": ["mean", "max"],
             "src": ["mean_flip", "pca_flip", "auto"],
@@ -93,7 +275,6 @@ class _TimeViewerMixin:
         self.color_list = _get_color_list(remove=("#7f7f7f",))
         self.color_cycle = _ReuseCycle(self.color_list)
         self.mpl_canvas = None
-        self.help_canvas = None
         self.rms = None
         self._picked_patches = {key: list() for key in all_keys}
         self._picked_points = dict()
@@ -102,8 +283,7 @@ class _TimeViewerMixin:
         self._trace_meta = {}
         self._label_trace_meta = {}
         self._mouse_no_mvt = -1
-        self._show_hover_info = False
-        self._hover_caption = None
+        self._time_viewer_ui = _TimeViewer(self)
 
         # Derived parameters:
         self.playback_speed = self.default_playback_speed_value
@@ -145,13 +325,13 @@ class _TimeViewerMixin:
         # from the interactor, plus VTK actors (see the TODO in _add_volume_data),
         # which a page drawn by the notebook_js backend has neither of
         if self._renderer._kind != "notebook_js":
-            self._configure_shortcuts()
+            self._time_viewer_ui._configure_shortcuts()
             self._configure_picking()
-            self._configure_hover()
+            self._time_viewer_ui._configure_hover()
         self._configure_dock()
         self._configure_tool_bar()
-        self._configure_status_bar()
-        self._configure_help()
+        self._time_viewer_ui._configure_status_bar()
+        self._time_viewer_ui._configure_help()
         self._configure_ui_events()
         # show everything at the end
         self.toggle_interface()
@@ -788,74 +968,6 @@ class _TimeViewerMixin:
         )
         subscribe(self, "vertex_select", self._on_vertex_select)
 
-    def _configure_hover(self):
-        self._hover_caption = self._create_caption()
-        self.plotter.add_actor(
-            self._hover_caption,
-            name=None,
-            culling=False,
-            pickable=False,
-            reset_camera=False,
-            render=False,
-        )
-
-        @_auto_weakref
-        def on_surface_hover(iren, event):
-            self._on_surface_hover(iren, event)
-
-        self.plotter.iren.add_observer("MouseMoveEvent", on_surface_hover)
-
-    def _on_surface_hover(self, iren, event):  # event == "MouseMoveEvent"
-        if not self._show_hover_info:
-            return
-        from pyvista import DataSetMapper
-
-        x, y = iren.GetEventPosition()
-        picked_renderer = iren.FindPokedRenderer(x, y)
-        vtk_picker = self._renderer._hover_picker
-        vtk_picker.Pick(x, y, 0, picked_renderer)
-        cell_id = vtk_picker.GetCellId()
-        mapper = vtk_picker.GetMapper()
-        if not isinstance(mapper, DataSetMapper) or cell_id == -1:
-            if self._hover_caption.GetVisibility():
-                self._hover_caption.SetVisibility(False)
-                self._renderer._update()
-            return  # didn't find a mesh
-        for _, this_mesh in self.layered_meshes.items():
-            if this_mesh._polydata is mapper.dataset:
-                mesh = this_mesh._polydata
-                break
-        else:
-            return
-        pos = np.array(vtk_picker.GetPickPosition())
-        vtk_cell = mesh.GetCell(cell_id)
-        cell = [
-            vtk_cell.GetPointId(point_id)
-            for point_id in range(vtk_cell.GetNumberOfPoints())
-        ]
-        vert_pos = mesh.points[cell]
-        vertex_id = cell[np.argmin(np.linalg.norm(vert_pos - pos, axis=1))]
-        _, _, azimuth, elevation, _ = self._renderer.get_camera(rigid=self._rigid)
-        text = (
-            f"vertex {vertex_id}\n"
-            f"({pos[0]:.1f}, {pos[1]:.1f}, {pos[2]:.1f}) mm\n"
-            f"az {azimuth:.0f}\N{DEGREE SIGN}  el {elevation:.0f}\N{DEGREE SIGN}"
-        )
-        self._hover_caption.SetCaption(text)
-        self._hover_caption.SetAttachmentPoint(*pos)
-        self._hover_caption.SetVisibility(True)
-        actor = self._hover_caption.GetTextActor()
-        wh = np.zeros(2)
-        actor.GetSize(self.plotter.renderer, wh)
-        self._hover_caption.SetPosition2(wh)
-        self._renderer._update()
-
-    def _toggle_hover_info(self):
-        self._show_hover_info = not self._show_hover_info
-        if not self._show_hover_info and self._hover_caption is not None:
-            self._hover_caption.SetVisibility(False)
-            self._renderer._update()
-
     def _configure_tool_bar(self):
         if not hasattr(self._renderer, "_tool_bar") or self._renderer._tool_bar is None:
             self._renderer._tool_bar_initialize(name="Toolbar")
@@ -901,7 +1013,7 @@ class _TimeViewerMixin:
         self._renderer._tool_bar_add_button(
             name="hover_info",
             desc="Toggle vertex/camera hover info",
-            func=self._toggle_hover_info,
+            func=self._time_viewer_ui._toggle_hover_info,
             icon_name="information",
         )
         self._renderer._tool_bar_add_spacer()
@@ -911,56 +1023,6 @@ class _TimeViewerMixin:
             func=self.help,
             shortcut="?",
         )
-
-    def _rotate_camera(self, which, value):
-        _, _, azimuth, elevation, _ = self._renderer.get_camera(rigid=self._rigid)
-        kwargs = dict(update=True)
-        if which == "azimuth":
-            value = azimuth + value
-            # Our view_up threshold is 5/175, so let's be safe here
-            if elevation < 7.5 or elevation > 172.5:
-                kwargs["elevation"] = np.clip(elevation, 10, 170)
-        else:
-            value = np.clip(elevation + value, 10, 170)
-        kwargs[which] = value
-        self._set_camera(**kwargs)
-
-    def _configure_shortcuts(self):
-        # Remove the default key binding
-        if getattr(self.plotter, "iren", None) is not None:
-            self.plotter.iren.clear_key_event_callbacks()
-        # Then, we add our own:
-        self.plotter.add_key_event("i", self.toggle_interface)
-        self.plotter.add_key_event("s", self.apply_auto_scaling)
-        self.plotter.add_key_event("r", self.restore_user_scaling)
-        self.plotter.add_key_event("c", self.clear_glyphs)
-        self.plotter.add_key_event("v", self._toggle_hover_info)
-        self._configure_arrow_keys()
-
-    def _configure_arrow_keys(self):
-        """(Re)bind the arrow keys, which cannot rotate a flat patch."""
-        if getattr(self.plotter, "iren", None) is None:
-            return
-        for key, which, amt in (
-            ("Left", "azimuth", 10),
-            ("Right", "azimuth", -10),
-            ("Up", "elevation", 10),
-            ("Down", "elevation", -10),
-        ):
-            # always clear, so PyVista's own bindings cannot rotate a flat map
-            self.plotter.clear_events_for_key(key)
-            if self._surf != "flat":
-                func = partial(self._rotate_camera, which, amt)
-                self.plotter.add_key_event(key, func)
-
-    def _configure_status_bar(self):
-        self._renderer._status_bar_initialize()
-        self.status_msg = self._renderer._status_bar_add_label(
-            self.default_status_bar_msg, stretch=1, on_click=self.help
-        )
-        self.status_progress = self._renderer._status_bar_add_progress_bar()
-        if self.status_progress is not None:
-            self.status_progress.hide()
 
     def _configure_ui_events(self):
         # The scene publishes these after it has updated itself (see ui_events.py)
@@ -986,7 +1048,7 @@ class _TimeViewerMixin:
             "mpl_canvas",
             "time_actor",
             "act_data_smooth",
-            "_hover_caption",
+            "_time_viewer_ui",
             "widgets",
         ):
             setattr(self, key, None)
@@ -1028,9 +1090,9 @@ class _TimeViewerMixin:
         if "surf" in self.widgets:
             self.widgets["surf"].set_value(self._surf)
         if event.flat_change:  # the arrow keys and some controls differ for 2D
-            self._configure_arrow_keys()
+            self._time_viewer_ui._configure_arrow_keys()
             self._update_flat_widgets()
-            self._configure_help()
+            self._time_viewer_ui._configure_help()
 
     def _sync_colormap_widgets(self, event=None):
         """Show the active overlay's colormap limits in the dock widgets."""
@@ -1505,46 +1567,9 @@ class _TimeViewerMixin:
                 # blitted from the cached background instead of being redrawn
                 self.mpl_canvas.update_blit_artists()
 
-    def _configure_help(self):
-        pairs = [
-            ("?", "Display help window"),
-            ("i", "Toggle interface"),
-            ("s", "Apply auto-scaling"),
-            ("r", "Restore original clim"),
-            ("c", "Clear all traces"),
-            ("v", "Toggle vertex/camera hover info"),
-            ("n", "Shift the time forward by the playback speed"),
-            ("b", "Shift the time backward by the playback speed"),
-            ("Space", "Start/Pause playback"),
-        ]
-        if self._surf == "flat":
-            # a flat map is 2D: the arrow keys are not bound and the camera
-            # uses the rubber-band style rather than rotation
-            mouse_pairs = [
-                ("Middle-click-and-drag", "Pan the view"),
-                ("Right-click-and-drag / scroll", "Zoom the view"),
-            ]
-        else:
-            pairs += [
-                ("Up", "Decrease camera elevation angle"),
-                ("Down", "Increase camera elevation angle"),
-                ("Left", "Decrease camera azimuth angle"),
-                ("Right", "Increase camera azimuth angle"),
-            ]
-            mouse_pairs = [
-                ("Left-click-and-drag", "Rotate the view"),
-                ("Middle-click-and-drag", "Pan the view"),
-                ("Right-click-and-drag / scroll", "Zoom the view"),
-            ]
-        if self.help_canvas is not None:  # rebuilt when the bindings change
-            close = getattr(self.help_canvas, "close", None)
-            if close is not None:
-                close()
-        self.help_canvas = self._renderer._window_get_help_canvas(pairs, mouse_pairs)
-
     def help(self):
         """Display the help window."""
-        self.help_canvas.show()
+        self._time_viewer_ui.help()
 
     def _configure_label_time_course(self):
         from ...label import read_labels_from_annot

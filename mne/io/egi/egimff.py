@@ -309,7 +309,7 @@ def _read_header(input_fname):
 
     time_n = datetime.datetime.strptime(mff_hdr["date"], "%Y-%m-%dT%H:%M:%S.%f%z")
 
-    info = dict(
+    info: dict[str, Any] = dict(
         version=version,
         meas_dt_local=time_n,
         utc_offset=time_n.isoformat()[-6:],  # sHH:MM

@@ -3262,15 +3262,16 @@ def plot_compare_evokeds(
             '"evokeds" must be a dict, list, or instance of '
             f"mne.Evoked; got {type(evokeds).__name__}"
         )
-    evokeds = deepcopy(evokeds)  # avoid modifying dict outside function scope
+    evokeds = evokeds.copy()  # avoid modifying dict outside function scope
     for cond, evoked in evokeds.items():
         _validate_type(cond, "str", "Conditions")
         if isinstance(evoked, Evoked):
             evokeds[cond] = [evoked]  # wrap singleton evokeds in a list
         for evk in evokeds[cond]:
             _validate_type(evk, Evoked, "All evokeds entries ", "Evoked")
-    # ensure same channels and times across all evokeds
-    _check_evokeds_ch_names_times(sum(evokeds.values(), []), inplace=True)
+    # ensure same channels and times across all evokeds (copies only if reordering)
+    checked = iter(_check_evokeds_ch_names_times(sum(evokeds.values(), [])))
+    evokeds = {cond: [next(checked) for _ in evks] for cond, evks in evokeds.items()}
 
     # get some representative info
     conditions = list(evokeds)

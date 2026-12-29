@@ -1296,6 +1296,63 @@ class VolLabel(BaseLabel):
         return f"<VolLabel | {name}{self.name!r} : {len(self.voxel_indices)} voxels>"
 
 
+class SubcorticalSurfLabel(BaseLabel):
+    """A structure of a subcortical surface source space.
+
+    Parameters
+    ----------
+    name : str
+        The name of the structure, e.g., ``"Left-Hippocampus"``.
+    seg_id : int | None
+        The value of the structure in the segmentation. If None (default), it is
+        looked up by ``name`` in the :term:`FreeSurfer LUT`. Use ``0`` for a source
+        space created from a ``surface`` rather than a segmentation.
+    subject : str | None
+        The subject the structure belongs to.
+
+    Attributes
+    ----------
+    name : str
+        The name of the structure.
+    seg_id : int
+        The value of the structure in the segmentation.
+    subject : str | None
+        The subject the structure belongs to.
+
+    See Also
+    --------
+    setup_subcortical_source_space
+
+    Notes
+    -----
+    The label selects all sources of the source space created for this structure
+    by :func:`mne.setup_subcortical_source_space`. Currently, it can be used with
+    :func:`mne.extract_label_time_course`. For a source space ``src`` created from
+    ``label``, the labels of all its structures are
+    ``[SubcorticalSurfLabel(s["seg_name"]) for s in src]``.
+
+    .. versionadded:: 1.14
+    """
+
+    def __init__(self, name, seg_id=None, *, subject=None):
+        _validate_type(name, str, "name")
+        _validate_type(subject, (str, None), "subject")
+        if seg_id is None:
+            lut = read_freesurfer_lut()[0]
+            if name not in lut:
+                raise ValueError(
+                    f"name {name!r} is not in the FreeSurfer LUT, pass seg_id"
+                )
+            seg_id = lut[name]
+        self.name = name
+        self.seg_id = _ensure_int(seg_id, "seg_id")
+        self.subject = subject
+
+    def __repr__(self):  # noqa: D105
+        name = "unknown, " if self.subject is None else self.subject + ", "
+        return f"<SubcorticalSurfLabel | {name}{self.name!r} : {self.seg_id}>"
+
+
 @fill_doc_static("subjects_dir")
 def read_vol_labels(
     subject, segmentation="aseg.mgz", volume_labels=None, *, subjects_dir=None
@@ -2720,25 +2777,32 @@ def labels_to_stc(
 
     Parameters
     ----------
-    labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
+    labels : Label | BiHemiLabel | VolLabel | SubcorticalSurfLabel | list | tuple | str | None
         If using a surface or mixed source space, this should be the
-        :class:`~mne.Label`'s for which to extract the time course.
+        :class:`~mne.Label`'s for which to extract the time course. For mixed source
+        spaces, it can also include :class:`~mne.VolLabel`'s, which select the sources
+        of the volume source spaces in their nearest voxels, and
+        :class:`~mne.SubcorticalSurfLabel`'s, which select the structures of a
+        :func:`mne.setup_subcortical_source_space` source space. If any of these is
+        given, exactly one time course is returned per label.
         If working with whole-brain volume source estimates, this must be a
         :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
         grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
         or a two-element list or tuple of an atlas path and the ``volume_labels`` to
         extract, is deprecated.
 
-        Each structure of a :func:`mne.setup_subcortical_source_space` source space
-        adds one time course after those of the labels, extracted using ``mode`` like
-        a label. Without cortical source spaces, ``labels`` must be ``None``.
+        Otherwise, each structure of a :func:`mne.setup_subcortical_source_space`
+        source space adds one time course after those of the labels, extracted using
+        ``mode`` like a label. Without cortical source spaces, ``labels`` must be
+        ``None``, :class:`~mne.VolLabel`'s or :class:`~mne.SubcorticalSurfLabel`'s.
 
         .. versionchanged:: 0.21.0
            Support for volume source estimates.
 
         .. versionchanged:: 1.14
-           Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
-           Atlas paths and (atlas, volume_labels) pairs are deprecated.
+           Support for subcortical surface source spaces, :class:`~mne.VolLabel` and
+           :class:`~mne.SubcorticalSurfLabel`. Atlas paths and (atlas, volume_labels)
+           pairs are deprecated.
     values : ndarray, shape (n_labels, ...)
         The values in each label. Can be 1D or 2D.
     tmin : float
@@ -2751,7 +2815,8 @@ def labels_to_stc(
         The source spaces for the source time courses.
         Can be omitted if using a surface source space, in which case
         the label vertices will determine the output STC vertices.
-        Required if using a volumetric source space.
+        Required if using a volumetric source space. Mixed source spaces are
+        not supported.
 
         .. versionadded:: 0.22
     verbose : bool | str | int | None
@@ -2774,7 +2839,7 @@ def labels_to_stc(
     Vertices that appear in more than one label will be averaged.
 
     .. versionadded:: 0.18
-    """
+    """  # noqa: E501
     values = np.array(values, float)
     if values.ndim == 1:
         values = values[:, np.newaxis]
