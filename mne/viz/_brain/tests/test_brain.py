@@ -1339,12 +1339,12 @@ def test_brain_time_viewer(renderer_interactive_pyvistaqt, pixel_ratio, brain_gc
         _assert_view_allclose(brain, r_, d_, a_, e_, f_)
     got_view = np.array(brain.get_view()[:4], float)
     assert_allclose(got_view, want_view, rtol=1e-5, atol=1e-6)
-    brain._rotate_camera("azimuth", 15)
+    brain._time_viewer_ui._rotate_camera("azimuth", 15)
     want_view[2] += 15
     got_view = np.array(brain.get_view()[:4], float)
     # roll changes when you adjust these because of the affine
     assert_allclose(got_view[1:], want_view[1:], rtol=1e-5, atol=1e-6)
-    brain._rotate_camera("elevation", 15)
+    brain._time_viewer_ui._rotate_camera("elevation", 15)
     want_view[3] += 15
     got_view = np.array(brain.get_view()[:4], float)
     assert_allclose(got_view[1:], want_view[1:], rtol=1e-5, atol=1e-6)
@@ -1357,14 +1357,14 @@ def test_brain_time_viewer(renderer_interactive_pyvistaqt, pixel_ratio, brain_gc
     brain.restore_user_scaling()
     brain.reset()
 
-    assert brain.help_canvas is not None
-    assert not brain.help_canvas.isVisible()
+    assert brain._time_viewer_ui.help_canvas is not None
+    assert not brain._time_viewer_ui.help_canvas.isVisible()
     brain.help()
-    assert brain.help_canvas.isVisible()
-    brain.help_canvas.hide()
-    assert not brain.help_canvas.isVisible()
-    brain.status_msg.widget.mousePressEvent(None)
-    assert brain.help_canvas.isVisible()
+    assert brain._time_viewer_ui.help_canvas.isVisible()
+    brain._time_viewer_ui.help_canvas.hide()
+    assert not brain._time_viewer_ui.help_canvas.isVisible()
+    brain._time_viewer_ui.status_msg.widget.mousePressEvent(None)
+    assert brain._time_viewer_ui.help_canvas.isVisible()
 
     # screenshot
     # Need to turn the interface back on otherwise the window is too wide

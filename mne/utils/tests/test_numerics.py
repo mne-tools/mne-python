@@ -42,6 +42,7 @@ from mne.utils import (
     object_hash,
     object_size,
     random_permutation,
+    split_list,
     sum_squared,
 )
 from mne.utils.numerics import _LRU_CACHE_MAXSIZES, _LRU_CACHES
@@ -639,3 +640,8 @@ def test_replace_md5(tmp_path):
     _replace_md5(str(new))
     assert old.read_text() == "abcde"
     assert not new.is_file()
+
+
+def test_split_list():
+    """Test split_list."""
+    assert list(split_list([1, 2, 3, 4, 5], 2)) == [[1, 2], [3, 4, 5]]
