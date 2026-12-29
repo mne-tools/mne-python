@@ -81,7 +81,7 @@ _BUILTIN_STANDARD_MONTAGES = [
     _BuiltinStandardMontage(
         name="fsaverage_1010",
         description="Electrodes are named according to the international 10-10 system "
-        "and positioned on the fsaverage head model (70+3 locations)",
+        "and positioned on the fsaverage head model (84+3 locations)",
     ),
     _BuiltinStandardMontage(
         name="fsaverage_1020",
@@ -218,7 +218,7 @@ _BUILTIN_STANDARD_MONTAGES = [
     _BuiltinStandardMontage(
         name="spherical_1010",
         description="10–10 electrode names and locations using a spherical head model"
-        " (70+3 locations)",
+        " (84+3 locations)",
     ),
     _BuiltinStandardMontage(
         name="spherical_1020",

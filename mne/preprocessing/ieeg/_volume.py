@@ -6,7 +6,11 @@ import numpy as np
 
 from ...channels import DigMontage, make_dig_montage
 from ...surface import _voxel_neighbors
-from ...transforms import Transform, _frame_to_str, apply_trans
+from ...transforms import (
+    _apply_volume_registration_to_points,
+    _frame_to_str,
+    apply_trans,
+)
 from ...utils import (
     _check_option,
     _pl,
@@ -82,33 +86,9 @@ def warp_montage(montage, moving, static, reg_affine, sdr_morph, verbose=None):
     ch_names = list(ch_dict["ch_pos"].keys())
     ch_coords = np.array([ch_dict["ch_pos"][name] for name in ch_names])
 
-    ch_coords = apply_trans(  # convert to moving voxel space
-        np.linalg.inv(moving_mgh.header.get_vox2ras_tkr()), ch_coords * 1000
+    ch_coords = _apply_volume_registration_to_points(
+        ch_coords, moving_mgh, static_mgh, reg_affine, sdr_morph
     )
-    # next, to moving scanner RAS
-    ch_coords = apply_trans(moving_mgh.header.get_vox2ras(), ch_coords)
-
-    # now, apply reg_affine
-    ch_coords = apply_trans(
-        Transform(  # to static ras
-            fro="ras", to="ras", trans=np.linalg.inv(reg_affine)
-        ),
-        ch_coords,
-    )
-
-    # now, apply SDR morph
-    if sdr_morph is not None:
-        ch_coords = sdr_morph.transform_points(
-            ch_coords,
-            coord2world=sdr_morph.domain_grid2world,
-            world2coord=sdr_morph.domain_world2grid,
-        )
-
-    # back to voxels but now for the static image
-    ch_coords = apply_trans(np.linalg.inv(static_mgh.header.get_vox2ras()), ch_coords)
-
-    # finally, back to surface RAS
-    ch_coords = apply_trans(static_mgh.header.get_vox2ras_tkr(), ch_coords) / 1000
 
     # make warped montage
     montage_warped = make_dig_montage(dict(zip(ch_names, ch_coords)), coord_frame="mri")

@@ -246,13 +246,17 @@ def test_nirx_missing_warn():
 
 @requires_testing_data
 def test_nirx_missing_evt(tmp_path):
-    """Test reading NIRX files when missing data."""
+    """Test reading NIRX files when event file has a blank line or is missing."""
     copytree_rw(fname_nirx_15_2_short, str(tmp_path) + "/data/")
+    fname = tmp_path / "data" / "NIRS-2019-08-23_001.hdr"
+    with open(fname.with_suffix(".evt"), "a") as fid:
+        fid.write("\n")
+    raw = read_raw_nirx(fname)
+    assert_array_equal(raw.annotations.description, ["3.0", "2.0", "1.0"])
     os.rename(
         tmp_path / "data" / "NIRS-2019-08-23_001.evt",
         tmp_path / "data" / "NIRS-2019-08-23_001.xxx",
     )
-    fname = tmp_path / "data" / "NIRS-2019-08-23_001.hdr"
     raw = read_raw_nirx(fname, preload=True)
     assert raw.annotations.onset.shape == (0,)
 
