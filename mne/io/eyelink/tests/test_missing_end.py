@@ -63,3 +63,42 @@ def test_missing_end(tmp_path, sfreq, calibration, missing):
         )
     assert actual._raw_extras[0]["n_blocks"] == 3
     assert_array_equal(np.isfinite(actual.get_data()).sum(axis=1), [300, 300, 300])
+
+
+@pytest.mark.parametrize("eyes", ["LEFT", "LEFT RIGHT"])
+@pytest.mark.parametrize(
+    "tail, keep",
+    [
+        ("21", False),
+        ("2100 600 4", False),
+        ("EFIX L 2000", False),
+        ("2100 600 400 1000", True),
+        ("2100 600 400 .", True),
+    ],
+)
+def test_missing_end_trailing_line(tmp_path, eyes, tail, keep):
+    """Keep complete samples when the file ends without a newline."""
+    pytest.importorskip("pandas")
+    path = tmp_path / "truncated.asc"
+    extra = " 610 410 900" if eyes == "LEFT RIGHT" else ""
+    lines = [
+        f"START 2000 {eyes} SAMPLES EVENTS",
+        "PUPIL AREA",
+        f"EVENTS GAZE {eyes} RATE 1000",
+        f"SAMPLES GAZE {eyes} RATE 1000",
+        "2098 598 400 1000" + extra,
+        "2099 599 400 1000" + extra,
+    ]
+    if keep:
+        tail += extra
+    elif extra and tail == "2100 600 4":
+        tail = "2100 600 400 1000 610 4"
+    path.write_text("\n".join([*lines, tail]))
+    with pytest.warns(RuntimeWarning) as caught:
+        raw = read_raw_eyelink(path, create_annotations=False)
+    assert any("missing an END marker" in str(w.message) for w in caught)
+    assert sum("incomplete final" in str(w.message) for w in caught) == int(not keep)
+    expected = [[598, 400, 1000], [599, 400, 1000]]
+    if keep:
+        expected.append([600, 400, np.nan if "." in tail else 1000])
+    assert_array_equal(raw.get_data()[:3].T, expected)

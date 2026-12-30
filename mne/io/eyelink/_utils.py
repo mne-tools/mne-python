@@ -193,6 +193,19 @@ def _parse_recording_blocks(fname):
                         _finalize_recording_block(current_block, data_blocks)
                         is_recording_block = False
         if is_recording_block:
+            # A file cut mid-line may end with only part of a sample or event.
+            if tokens and not line.endswith("\n"):
+                events = current_block["events"]
+                if tokens[0][0].isnumeric() and events["SAMPLES"]:
+                    # Require a timestamp and x, y, pupil for each recorded eye.
+                    rec_info = events["SAMPLES"][0]
+                    binocular = "LEFT" in rec_info and "RIGHT" in rec_info
+                    if len(tokens) < (7 if binocular else 4):
+                        current_block["samples"].pop()
+                        warn("Ignoring an incomplete final EyeLink sample.")
+                elif tokens[0] in ("EFIX", "ESACC", "EBLINK") and len(tokens) < 5:
+                    events[tokens[0]].pop()
+                    warn("Ignoring an incomplete final EyeLink event.")
             _recover_incomplete_block(current_block, data_blocks)
 
         if not data_blocks:  # no samples parsed
