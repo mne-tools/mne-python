@@ -381,6 +381,10 @@ class SSD(_GEDTransformer):
         -------
         X : array, shape ([n_epochs, ]n_channels, n_times)
             The processed data.
+
+        References
+        ----------
+        .. footbibliography::
         """
         X_ssd = self.transform(X)
         pick_patterns = self.patterns_[: self.n_components].T

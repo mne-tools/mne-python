@@ -2611,6 +2611,10 @@ def cluster_test(
     no supra-threshold neighbors forms its own cluster.
 
     .. versionadded:: 1.13
+
+    References
+    ----------
+    .. footbibliography::
     """
     # parse formula
     pd = _soft_import("pandas", purpose="clustering from a DataFrame")

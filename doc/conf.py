@@ -114,6 +114,7 @@ extensions = [
     "sphinx.ext.coverage",
     "sphinx.ext.doctest",
     "sphinx.ext.graphviz",
+    "sphinx.ext.imgconverter",  # SVG -> PNG for builders that need it (latex)
     "sphinx.ext.intersphinx",
     "sphinx.ext.linkcode",
     "sphinx.ext.mathjax",
@@ -1277,15 +1278,25 @@ plot_rcparams = {
 # Grouping the document tree into LaTeX files. List of tuples
 # (source start file, target name, title, author, documentclass
 # [howto/manual]).
-latex_documents = []
+latex_documents = [
+    (
+        "index",
+        "MNE-Python.tex",
+        "MNE-Python Documentation",
+        "MNE-Python developers",
+        "manual",
+    ),
+]
 
 # The name of an image file (relative to this directory) to place at the top of
 # the title page.
-latex_logo = "_static/logo.png"
+latex_logo = "../mne/icons/mne_splash.png"
 
 # For "manual" documents, if this is true, then toplevel headings are parts,
 # not chapters.
 latex_toplevel_sectioning = "part"
+
+latex_engine = "xelatex"
 
 # -- Warnings management -----------------------------------------------------
 reset_warnings(None, None)
@@ -1752,6 +1763,19 @@ def rstjinja(app, docname, source):
         source[0] = jinja2.Template(source[0]).render(app.config.html_context)
 
 
+def check_footcites(app, doctree):
+    """Warn if a page has a :footcite: with no footbibliography after it."""
+    # sphinxcontrib-bibtex queues footnotes here until a footbibliography directive
+    # inserts them. The HTML builder does not complain about any that are left over.
+    keys = app.env.temp_data.get("bibtex_foot_new_refs")
+    if keys:
+        sphinx_logger.warning(
+            "footcite without a subsequent footbibliography directive: %s",
+            ", ".join(sorted(keys)),
+            location=app.env.docname,
+        )
+
+
 def set_toc_level(app, pagename, templatename, context, doctree):
     """Show the auto-generated related-software subsections in the right sidebar."""
     if pagename == "install/mne_tools_suite":
@@ -1775,6 +1799,7 @@ def setup(app):
     app.connect("build-finished", make_custom_redirects)
     app.connect("build-finished", make_version)
     app.connect("source-read", rstjinja)
+    app.connect("doctree-read", check_footcites)
     if build_jupyterlite:
         app.connect("source-read", strip_lite_badge)
         # after sphinx-gallery's own config-inited handler

@@ -1878,9 +1878,7 @@ class Evoked(
 
         References
         ----------
-        .. [1] Engemann D. and Gramfort A. (2015) Automated model selection in
-               covariance estimation and spatial whitening of MEG and EEG
-               signals, vol. 108, 328-342, NeuroImage.
+        .. footbibliography::
         """  # noqa: E501
         from .viz.evoked import plot_evoked_white
 
@@ -3004,6 +3002,10 @@ class Evoked(
         This method exists to support legacy code; for new code the preferred
         idiom is ``inst.compute_psd().plot()`` (where ``inst`` is an instance
         of :class:`~mne.io.Raw`, :class:`~mne.Epochs`, or :class:`~mne.Evoked`).
+
+        References
+        ----------
+        .. footbibliography::
         """  # noqa: E501
         return super().plot_psd(
             fmin=fmin,
