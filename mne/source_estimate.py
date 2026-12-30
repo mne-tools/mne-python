@@ -807,6 +807,10 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         See :footcite:`BrkicEtAl2023` for a comparison of label summarization methods for
         connectivity estimation, including sign-flipped averaging and the first principal
         component (without evaluating the effect of the sign flip itself).
+
+        References
+        ----------
+        .. footbibliography::
         """  # noqa: E501
         return extract_label_time_course(
             self,
@@ -3873,6 +3877,10 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
         See :footcite:`BrkicEtAl2023` for a comparison of label summarization methods for
         connectivity estimation, including sign-flipped averaging and the first principal
         component (without evaluating the effect of the sign flip itself).
+
+        References
+        ----------
+        .. footbibliography::
         """  # noqa: E501
         return extract_label_time_course(
             self,
