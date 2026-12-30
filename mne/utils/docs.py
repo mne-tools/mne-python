@@ -1353,7 +1353,8 @@ Valid values for ``mode`` are:
 - ``'mean'``
     Average across vertices at each time point within each label. Ignores
     orientation of sources for standard source estimates, which varies
-    across the cortical surface, which can lead to cancellation.
+    across the cortical surface, which can lead to cancellation
+    :footcite:`AhlforsEtAl2010`.
     Vector source estimates are always in XYZ / RAS orientation, and are thus
     already geometrically aligned.
 - ``'mean_flip'``
@@ -1390,6 +1391,18 @@ Valid values for ``mode`` are:
 
 The only modes that work for vector and volume source estimates are ``'mean'``,
 ``'max'``, and ``'auto'``.
+
+.. warning::
+    The sign flips assume that sources are oriented along the surface normals. This
+    holds for beamformer source estimates computed with ``pick_ori="normal"``, but not
+    necessarily for ``pick_ori="max-power"``, where orientations can be far from
+    normal. In that case ``'mean_flip'`` (and thus ``'auto'``) can flip the wrong
+    vertices and cause cancellation, and the overall sign from ``'pca_flip'`` can be
+    unreliable, though its relative vertex weights do not depend on the normals.
+
+See :footcite:`BrkicEtAl2023` for a comparison of label summarization methods for
+connectivity estimation, including sign-flipped averaging and the first principal
+component (without evaluating the effect of the sign flip itself).
 """
 
 docdict["emit_warning"] = """
@@ -3586,7 +3599,9 @@ pick_ori : None | str
         Filters are computed for the orientation tangential to the
         cortical surface.
     - ``'max-power'``
-        Filters are computed for the orientation that maximizes power.
+        Filters are computed for the orientation that maximizes power
+        :footcite:`WestnerEtAl2022`. The sign of each orientation is chosen to be
+        within 90° of the source space normal.
 """
 
 docdict["pick_ori_novec"] = (

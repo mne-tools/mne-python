@@ -45,6 +45,7 @@ from mne.datasets import testing
 from mne.minimum_norm import apply_inverse, make_inverse_operator
 from mne.minimum_norm.tests.test_inverse import _assert_free_ori_match
 from mne.simulation import simulate_evoked
+from mne.source_space._source_space import _get_src_nn
 from mne.transforms import apply_trans, invert_transform
 from mne.utils import _record_warnings, catch_logging, object_diff
 
@@ -1048,6 +1049,8 @@ def test_orientation_max_power(
     nn = apply_trans(invert_transform(fwd["mri_head_t"]), nn, move=False)
     assert_allclose(np.linalg.norm(nn, axis=1), 1, atol=1e-6)
     assert_allclose(np.linalg.norm(ori, axis=1), 1, atol=1e-12)
+    patch_nn = np.concatenate([_get_src_nn(s) for s in fwd["src"]])
+    assert (np.sum(patch_nn * ori, axis=1) >= 0).all()  # signs match the normals
     dots = np.abs((nn[mask] * ori[mask]).sum(-1))
     assert_array_less(dots, 1)
     assert_array_less(0, dots)
