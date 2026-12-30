@@ -96,7 +96,7 @@ _aspect_dict = {
     "squid_modulation_upper_bound": FIFF.FIFFV_ASPECT_IFII_HIGH,
     "squid_gate_setting": FIFF.FIFFV_ASPECT_GATE,
 }
-_aspect_rev = {val: key for key, val in _aspect_dict.items()}
+_aspect_rev: dict[int, str] = {val: key for key, val in _aspect_dict.items()}
 
 
 @fill_doc_static("verbose", "info_not_none")
@@ -3282,7 +3282,7 @@ def _get_entries(fid, evoked_node, allow_maxshield=False):
     if len(comments) != len(aspect_kinds) or len(comments) == 0:
         fid.close()
         raise ValueError("Dataset names in FIF file could not be found.")
-    t = [_aspect_rev[a] for a in aspect_kinds]
+    t = [_aspect_rev[a] for a in aspect_kinds.tolist()]
     t = ['"' + c + '" (' + tt + ")" for tt, c in zip(t, comments)]
     t = "\n".join(t)
     return comments, aspect_kinds, t

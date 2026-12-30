@@ -19,6 +19,7 @@ from mne import Epochs, create_info
 from mne._fiff.pick import _DATA_CH_TYPES_SPLIT
 from mne.cuda import _fft_hilbert
 from mne.filter import (
+    _get_zoom,
     _length_factors,
     _overlap_add_filter,
     _resample_stim_channels,
@@ -399,6 +400,14 @@ def test_notch_filters(method, filter_length, line_freq, tol, offset):
     # and other frequencies should be mostly untouched (FIR removes a band)
     err = np.sqrt(np.mean((b - noise) ** 2))
     assert err < (0.1 if method == "spectrum_fit" else 0.2), err
+
+
+def test_spectrum_fit_zoom():
+    """Test that the series used to refine line frequencies is accurate."""
+    n_times, n_fft = 1000, 4000
+    powers, coefs = _get_zoom(n_times, n_fft, 201)
+    phases = np.outer(np.arange(n_times), np.linspace(-1, 1, 201)) / n_fft
+    assert_allclose(powers @ coefs, np.exp(-2j * np.pi * phases), atol=1e-11)
 
 
 # TODO VERSION: Remove in v1.15 when notch_widths=None no longer warns
