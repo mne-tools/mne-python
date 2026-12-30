@@ -3264,13 +3264,19 @@ class BaseRaw(
         if annotations.orig_time is None:
             annotations.onset -= self.first_samp / self.info["sfreq"]
         self.set_annotations(annotations)
+        onsets = []
         for edge_samp in edge_samps:
             onset = _sync_onset(self, edge_samp / self.info["sfreq"], True)
             logger.debug(
                 f"Marking edge at {edge_samp} samples (maps to {onset:0.3f} sec)"
             )
-            self.annotations.append(onset, 0.0, "BAD boundary")
-            self.annotations.append(onset, 0.0, "EDGE boundary")
+            onsets.append(onset)
+        if onsets:
+            self.annotations.append(
+                np.repeat(onsets, 2),
+                0.0,
+                ["BAD boundary", "EDGE boundary"] * len(onsets),
+            )
         if not (
             len(self._first_samps)
             == len(self._last_samps)
