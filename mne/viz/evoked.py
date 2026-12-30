@@ -1866,9 +1866,7 @@ def plot_evoked_white(
 
     References
     ----------
-    .. [1] Engemann D. and Gramfort A. (2015) Automated model selection in
-           covariance estimation and spatial whitening of MEG and EEG
-           signals, vol. 108, 328-342, NeuroImage.
+    .. footbibliography::
     """  # noqa: E501
     import matplotlib.pyplot as plt
 
