@@ -1,0 +1,1 @@
+Improved the performance of :meth:`mne.io.Raw.append` when concatenating multiple recordings by batching boundary annotation insertion, by `Vivin Anitha Thambidurai`_.
