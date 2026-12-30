@@ -80,7 +80,8 @@ class _BrainScraper:
 
                 # Out to sphinx-gallery:
                 #
-                # 1. A static image but hide it (useful for carousel)
+                # 1. A static image but hide it (useful for carousel). Only for HTML
+                #    because other builders ignore the class and would show it.
                 if animation.FFMpegWriter.isAvailable():
                     writer = "ffmpeg"
                 elif animation.ImageMagickWriter.isAvailable():
@@ -92,7 +93,10 @@ class _BrainScraper:
                 anim.save(static_fname, writer=writer, dpi=dpi)
                 rel_fname = op.relpath(static_fname, gallery_conf["src_dir"])
                 rel_fname = rel_fname.replace(os.sep, "/").lstrip("/")
-                rst += f"\n.. image:: /{rel_fname}\n    :class: hidden\n"
+                rst += (
+                    "\n.. only:: html\n"
+                    f"\n    .. image:: /{rel_fname}\n        :class: hidden\n"
+                )
 
                 # 2. An animation that will be embedded and visible
                 block_vars["example_globals"]["_brain_anim_"] = anim
