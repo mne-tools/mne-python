@@ -4065,6 +4065,19 @@ reject_by_annotation : bool
     rejected. If ``False``, no rejection based on annotations is performed.
 """
 
+docdict["reject_by_annotation_epochs_channels"] = """
+reject_by_annotation : bool | "all_channels"
+    Whether to reject based on annotations. If ``True`` (default), epochs
+    overlapping with segments whose description begins with ``'bad'`` are
+    rejected. If ``False``, no rejection based on annotations is performed.
+    If ``"all_channels"``, epochs overlapping with a channel-specific bad
+    annotation are kept as long as at least one picked channel is not marked
+    as bad.
+
+    .. versionchanged:: 1.14
+       Added support for ``"all_channels"``.
+"""
+
 docdict["reject_by_annotation_psd"] = """\
 reject_by_annotation : bool
     Whether to omit bad spans of data before spectral estimation. If

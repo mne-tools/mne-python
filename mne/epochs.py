@@ -5016,7 +5016,7 @@ def _events_from_annotations(raw, events, event_id, annotations, on_missing):
     "epochs_reject_tmin_tmax",
     "detrend_epochs",
     "on_missing_epochs",
-    "reject_by_annotation_epochs",
+    "reject_by_annotation_epochs_channels",
     "metadata_epochs",
     "event_repeated_epochs",
     "on_outside_epochs",
@@ -5174,10 +5174,16 @@ class Epochs(BaseEpochs):
         .. note::
            If none of the event ids are found in the data, an error will be
            automatically generated irrespective of this parameter.
-    reject_by_annotation : bool
+    reject_by_annotation : bool | "all_channels"
         Whether to reject based on annotations. If ``True`` (default), epochs
         overlapping with segments whose description begins with ``'bad'`` are
         rejected. If ``False``, no rejection based on annotations is performed.
+        If ``"all_channels"``, epochs overlapping with a channel-specific bad
+        annotation are kept as long as at least one picked channel is not marked
+        as bad.
+
+        .. versionchanged:: 1.14
+           Added support for ``"all_channels"``.
     metadata : instance of pandas.DataFrame | None
         A :class:`pandas.DataFrame` specifying metadata about each epoch.
         If not ``None``, ``len(metadata)`` must equal ``len(events)``. For
@@ -5309,7 +5315,7 @@ class Epochs(BaseEpochs):
         reject_tmax: float | None = None,
         detrend: int | None = None,
         on_missing: Literal["raise", "warn", "ignore"] = "raise",
-        reject_by_annotation: bool = True,
+        reject_by_annotation: bool | Literal["all_channels"] = True,
         metadata: "DataFrame | None" = None,
         event_repeated: str = "error",
         *,
@@ -5328,6 +5334,13 @@ class Epochs(BaseEpochs):
         # proj is on when applied in Raw
         proj = proj or raw.proj
 
+        if isinstance(reject_by_annotation, str):
+            _check_option(
+                "reject_by_annotation",
+                reject_by_annotation,
+                ("all_channels",),
+                extra="when a string",
+            )
         self.reject_by_annotation = reject_by_annotation
 
         # keep track of original sfreq (needed for annotations)
@@ -7061,12 +7074,12 @@ def average_movements(
     return (evoked, mapping) if return_mapping else evoked
 
 
-@verbose_static("reject_by_annotation_epochs", "proj_epochs")
+@verbose_static("reject_by_annotation_epochs_channels", "proj_epochs")
 def make_fixed_length_epochs(
     raw: "BaseRaw",
     duration: float = 1.0,
     preload: bool = False,
-    reject_by_annotation: bool = True,
+    reject_by_annotation: bool | Literal["all_channels"] = True,
     proj: bool | Literal["delayed"] = True,
     overlap: float = 0.0,
     id: int = 1,  # noqa: A002
@@ -7083,10 +7096,16 @@ def make_fixed_length_epochs(
     preload : bool
         Load all epochs from disk when creating the object or wait before
         accessing each epoch (more memory efficient but can be slower).
-    reject_by_annotation : bool
+    reject_by_annotation : bool | "all_channels"
         Whether to reject based on annotations. If ``True`` (default), epochs
         overlapping with segments whose description begins with ``'bad'`` are
         rejected. If ``False``, no rejection based on annotations is performed.
+        If ``"all_channels"``, epochs overlapping with a channel-specific bad
+        annotation are kept as long as at least one picked channel is not marked
+        as bad.
+
+        .. versionchanged:: 1.14
+           Added support for ``"all_channels"``.
 
         .. versionadded:: 0.21.0
     proj : bool | 'delayed'

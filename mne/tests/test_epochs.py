@@ -819,6 +819,30 @@ def test_reject():
         assert "is a noop" in log
 
 
+@pytest.mark.parametrize(
+    "option, picks, dropped",
+    [
+        (True, None, ["BAD_all", "BAD_a", "BAD_ab"]),
+        ("all_channels", None, ["BAD_all", "BAD_ab"]),
+        ("all_channels", ["a"], ["BAD_all", "BAD_a", "BAD_ab"]),
+        ("all_channels", ["b"], ["BAD_all", "BAD_ab"]),
+    ],
+)
+def test_reject_by_annotation_all_channels(option, picks, dropped):
+    """Test keeping epochs with channel-specific bad annotations."""
+    raw = RawArray(np.zeros((2, 1000)), create_info(["a", "b"], 100.0, "eeg"))
+    names = ["BAD_all", "BAD_a", "BAD_ab"]
+    raw.set_annotations(
+        Annotations([1, 3, 5], 0.1, names, ch_names=[[], ["a"], ["a", "b"]])
+    )
+    events = np.array([[100, 0, 1], [300, 0, 1], [500, 0, 1], [700, 0, 1]])
+    kwargs = dict(tmin=0, tmax=0.2, baseline=None, preload=True, picks=picks)
+    epochs = Epochs(raw, events, reject_by_annotation=option, **kwargs)
+    assert [log[0] for log in epochs.drop_log if log] == dropped
+    with pytest.raises(ValueError, match="Invalid value for the 'reject_by_annot"):
+        Epochs(raw, events, reject_by_annotation="foo", **kwargs)
+
+
 def test_reject_by_annotations_reject_tmin_reject_tmax():
     """Test reject_by_annotations with reject_tmin and reject_tmax defined."""
     # 10 seconds of data, event at 2s, bad segment from 1s to 1.5s
