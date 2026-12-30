@@ -657,7 +657,7 @@ def test_surface_controls(renderer_interactive_pyvistaqt, brain_gc):
     assert not np.allclose(mesh._current_colors, old_colors)
 
     old_coords = brain.geo["lh"].coords.copy()
-    sphere = next(iter(brain._picked_points.values()))[0]
+    sphere = next(iter(brain._time_viewer_ui._picked_points.values()))[0]
     vertex_id = sphere["vertex_id"]
     old_center = np.array(sphere["mesh"].center)
 
@@ -1296,8 +1296,8 @@ def test_brain_time_viewer(renderer_interactive_pyvistaqt, pixel_ratio, brain_gc
         brain_kwargs=dict(silhouette=dict(decimate="ico5")),
     )
     # test sub routines when show_traces=False
-    brain._on_pick(None, None)
-    brain._configure_vertex_time_course()
+    brain._time_viewer_ui._on_pick(None, None)
+    brain._time_viewer_ui._configure_vertex_time_course()
     brain._time_viewer_ui._configure_label_time_course()
     brain.setup_time_viewer()  # for coverage
     brain.set_time(1)
@@ -1497,7 +1497,7 @@ def test_brain_traces_basic(renderer_interactive_pyvistaqt, hemi, src, brain_gc)
             cell_id = rng.integers(0, current_mesh.n_cells)
             test_picker = TstVTKPicker(current_mesh, cell_id, current_hemi, brain)
             assert len(brain._time_viewer_ui._picked_patches[current_hemi]) == 0
-            brain._on_pick(test_picker, None)
+            brain._time_viewer_ui._on_pick(test_picker, None)
             assert len(brain._time_viewer_ui._picked_patches[current_hemi]) == 1
             for label_id in list(brain._time_viewer_ui._picked_patches[current_hemi]):
                 label = brain._annotation_labels[current_hemi][label_id]
@@ -1505,9 +1505,9 @@ def test_brain_traces_basic(renderer_interactive_pyvistaqt, hemi, src, brain_gc)
             brain.widgets["extract_mode"].set_value("mean")
             brain.clear_glyphs()
             assert len(brain._time_viewer_ui._picked_patches[current_hemi]) == 0
-            brain._on_pick(test_picker, None)  # picked and added
+            brain._time_viewer_ui._on_pick(test_picker, None)  # picked and added
             assert len(brain._time_viewer_ui._picked_patches[current_hemi]) == 1
-            brain._on_pick(test_picker, None)  # picked again so removed
+            brain._time_viewer_ui._on_pick(test_picker, None)  # picked again so removed
             assert len(brain._time_viewer_ui._picked_patches[current_hemi]) == 0
         # test switching from 'label' to 'vertex'
         brain.widgets["annotation"].set_value("None")
@@ -1559,7 +1559,7 @@ def test_brain_traces_vertex(
     )
     assert brain.show_traces
     assert brain.traces_mode == "vertex"
-    assert hasattr(brain, "_picked_points")
+    assert hasattr(brain._time_viewer_ui, "_picked_points")
     assert brain._scalar_bar.GetNumberOfLabels() == 3
 
     # add foci should work for 'lh', 'rh' and 'vol'
@@ -1569,7 +1569,7 @@ def test_brain_traces_vertex(
 
     # test points picked by default
     picked_points = brain.get_picked_points()
-    spheres = sum(brain._picked_points.values(), list())
+    spheres = sum(brain._time_viewer_ui._picked_points.values(), list())
     for current_hemi in hemi_str:
         assert len(picked_points[current_hemi]) == 1
     n_spheres = len(hemi_str)
@@ -1587,7 +1587,7 @@ def test_brain_traces_vertex(
         brain.widgets["annotation"].set_value("None")
     # test removing points
     brain.clear_glyphs()
-    spheres = sum(brain._picked_points.values(), list())
+    spheres = sum(brain._time_viewer_ui._picked_points.values(), list())
     assert len(spheres) == 0
     picked_points = brain.get_picked_points()
     for key in ("lh", "rh", "vol"):
@@ -1606,17 +1606,17 @@ def test_brain_traces_vertex(
             current_mesh = brain.layered_meshes[current_hemi]._polydata
             cell_id = rng.integers(0, current_mesh.n_cells)
         test_picker = TstVTKPicker(None, None, current_hemi, brain)
-        assert brain._on_pick(test_picker, None) is None
+        assert brain._time_viewer_ui._on_pick(test_picker, None) is None
         test_picker = TstVTKPicker(current_mesh, cell_id, current_hemi, brain)
         assert cell_id == test_picker.cell_id
         assert test_picker.point_id is None
-        brain._on_pick(test_picker, None)
-        brain._on_pick(test_picker, None)
+        brain._time_viewer_ui._on_pick(test_picker, None)
+        brain._time_viewer_ui._on_pick(test_picker, None)
         assert test_picker.point_id is not None
         picked_points = brain.get_picked_points()
         assert len(picked_points[current_hemi]) == 1
         assert picked_points[current_hemi][0] == test_picker.point_id
-        spheres = sum(brain._picked_points.values(), list())
+        spheres = sum(brain._time_viewer_ui._picked_points.values(), list())
         assert len(spheres) > 0
         sphere = spheres[-1]
         vertex_id = sphere["vertex_id"]
@@ -1645,8 +1645,8 @@ def test_brain_traces_vertex(
         # remove the sphere by clicking in its vicinity
         old_len = len(spheres)
         test_picker._actors = [s["actor"] for s in spheres]
-        brain._on_pick(test_picker, None)
-        spheres = sum(brain._picked_points.values(), list())
+        brain._time_viewer_ui._on_pick(test_picker, None)
+        spheres = sum(brain._time_viewer_ui._picked_points.values(), list())
         assert len(spheres) < old_len
 
     if src == "vector":
@@ -1728,7 +1728,9 @@ def test_brain_native_trace_list(renderer_interactive_pyvistaqt, brain_gc):
         ln for ln in row_lines if brain._trace_meta.get(ln, (None,))[0] == "lh"
     )
     peak_row = rows.itemAt(row_lines.index(peak_line)).widget()
-    assert row_text(peak_row) == f"Peak (LH) {brain._peak_vertices['lh']}"
+    assert (
+        row_text(peak_row) == f"Peak (LH) {brain._time_viewer_ui._peak_vertices['lh']}"
+    )
     assert row_text(peak_row) != peak_line.get_label()
 
     # picking a new vertex should grow the sidebar to match, and the new
@@ -1757,7 +1759,11 @@ def test_brain_native_trace_list(renderer_interactive_pyvistaqt, brain_gc):
     row._on_toggle()
     assert not line.get_visible()
     assert rows.itemAt(rows.count() - 1).widget() is row  # not rebuilt
-    sphere = next(s[0] for s in brain._picked_points.values() if s[0]["line"] is line)
+    sphere = next(
+        s[0]
+        for s in brain._time_viewer_ui._picked_points.values()
+        if s[0]["line"] is line
+    )
     assert not sphere["actor"].GetVisibility()
     row._on_toggle()
     assert line.get_visible()
@@ -1794,7 +1800,7 @@ def test_brain_native_trace_list(renderer_interactive_pyvistaqt, brain_gc):
     brain.widgets["annotation"].set_value("aparc")
     brain.widgets["annotation"].set_value("None")
     assert [ln.get_color() for ln in brain.rms] == rms_colors
-    new_peak_line = next(iter(brain._picked_points.values()))[0]["line"]
+    new_peak_line = next(iter(brain._time_viewer_ui._picked_points.values()))[0]["line"]
     assert new_peak_line.get_color() == peak_color
 
     # the auto-picked "Peak" trace must follow the active overlay; use
@@ -1803,12 +1809,12 @@ def test_brain_native_trace_list(renderer_interactive_pyvistaqt, brain_gc):
     # effect of the smoothing spin box changing (regression: add_data updated
     # the data_key widget before set_data_smoothing, crashing on decimated
     # overlays)
-    peak1 = brain._peak_vertices["lh"]
+    peak1 = brain._time_viewer_ui._peak_vertices["lh"]
     vertices2 = brain._all_data["data"].hemis["lh"].vertices
     peak2 = int(vertices2[-1] if peak1 != vertices2[-1] else vertices2[-2])
     manual_vertex = next(v for v in (0, 1, 2) if v not in (peak1, peak2))
     ui_events.publish(brain, ui_events.VertexSelect(hemi="lh", vertex_id=manual_vertex))
-    assert ("lh", manual_vertex) in brain._picked_points
+    assert ("lh", manual_vertex) in brain._time_viewer_ui._picked_points
     time = brain._all_data["data"].time
     array2 = np.zeros((len(vertices2), len(time)))
     array2[np.searchsorted(vertices2, peak2)] = 1.0
@@ -1826,17 +1832,23 @@ def test_brain_native_trace_list(renderer_interactive_pyvistaqt, brain_gc):
         remove_existing=False,  # keep "data" around so we can switch back
     )
     assert brain._active_data_key == "data2"
-    assert brain._peak_vertices["lh"] == peak2
-    assert ("lh", peak2) in brain._picked_points
-    assert ("lh", peak1) not in brain._picked_points
-    assert ("lh", manual_vertex) in brain._picked_points  # manual pick untouched
+    assert brain._time_viewer_ui._peak_vertices["lh"] == peak2
+    assert ("lh", peak2) in brain._time_viewer_ui._picked_points
+    assert ("lh", peak1) not in brain._time_viewer_ui._picked_points
+    assert (
+        "lh",
+        manual_vertex,
+    ) in brain._time_viewer_ui._picked_points  # manual pick untouched
 
     # switching back to the original overlay restores its peak
     brain.widgets["data_key"].set_value("data")
-    assert brain._peak_vertices["lh"] == peak1
-    assert ("lh", peak1) in brain._picked_points
-    assert ("lh", peak2) not in brain._picked_points
-    assert ("lh", manual_vertex) in brain._picked_points  # still untouched
+    assert brain._time_viewer_ui._peak_vertices["lh"] == peak1
+    assert ("lh", peak1) in brain._time_viewer_ui._picked_points
+    assert ("lh", peak2) not in brain._time_viewer_ui._picked_points
+    assert (
+        "lh",
+        manual_vertex,
+    ) in brain._time_viewer_ui._picked_points  # still untouched
     row_lines2 = [rows.itemAt(i).widget()._line for i in range(rows.count())]
     peak_row2 = next(
         rows.itemAt(i).widget()
@@ -1848,7 +1860,7 @@ def test_brain_native_trace_list(renderer_interactive_pyvistaqt, brain_gc):
 
     # an overlay peaking at the *same* vertex must still refresh the trace
     # data (regression: the unchanged-peak branch skipped the re-plot)
-    peak_line1 = brain._picked_points[("lh", peak1)][0]["line"]
+    peak_line1 = brain._time_viewer_ui._picked_points[("lh", peak1)][0]["line"]
     y1 = peak_line1.get_ydata().copy()
     brain.add_data(
         2.0 * brain._all_data["data"].hemis["lh"].array,
@@ -1864,8 +1876,8 @@ def test_brain_native_trace_list(renderer_interactive_pyvistaqt, brain_gc):
         initial_time=0,  # match "data" so the peak vertex is the same
         remove_existing=False,
     )
-    assert brain._peak_vertices["lh"] == peak1
-    peak_line3 = brain._picked_points[("lh", peak1)][0]["line"]
+    assert brain._time_viewer_ui._peak_vertices["lh"] == peak1
+    peak_line3 = brain._time_viewer_ui._picked_points[("lh", peak1)][0]["line"]
     assert peak_line3 is peak_line1  # refreshed in place, not re-added
     assert_allclose(peak_line3.get_ydata(), 2.0 * y1)
 
@@ -1952,7 +1964,7 @@ def test_brain_click_picking(renderer_interactive_pyvistaqt, brain_gc, qtbot, sr
 
     Unlike the TstVTKPicker-based tests, this exercises the full event chain
     (Qt click -> VTK interactor -> FindPokedRenderer -> vtkCellPicker.Pick ->
-    Brain._on_pick -> vertex glyph and trace), which broke silently when
+    _TimeViewer._on_pick -> vertex glyph and trace), which broke silently when
     PyVista started giving the mapper an internal copy of the brain polydata.
     The surface case uses full-resolution data, whose lack of a smoothing
     matrix used to make _on_pick raise inside the VTK observer.
@@ -1999,7 +2011,7 @@ def test_brain_click_picking(renderer_interactive_pyvistaqt, brain_gc, qtbot, sr
     with qtbot.waitExposed(brain.plotter.app_window):
         brain.show()
     widget = brain.plotter.interactor
-    (peak_key,) = brain._picked_points  # the auto-picked peak vertex
+    (peak_key,) = brain._time_viewer_ui._picked_points  # the auto-picked peak vertex
     assert peak_key[0] == hemi
     if src == "surface":
         # the middle of the view, which the lateral view fills with brain
@@ -2020,19 +2032,23 @@ def test_brain_click_picking(renderer_interactive_pyvistaqt, brain_gc, qtbot, sr
     # regressions: source_id must be a scalar, not the masked array (vol), and
     # must come through despite the missing smooth_mat (full-res surface)
     assert isinstance(events[0].source_id, int | np.integer)
-    assert len(brain._picked_points) == 2
+    assert len(brain._time_viewer_ui._picked_points) == 2
     # clicking the new sphere removes it again; the sphere can be around a
     # single pixel at the default zoom (and projection rounding differs
     # across HiDPI setups), so zoom in on it first to make it unmissable
-    new_key = next(key for key in brain._picked_points if key != peak_key)
-    for sphere in sum(brain._picked_points.values(), list()):
+    new_key = next(
+        key for key in brain._time_viewer_ui._picked_points if key != peak_key
+    )
+    for sphere in sum(brain._time_viewer_ui._picked_points.values(), list()):
         sphere["actor"].SetVisibility(True)
-    center = np.array(brain._picked_points[new_key][0]["actor"].GetCenter())
+    center = np.array(
+        brain._time_viewer_ui._picked_points[new_key][0]["actor"].GetCenter()
+    )
     brain._renderer.set_camera(focalpoint=center, distance=40.0)
     brain._renderer._process_events()
     point = _world_to_widget_point(brain, widget, center)
     QTest.mouseClick(widget, Qt.LeftButton, Qt.NoModifier, point)
-    assert list(brain._picked_points) == [peak_key]
+    assert list(brain._time_viewer_ui._picked_points) == [peak_key]
     if src == "surface":
         # label mode must work with directly-passed data too: an stc gets
         # synthesized for extract_label_time_course, and the default extract
@@ -2428,7 +2444,7 @@ def test_brain_ui_events(renderer_interactive_pyvistaqt, brain_gc):
         vertex_id = faces[cell_id, 0]
         # make the selection
         n_events = len(events)
-        brain._on_pick(TstVTKPicker(mesh, cell_id, "lh", brain), None)
+        brain._time_viewer_ui._on_pick(TstVTKPicker(mesh, cell_id, "lh", brain), None)
         assert len(events) == n_events + 1
         event = events[-1]
         assert event.vertex_id == vertex_id

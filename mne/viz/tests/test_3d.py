@@ -1615,10 +1615,13 @@ def test_mixed_sources_plot_surface(renderer_interactive):
     brain.set_time_point(1)
     assert not np.array_equal(colors, mesh._current_colors)
     # picking: the peak and a clicked vertex of the mesh get time courses
-    assert brain._peak_vertices["vol"] == src[2]["np"] + vertno[3][-1]
+    assert brain._time_viewer_ui._peak_vertices["vol"] == src[2]["np"] + vertno[3][-1]
     picker = TstVTKPicker(mesh._polydata, 0, "subcortical", brain)
-    brain._on_pick(picker, None)
-    assert brain._picked_points[("vol", picker.point_id)][0]["line"] is not None
+    brain._time_viewer_ui._on_pick(picker, None)
+    assert (
+        brain._time_viewer_ui._picked_points[("vol", picker.point_id)][0]["line"]
+        is not None
+    )
     vol_vertno = np.concatenate(vertno[2:])
     with pytest.raises(ValueError, match="must be provided with the trans"):
         brain.add_data(
