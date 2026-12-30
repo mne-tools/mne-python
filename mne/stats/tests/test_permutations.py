@@ -67,6 +67,12 @@ def test_permutation_t_test():
         assert_allclose(t_obs_clust, t_obs)
         assert_allclose(p_values_clust, p_values[keep], atol=1e-2)
 
+    # flipping the sign of 0 gives a tie, so 2 sign flips are as extreme as the data
+    X = np.array([[0, 0.1, 0.2, 0.4]]).T
+    for tail, sign, n_flips in ((0, 1, 8), (1, 1, 16), (-1, -1, 16)):
+        p_values = permutation_t_test(sign * X, tail=tail)[1]
+        assert_allclose(p_values, 2 / n_flips)
+
 
 @pytest.mark.parametrize(
     "tail_name,tail_code",
