@@ -39,12 +39,16 @@ class _LinkViewer:
 
             def _func_add(*args, **kwargs):
                 for brain in self.brains:
-                    brain._add_vertex_glyph2(*args, **kwargs)
+                    if brain._time_viewer_ui is None:  # already closed
+                        continue
+                    brain._time_viewer_ui._add_vertex_glyph2(*args, **kwargs)
                     brain.plotter.update()
 
             def _func_remove(*args, **kwargs):
                 for brain in self.brains:
-                    brain._remove_vertex_glyph2(*args, **kwargs)
+                    if brain._time_viewer_ui is None:  # already closed
+                        continue
+                    brain._time_viewer_ui._remove_vertex_glyph2(*args, **kwargs)
 
             # save initial picked points
             initial_points = dict()
@@ -56,17 +60,20 @@ class _LinkViewer:
             # link the viewers
             for brain in self.brains:
                 brain.clear_glyphs()
-                brain._add_vertex_glyph2 = brain._add_vertex_glyph
-                brain._add_vertex_glyph = _func_add
-                brain._remove_vertex_glyph2 = brain._remove_vertex_glyph
-                brain._remove_vertex_glyph = _func_remove
+                tv = brain._time_viewer_ui
+                tv._add_vertex_glyph2 = tv._add_vertex_glyph
+                tv._add_vertex_glyph = _func_add
+                tv._remove_vertex_glyph2 = tv._remove_vertex_glyph
+                tv._remove_vertex_glyph = _func_remove
 
             # link the initial points
             for hemi in initial_points.keys():
                 if hemi in brain.layered_meshes:
                     mesh = brain.layered_meshes[hemi]._polydata
                     for vertex_id in initial_points[hemi]:
-                        self.leader._add_vertex_glyph(hemi, mesh, vertex_id)
+                        self.leader._time_viewer_ui._add_vertex_glyph(
+                            hemi, mesh, vertex_id
+                        )
 
     def set_fmin(self, value):
         self.leader.update_lut(fmin=value)
