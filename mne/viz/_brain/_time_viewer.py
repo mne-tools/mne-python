@@ -46,6 +46,14 @@ class _TimeViewer:
         self.help_canvas = None
         self.status_msg = None
         self.status_progress = None
+        self.default_label_extract_modes = {
+            "stc": ["mean", "max"],
+            "src": ["mean_flip", "pca_flip", "auto"],
+        }
+        self.annot = None
+        self.label_extract_mode = None
+        self._picked_patches = {key: list() for key in ("lh", "rh", "vol")}
+        self._label_trace_meta = {}
 
     def _configure_hover(self):
         brain = self._brain
@@ -213,6 +221,183 @@ class _TimeViewer:
         """Display the help window."""
         self.help_canvas.show()
 
+    def _configure_dock_trace_widget(self, name):
+        brain = self._brain
+        if not brain.show_traces:
+            return
+        # do not show trace mode for volumes
+        if brain._data.src is not None and brain._data.src.kind == "volume":
+            brain._configure_vertex_time_course()
+            return
+
+        layout = brain._renderer._dock_add_group_box(name, collapse=True)
+
+        # setup candidate annots
+        @safe_event
+        @_auto_weakref
+        def _set_annot(annot):
+            self._brain.clear_glyphs()
+            self._brain.remove_labels()
+            self._brain.remove_annotations()
+            self.annot = annot
+
+            if annot == "None":
+                self._brain.traces_mode = "vertex"
+                self._brain._configure_vertex_time_course()
+            else:
+                self._brain.traces_mode = "label"
+                self._configure_label_time_course()
+            self._brain._renderer._update()
+
+        # setup label extraction parameters
+        @safe_event
+        @_auto_weakref
+        def _set_label_mode(mode):
+            if self._brain.traces_mode != "label":
+                return
+            glyphs = copy.deepcopy(self._picked_patches)
+            self.label_extract_mode = mode
+            self._brain.clear_glyphs()
+            for hemi in self._brain._hemis:
+                for label_id in glyphs[hemi]:
+                    label = self._brain._annotation_labels[hemi][label_id]
+                    vertex_id = label.vertices[0]
+                    self._add_label_glyph(hemi, None, vertex_id)
+            self._brain.mpl_canvas.axes.relim()
+            self._brain.mpl_canvas.axes.autoscale_view()
+            self._brain.mpl_canvas.update_plot()
+            self._brain._renderer._update()
+
+        from ...label import _read_annot_cands
+        from ...source_estimate import _get_allowed_label_modes
+
+        dir_name = op.join(brain._subjects_dir, brain._subject, "label")
+        cands = _read_annot_cands(dir_name, raise_error=False)
+        cands = cands + ["None"]
+        self.annot = cands[0]
+        stc = brain._data.stc
+        # None (no extraction) is allowed by _get_allowed_label_modes but is
+        # not a valid choice here; with src=None it would otherwise end up
+        # last and become the default, breaking label extraction
+        modes = [m for m in _get_allowed_label_modes(stc) if m is not None]
+        if brain._data.src is None:
+            modes = [
+                m for m in modes if m not in self.default_label_extract_modes["src"]
+            ]
+        if stc.is_magnitude:  # flip modes are invalid for magnitudes
+            modes = [m for m in modes if m not in ("mean_flip", "pca_flip")]
+        self.label_extract_mode = modes[-1]
+        if brain.traces_mode == "vertex":
+            _set_annot("None")
+        else:
+            _set_annot(self.annot)
+        brain.widgets["annotation"] = brain._renderer._dock_add_combo_box(
+            name="Annotation",
+            value=self.annot,
+            rng=cands,
+            callback=_set_annot,
+            layout=layout,
+        )
+        brain.widgets["extract_mode"] = brain._renderer._dock_add_combo_box(
+            name="Extract mode",
+            value=self.label_extract_mode,
+            rng=modes,
+            callback=_set_label_mode,
+            layout=layout,
+        )
+
+    def _add_label_glyph(self, hemi, mesh, vertex_id):
+        brain = self._brain
+        if hemi == "vol":
+            return
+        label_id = brain._vertex_to_label_id[hemi][vertex_id]
+        label = brain._annotation_labels[hemi][label_id]
+
+        # remove the patch if already picked
+        if label_id in self._picked_patches[hemi]:
+            self._remove_label_glyph(hemi, label_id)
+            return
+
+        if hemi == label.hemi:
+            stc = brain._data.stc
+            src = brain._data.src
+            tc = stc.extract_label_time_course(
+                label, src=src, mode=self.label_extract_mode
+            )
+            tc = tc[0]
+            if tc.ndim == 2:  # vector data: show the norm across orientations
+                tc = np.linalg.norm(tc, axis=0)
+            color = next(brain.color_cycle)
+            line = brain.mpl_canvas.plot(
+                brain._data.time, tc, label=label.name, color=color, update=False
+            )
+            # count the source vertices the extraction uses, not surface ones
+            stc_vertices = stc.vertices[0 if hemi == "lh" else 1]
+            self._label_trace_meta[line] = (
+                hemi,
+                label.name,
+                self.label_extract_mode,
+                np.intersect1d(label.vertices, stc_vertices).size,
+            )
+            brain.mpl_canvas.axes.relim()
+            brain.mpl_canvas.axes.autoscale_view()
+            brain.mpl_canvas.update_plot()
+            # the label on the brain gets the same color as its trace
+            brain.add_label(label, borders=True, color=color)
+            label._color = color
+            label._line = line
+            self._picked_patches[hemi].append(label_id)
+
+    def _remove_label_glyph(self, hemi, label_id):
+        brain = self._brain
+        label = brain._annotation_labels[hemi][label_id]
+        # do the bookkeeping first so that a failure partway cannot leave a
+        # picked label whose line is already detached, which would make every
+        # subsequent removal (and clear_glyphs at annotation changes) fail too
+        self._picked_patches[hemi].remove(label_id)
+        line, label._line = label._line, None
+        self._label_trace_meta.pop(line, None)
+        if line is not None:
+            try:
+                line.remove()
+            except ValueError:  # already detached from the axes
+                pass
+        brain.color_cycle.restore(label._color)
+        brain.mpl_canvas.update_plot()
+        brain.layered_meshes[hemi].remove_overlay(label.name)
+        brain._renderer._update()  # mirrors add_label; see _add_vertex_glyph
+
+    def _configure_label_time_course(self):
+        brain = self._brain
+        from ...label import read_labels_from_annot
+
+        if not brain.show_traces:
+            return
+        if brain.mpl_canvas is None:
+            brain._configure_mplcanvas()
+        else:
+            brain.clear_glyphs()
+        brain.traces_mode = "label"
+        brain.add_annotation(self.annot, color="w", alpha=0.75)
+
+        # now plot the time line
+        brain.plot_time_line(update=False)
+        brain.mpl_canvas.update_plot()
+
+        for hemi in brain._hemis:
+            labels = read_labels_from_annot(
+                subject=brain._subject,
+                parc=self.annot,
+                hemi=hemi,
+                subjects_dir=brain._subjects_dir,
+            )
+            brain._vertex_to_label_id[hemi] = np.full(
+                brain.geo[hemi].coords.shape[0], -1
+            )
+            brain._annotation_labels[hemi] = labels
+            for idx, label in enumerate(labels):
+                brain._vertex_to_label_id[hemi][label.vertices] = idx
+
 
 class _TimeViewerMixin:
     """Mixin providing the interactive time viewer (GUI) of Brain."""
@@ -263,12 +448,6 @@ class _TimeViewerMixin:
         self.visibility = False
         self.default_playback_speed_range = [0.01, 1]
         self.default_playback_speed_value = 0.01
-        self.default_label_extract_modes = {
-            "stc": ["mean", "max"],
-            "src": ["mean_flip", "pca_flip", "auto"],
-        }
-        self.annot = None
-        self.label_extract_mode = None
         all_keys = ("lh", "rh", "vol")
         self.act_data_smooth = {key: (None, None) for key in all_keys}
         # remove grey for better contrast on the brain
@@ -276,12 +455,10 @@ class _TimeViewerMixin:
         self.color_cycle = _ReuseCycle(self.color_list)
         self.mpl_canvas = None
         self.rms = None
-        self._picked_patches = {key: list() for key in all_keys}
         self._picked_points = dict()
         self._peak_vertices = {}
         self._auto_peak_points = set()
         self._trace_meta = {}
-        self._label_trace_meta = {}
         self._mouse_no_mvt = -1
         self._time_viewer_ui = _TimeViewer(self)
 
@@ -701,97 +878,13 @@ class _TimeViewerMixin:
         )
         self._renderer._update()
 
-    def _configure_dock_trace_widget(self, name):
-        if not self.show_traces:
-            return
-        # do not show trace mode for volumes
-        if self._data.src is not None and self._data.src.kind == "volume":
-            self._configure_vertex_time_course()
-            return
-
-        layout = self._renderer._dock_add_group_box(name, collapse=True)
-
-        # setup candidate annots
-        @safe_event
-        @_auto_weakref
-        def _set_annot(annot):
-            self.clear_glyphs()
-            self.remove_labels()
-            self.remove_annotations()
-            self.annot = annot
-
-            if annot == "None":
-                self.traces_mode = "vertex"
-                self._configure_vertex_time_course()
-            else:
-                self.traces_mode = "label"
-                self._configure_label_time_course()
-            self._renderer._update()
-
-        # setup label extraction parameters
-        @safe_event
-        @_auto_weakref
-        def _set_label_mode(mode):
-            if self.traces_mode != "label":
-                return
-            glyphs = copy.deepcopy(self._picked_patches)
-            self.label_extract_mode = mode
-            self.clear_glyphs()
-            for hemi in self._hemis:
-                for label_id in glyphs[hemi]:
-                    label = self._annotation_labels[hemi][label_id]
-                    vertex_id = label.vertices[0]
-                    self._add_label_glyph(hemi, None, vertex_id)
-            self.mpl_canvas.axes.relim()
-            self.mpl_canvas.axes.autoscale_view()
-            self.mpl_canvas.update_plot()
-            self._renderer._update()
-
-        from ...label import _read_annot_cands
-        from ...source_estimate import _get_allowed_label_modes
-
-        dir_name = op.join(self._subjects_dir, self._subject, "label")
-        cands = _read_annot_cands(dir_name, raise_error=False)
-        cands = cands + ["None"]
-        self.annot = cands[0]
-        stc = self._data.stc
-        # None (no extraction) is allowed by _get_allowed_label_modes but is
-        # not a valid choice here; with src=None it would otherwise end up
-        # last and become the default, breaking label extraction
-        modes = [m for m in _get_allowed_label_modes(stc) if m is not None]
-        if self._data.src is None:
-            modes = [
-                m for m in modes if m not in self.default_label_extract_modes["src"]
-            ]
-        if stc.is_magnitude:  # flip modes are invalid for magnitudes
-            modes = [m for m in modes if m not in ("mean_flip", "pca_flip")]
-        self.label_extract_mode = modes[-1]
-        if self.traces_mode == "vertex":
-            _set_annot("None")
-        else:
-            _set_annot(self.annot)
-        self.widgets["annotation"] = self._renderer._dock_add_combo_box(
-            name="Annotation",
-            value=self.annot,
-            rng=cands,
-            callback=_set_annot,
-            layout=layout,
-        )
-        self.widgets["extract_mode"] = self._renderer._dock_add_combo_box(
-            name="Extract mode",
-            value=self.label_extract_mode,
-            rng=modes,
-            callback=_set_label_mode,
-            layout=layout,
-        )
-
     def _configure_dock(self):
         self._renderer._dock_initialize()
         self._configure_dock_playback_widget(name="Playback")
         self._configure_dock_colormap_widget(name="Color Limits")
         self._configure_dock_orientation_widget(name="Orientation")
         self._configure_dock_surface_widget(name="Surface")
-        self._configure_dock_trace_widget(name="Atlas")
+        self._time_viewer_ui._configure_dock_trace_widget(name="Atlas")
         self._configure_dock_trace_list_widget(name="Trace List")
         self._renderer._dock_finalize()
 
@@ -1232,68 +1325,9 @@ class _TimeViewerMixin:
             except KeyError:
                 return
         if self.traces_mode == "label":
-            self._add_label_glyph(event.hemi, mesh, event.vertex_id)
+            self._time_viewer_ui._add_label_glyph(event.hemi, mesh, event.vertex_id)
         else:
             self._add_vertex_glyph(event.hemi, mesh, event.vertex_id)
-
-    def _add_label_glyph(self, hemi, mesh, vertex_id):
-        if hemi == "vol":
-            return
-        label_id = self._vertex_to_label_id[hemi][vertex_id]
-        label = self._annotation_labels[hemi][label_id]
-
-        # remove the patch if already picked
-        if label_id in self._picked_patches[hemi]:
-            self._remove_label_glyph(hemi, label_id)
-            return
-
-        if hemi == label.hemi:
-            stc = self._data.stc
-            src = self._data.src
-            tc = stc.extract_label_time_course(
-                label, src=src, mode=self.label_extract_mode
-            )
-            tc = tc[0]
-            if tc.ndim == 2:  # vector data: show the norm across orientations
-                tc = np.linalg.norm(tc, axis=0)
-            color = next(self.color_cycle)
-            line = self.mpl_canvas.plot(
-                self._data.time, tc, label=label.name, color=color, update=False
-            )
-            # count the source vertices the extraction uses, not surface ones
-            stc_vertices = stc.vertices[0 if hemi == "lh" else 1]
-            self._label_trace_meta[line] = (
-                hemi,
-                label.name,
-                self.label_extract_mode,
-                np.intersect1d(label.vertices, stc_vertices).size,
-            )
-            self.mpl_canvas.axes.relim()
-            self.mpl_canvas.axes.autoscale_view()
-            self.mpl_canvas.update_plot()
-            # the label on the brain gets the same color as its trace
-            self.add_label(label, borders=True, color=color)
-            label._color = color
-            label._line = line
-            self._picked_patches[hemi].append(label_id)
-
-    def _remove_label_glyph(self, hemi, label_id):
-        label = self._annotation_labels[hemi][label_id]
-        # do the bookkeeping first so that a failure partway cannot leave a
-        # picked label whose line is already detached, which would make every
-        # subsequent removal (and clear_glyphs at annotation changes) fail too
-        self._picked_patches[hemi].remove(label_id)
-        line, label._line = label._line, None
-        self._label_trace_meta.pop(line, None)
-        if line is not None:
-            try:
-                line.remove()
-            except ValueError:  # already detached from the axes
-                pass
-        self.color_cycle.restore(label._color)
-        self.mpl_canvas.update_plot()
-        self.layered_meshes[hemi].remove_overlay(label.name)
-        self._renderer._update()  # mirrors add_label; see _add_vertex_glyph
 
     def _add_vertex_glyph(self, hemi, mesh, vertex_id, update=True):
         _ensure_int(vertex_id)
@@ -1429,7 +1463,7 @@ class _TimeViewerMixin:
             if self._peak_vertices.get(hemi) == vertex_id:
                 return f"Peak ({hemi_names[hemi]}) {vertex_id}"
             return f"{hemi_names[hemi]} {vertex_id}"
-        label_meta = self._label_trace_meta.get(line)
+        label_meta = self._time_viewer_ui._label_trace_meta.get(line)
         if label_meta is not None:
             hemi, label_name, _, _ = label_meta
             return f"{label_name.removesuffix(f'-{hemi}')} ({hemi.upper()})"
@@ -1441,7 +1475,7 @@ class _TimeViewerMixin:
         if meta is not None:
             mni_str = meta[2]
             return f"MNI: {mni_str}" if mni_str else None
-        label_meta = self._label_trace_meta.get(line)
+        label_meta = self._time_viewer_ui._label_trace_meta.get(line)
         if label_meta is not None:
             _, _, mode, n_vertices = label_meta
             return f"{n_vertices} vertices, mode: {mode}"
@@ -1455,9 +1489,9 @@ class _TimeViewerMixin:
             self._remove_vertex_glyph(hemi=hemi, vertex_id=vertex_id, render=False)
         assert len(self._picked_points) == 0
         for hemi in self._hemis:
-            for label_id in list(self._picked_patches[hemi]):
-                self._remove_label_glyph(hemi, label_id)
-        assert sum(len(v) for v in self._picked_patches.values()) == 0
+            for label_id in list(self._time_viewer_ui._picked_patches[hemi]):
+                self._time_viewer_ui._remove_label_glyph(hemi, label_id)
+        assert sum(len(v) for v in self._time_viewer_ui._picked_patches.values()) == 0
         if self.rms is not None:
             for line in self.rms:
                 line.remove()
@@ -1570,34 +1604,6 @@ class _TimeViewerMixin:
     def help(self):
         """Display the help window."""
         self._time_viewer_ui.help()
-
-    def _configure_label_time_course(self):
-        from ...label import read_labels_from_annot
-
-        if not self.show_traces:
-            return
-        if self.mpl_canvas is None:
-            self._configure_mplcanvas()
-        else:
-            self.clear_glyphs()
-        self.traces_mode = "label"
-        self.add_annotation(self.annot, color="w", alpha=0.75)
-
-        # now plot the time line
-        self.plot_time_line(update=False)
-        self.mpl_canvas.update_plot()
-
-        for hemi in self._hemis:
-            labels = read_labels_from_annot(
-                subject=self._subject,
-                parc=self.annot,
-                hemi=hemi,
-                subjects_dir=self._subjects_dir,
-            )
-            self._vertex_to_label_id[hemi] = np.full(self.geo[hemi].coords.shape[0], -1)
-            self._annotation_labels[hemi] = labels
-            for idx, label in enumerate(labels):
-                self._vertex_to_label_id[hemi][label.vertices] = idx
 
     def _update_fscale(self, fscale):
         """Scale the colorbar points."""

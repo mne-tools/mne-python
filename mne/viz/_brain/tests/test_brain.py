@@ -789,9 +789,9 @@ def test_brain_flat(renderer_interactive_pyvistaqt, brain_gc):
     # picking a parcel must not compute adjacency from the patch-restricted
     # triangles, which are only a subset of the full surface
     ui_events.publish(brain, ui_events.VertexSelect(hemi="lh", vertex_id=10000))
-    assert len(brain._picked_patches["lh"]) == 1
+    assert len(brain._time_viewer_ui._picked_patches["lh"]) == 1
     ui_events.publish(brain, ui_events.VertexSelect(hemi="lh", vertex_id=10000))
-    assert len(brain._picked_patches["lh"]) == 0
+    assert len(brain._time_viewer_ui._picked_patches["lh"]) == 0
 
     # switching back to 3D restores the triangulation, geometry and controls
     brain.set_surf("inflated")
@@ -1298,7 +1298,7 @@ def test_brain_time_viewer(renderer_interactive_pyvistaqt, pixel_ratio, brain_gc
     # test sub routines when show_traces=False
     brain._on_pick(None, None)
     brain._configure_vertex_time_course()
-    brain._configure_label_time_course()
+    brain._time_viewer_ui._configure_label_time_course()
     brain.setup_time_viewer()  # for coverage
     brain.set_time(1)
     brain.set_time_point(0)
@@ -1445,7 +1445,7 @@ def test_brain_overlay_switch_label_mode(renderer_interactive_pyvistaqt, brain_g
         remove_existing=False,
     )
     assert brain._active_data_key == "data2"
-    assert sum(len(v) for v in brain._picked_patches.values()) == 0
+    assert sum(len(v) for v in brain._time_viewer_ui._picked_patches.values()) == 0
     brain.close()
 
 
@@ -1496,19 +1496,19 @@ def test_brain_traces_basic(renderer_interactive_pyvistaqt, hemi, src, brain_gc)
             current_mesh = brain.layered_meshes[current_hemi]._polydata
             cell_id = rng.integers(0, current_mesh.n_cells)
             test_picker = TstVTKPicker(current_mesh, cell_id, current_hemi, brain)
-            assert len(brain._picked_patches[current_hemi]) == 0
+            assert len(brain._time_viewer_ui._picked_patches[current_hemi]) == 0
             brain._on_pick(test_picker, None)
-            assert len(brain._picked_patches[current_hemi]) == 1
-            for label_id in list(brain._picked_patches[current_hemi]):
+            assert len(brain._time_viewer_ui._picked_patches[current_hemi]) == 1
+            for label_id in list(brain._time_viewer_ui._picked_patches[current_hemi]):
                 label = brain._annotation_labels[current_hemi][label_id]
                 assert isinstance(label._line, Line2D)
             brain.widgets["extract_mode"].set_value("mean")
             brain.clear_glyphs()
-            assert len(brain._picked_patches[current_hemi]) == 0
+            assert len(brain._time_viewer_ui._picked_patches[current_hemi]) == 0
             brain._on_pick(test_picker, None)  # picked and added
-            assert len(brain._picked_patches[current_hemi]) == 1
+            assert len(brain._time_viewer_ui._picked_patches[current_hemi]) == 1
             brain._on_pick(test_picker, None)  # picked again so removed
-            assert len(brain._picked_patches[current_hemi]) == 0
+            assert len(brain._time_viewer_ui._picked_patches[current_hemi]) == 0
         # test switching from 'label' to 'vertex'
         brain.widgets["annotation"].set_value("None")
         brain.widgets["extract_mode"].set_value("max")
@@ -2037,13 +2037,16 @@ def test_brain_click_picking(renderer_interactive_pyvistaqt, brain_gc, qtbot, sr
         # label mode must work with directly-passed data too: an stc gets
         # synthesized for extract_label_time_course, and the default extract
         # mode must be valid (not None) with src=None
-        assert brain.label_extract_mode is not None
+        assert brain._time_viewer_ui.label_extract_mode is not None
         brain.widgets["annotation"].set_value("aparc")
         assert brain.traces_mode == "label"
-        assert brain.widgets["extract_mode"].get_value() == brain.label_extract_mode
+        assert (
+            brain.widgets["extract_mode"].get_value()
+            == brain._time_viewer_ui.label_extract_mode
+        )
         _, point = _closest_vertex_point(brain, widget)
         QTest.mouseClick(widget, Qt.LeftButton, Qt.NoModifier, point)
-        assert len(brain._picked_patches[hemi]) == 1
+        assert len(brain._time_viewer_ui._picked_patches[hemi]) == 1
     brain.close()
 
 
@@ -2076,15 +2079,15 @@ def test_brain_click_picking_label(renderer_interactive_pyvistaqt, brain_gc, qtb
     # every hover movement acted like a click
     for dx in range(-40, 41, 10):
         _send_mouse_move(widget, point + QPoint(dx, 0))
-    assert len(brain._picked_patches["lh"]) == 0
+    assert len(brain._time_viewer_ui._picked_patches["lh"]) == 0
     brain.mpl_canvas.axes.plot([0], [1e6])[0].remove()  # stale limits, see above
     QTest.mouseClick(widget, Qt.LeftButton, Qt.NoModifier, point)
-    assert len(brain._picked_patches["lh"]) == 1
+    assert len(brain._time_viewer_ui._picked_patches["lh"]) == 1
     assert brain.mpl_canvas.axes.get_ylim()[1] < 1e6
 
     # the picked label's trace-list row gets a friendly display name/subtitle
     # instead of the raw internal label name (still available as the tooltip)
-    label_id = brain._picked_patches["lh"][0]
+    label_id = brain._time_viewer_ui._picked_patches["lh"][0]
     label = brain._annotation_labels["lh"][label_id]
     line = label._line
     assert brain._trace_display_label(line) == f"{label.name[:-3]} (LH)"
@@ -2092,7 +2095,7 @@ def test_brain_click_picking_label(renderer_interactive_pyvistaqt, brain_gc, qtb
     n_vertices = np.intersect1d(label.vertices, brain._data.stc.vertices[0]).size
     assert 0 < n_vertices < len(label.vertices)
     assert brain._trace_display_subtitle(line) == (
-        f"{n_vertices} vertices, mode: {brain.label_extract_mode}"
+        f"{n_vertices} vertices, mode: {brain._time_viewer_ui.label_extract_mode}"
     )
     # only picking plots a trace: adding a label directly keeps its own color
     n_lines = len(brain.mpl_canvas.axes.get_lines())
@@ -2105,13 +2108,13 @@ def test_brain_click_picking_label(renderer_interactive_pyvistaqt, brain_gc, qtb
 
     # clicking the same label again removes it
     QTest.mouseClick(widget, Qt.LeftButton, Qt.NoModifier, point)
-    assert len(brain._picked_patches["lh"]) == 0
-    assert line not in brain._label_trace_meta
+    assert len(brain._time_viewer_ui._picked_patches["lh"]) == 0
+    assert line not in brain._time_viewer_ui._label_trace_meta
     # the clear-glyphs shortcut clears a picked label
     QTest.mouseClick(widget, Qt.LeftButton, Qt.NoModifier, point)
-    assert len(brain._picked_patches["lh"]) == 1
+    assert len(brain._time_viewer_ui._picked_patches["lh"]) == 1
     QTest.keyClick(widget, Qt.Key_C)
-    assert len(brain._picked_patches["lh"]) == 0
+    assert len(brain._time_viewer_ui._picked_patches["lh"]) == 0
     # auto-scaling and restore shortcuts
     fmax = brain._data.fmax
     QTest.keyClick(widget, Qt.Key_S)
@@ -2129,7 +2132,9 @@ def test_brain_click_picking_label(renderer_interactive_pyvistaqt, brain_gc, qtb
     for offset in range(5, 30, 5):
         _send_mouse_move(widget, point + QPoint(offset, 0), buttons=Qt.LeftButton)
     QTest.mouseRelease(widget, Qt.LeftButton, Qt.NoModifier, point + QPoint(25, 0))
-    assert len(brain._picked_patches["lh"]) == 0  # suppressed by _mouse_no_mvt
+    assert (
+        len(brain._time_viewer_ui._picked_patches["lh"]) == 0
+    )  # suppressed by _mouse_no_mvt
     azimuth_dragged = brain._renderer.get_camera(rigid=brain._rigid)[2]
     assert not np.isclose(azimuth_dragged, azimuth_moved, atol=1)  # but rotated
     brain.close()
