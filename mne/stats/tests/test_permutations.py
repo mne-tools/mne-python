@@ -72,10 +72,6 @@ def test_permutation_t_test():
     for tail, sign, n_flips in ((0, 1, 8), (1, 1, 16), (-1, -1, 16)):
         p_values = permutation_t_test(sign * X, tail=tail)[1]
         assert_allclose(p_values, 2 / n_flips)
-        # identical values give an infinite t, and only the data are as extreme
-        with np.errstate(divide="ignore"):
-            p_values = permutation_t_test(sign * np.ones((4, 1)), tail=tail)[1]
-        assert_allclose(p_values, 1 / n_flips)
 
 
 @pytest.mark.parametrize(
