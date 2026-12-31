@@ -455,6 +455,18 @@ def test_find_ch_adjacency():
         assert ch_names == want_names
     pytest.raises(ValueError, find_ch_adjacency, raw.info, None)
 
+    # Subselecting and reordering channels via ch_names
+    conn, ch_names = find_ch_adjacency(raw.info, "mag")
+    subset = [ch_names[2], ch_names[0], ch_names[1]]
+    conn_sub, ch_names_sub = find_ch_adjacency(raw.info, "mag", ch_names=subset)
+    assert ch_names_sub == subset
+    idx = [ch_names.index(name) for name in subset]
+    assert (conn_sub != conn[idx][:, idx]).nnz == 0
+    with pytest.raises(ValueError, match="not found in the adjacency"):
+        find_ch_adjacency(raw.info, "mag", ch_names=["not_a_channel"])
+    with pytest.raises(ValueError, match="duplicate channel"):
+        find_ch_adjacency(raw.info, "mag", ch_names=[ch_names[0], ch_names[0]])
+
     # Test computing the conn matrix with gradiometers.
     conn, ch_names = _compute_ch_adjacency(raw.info, "grad")
     assert_equal(conn.astype(bool).sum(), 2680)
