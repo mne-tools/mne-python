@@ -152,13 +152,13 @@ def permutation_t_test(
     )
     H0 = np.sort(np.concatenate((H0, [_t_extreme(T_obs, tail)])))
     # the tolerance keeps equal statistics that differ only by rounding
-    tol = 1e-8 * np.abs(T_obs[:, np.newaxis])
+    tol = 1e-8 * np.sign(T_obs[:, np.newaxis])
     if tail == 0:
-        p_values = (H0 >= np.abs(T_obs[:, np.newaxis]) - tol).mean(-1)
+        p_values = (H0 >= np.abs(T_obs[:, np.newaxis]) * (1 - 1e-8)).mean(-1)
     elif tail == 1:
-        p_values = (H0 >= T_obs[:, np.newaxis] - tol).mean(-1)
+        p_values = (H0 >= T_obs[:, np.newaxis] * (1 - tol)).mean(-1)
     elif tail == -1:
-        p_values = (H0 <= T_obs[:, np.newaxis] + tol).mean(-1)
+        p_values = (H0 <= T_obs[:, np.newaxis] * (1 + tol)).mean(-1)
     return T_obs, p_values, H0
 
 
