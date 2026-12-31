@@ -1559,19 +1559,19 @@ _BUILTIN_CHANNEL_ADJACENCIES = [
     ),
     _BuiltinChannelAdjacency(
         name="easycap32ch-avg",
-        description="",
+        description="Easycap 32-channel cap (averaged)",
         fname="easycap32ch-avg_neighb.mat",
         source_url=_ft_neighbor_url_t.substitute(fname="easycap32ch-avg_neighb.mat"),
     ),
     _BuiltinChannelAdjacency(
         name="easycap64ch-avg",
-        description="",
+        description="Easycap 64-channel cap (averaged)",
         fname="easycap64ch-avg_neighb.mat",
         source_url=_ft_neighbor_url_t.substitute(fname="easycap64ch-avg_neighb.mat"),
     ),
     _BuiltinChannelAdjacency(
         name="easycap128ch-avg",
-        description="",
+        description="Easycap 128-channel cap (averaged)",
         fname="easycap128ch-avg_neighb.mat",
         source_url=_ft_neighbor_url_t.substitute(fname="easycap128ch-avg_neighb.mat"),
     ),
@@ -1601,43 +1601,43 @@ _BUILTIN_CHANNEL_ADJACENCIES = [
     ),
     _BuiltinChannelAdjacency(
         name="KIT-157",
-        description="",
+        description="KIT 157-channel system (NYU New York, 2008-2010)",
         fname="KIT-157_neighb.mat",
         source_url=None,
     ),
     _BuiltinChannelAdjacency(
         name="KIT-208",
-        description="",
+        description="KIT 208-channel system (New York University Abu Dhabi)",
         fname="KIT-208_neighb.mat",
         source_url=None,
     ),
     _BuiltinChannelAdjacency(
         name="KIT-NYU-2019",
-        description="",
+        description="KIT 157-channel system (NYU New York, 2019-)",
         fname="KIT-NYU-2019_neighb.mat",
         source_url=None,
     ),
     _BuiltinChannelAdjacency(
         name="KIT-UMD-1",
-        description="",
+        description="KIT 157-channel system (University of Maryland, 2004-2014)",
         fname="KIT-UMD-1_neighb.mat",
         source_url=None,
     ),
     _BuiltinChannelAdjacency(
         name="KIT-UMD-2",
-        description="",
+        description="KIT 157-channel system (University of Maryland, 2014)",
         fname="KIT-UMD-2_neighb.mat",
         source_url=None,
     ),
     _BuiltinChannelAdjacency(
         name="KIT-UMD-3",
-        description="",
+        description="KIT 157-channel system (University of Maryland, 2014-)",
         fname="KIT-UMD-3_neighb.mat",
         source_url=None,
     ),
     _BuiltinChannelAdjacency(
         name="KIT-UMD-4",
-        description="",
+        description="KIT 157-channel system (University of Maryland, 2019-)",
         fname="KIT-UMD-4_neighb.mat",
         source_url=None,
     ),
@@ -1679,7 +1679,7 @@ _BUILTIN_CHANNEL_ADJACENCIES = [
     ),
     _BuiltinChannelAdjacency(
         name="eeg1010_neighb",
-        description="",
+        description="EEG 10-10 system",
         fname="eeg1010_neighb.mat",
         source_url=_ft_neighbor_url_t.substitute(fname="eeg1010_neighb.mat"),
     ),
@@ -1727,13 +1727,13 @@ _BUILTIN_CHANNEL_ADJACENCIES = [
     ),
     _BuiltinChannelAdjacency(
         name="yokogawa160",
-        description="",
+        description="Yokogawa 160-channel system",
         fname="yokogawa160_neighb.mat",
         source_url=_ft_neighbor_url_t.substitute(fname="yokogawa160_neighb.mat"),  # noqa: E501
     ),
     _BuiltinChannelAdjacency(
         name="yokogawa440",
-        description="",
+        description="Yokogawa 440-channel system",
         fname="yokogawa440_neighb.mat",
         source_url=_ft_neighbor_url_t.substitute(fname="yokogawa440_neighb.mat"),  # noqa: E501
     ),
