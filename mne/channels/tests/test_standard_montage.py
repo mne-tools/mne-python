@@ -39,6 +39,12 @@ def test_standard_montage_errors():
         _ = make_standard_montage("not-here")
     with pytest.raises(ValueError, match="but got.*standard_1005"):
         _ = make_standard_montage("standard_1005")
+        # renamed montages point to their new names
+    with pytest.raises(ValueError, match="renamed to 'colin27_1020'"):
+        _ = make_standard_montage("standard_1020")
+    info = create_info(["Cz"], 1000.0, "eeg")
+    with pytest.raises(ValueError, match="renamed to 'colin27_1005'"):
+        info.set_montage("standard_1005")
 
 
 @pytest.mark.parametrize("head_size", (HEAD_SIZE_DEFAULT, 0.05))

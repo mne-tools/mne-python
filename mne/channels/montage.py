@@ -1507,11 +1507,7 @@ def _set_montage(info, montage, match_case=True, match_alias=False, on_missing="
             ch["loc"] = np.full(12, np.nan)
         return
     if isinstance(montage, str):  # load builtin montage
-        _check_option(
-            parameter="montage",
-            value=montage,
-            allowed_values=[m.name for m in _BUILTIN_STANDARD_MONTAGES],
-        )
+        _check_standard_montage_name(montage, "montage")
         montage = make_standard_montage(montage)
 
     mnt_head = _get_montage_in_head(montage)
@@ -2281,6 +2277,22 @@ def compute_native_head_t(montage, *, on_missing="warn", verbose=None):
     return Transform(coord_frame, "head", native_head_t)
 
 
+def _check_standard_montage_name(name, parameter):
+    """Check a built-in montage name, pointing renamed montages to their new names."""
+    if name in ("standard_1005", "standard_1020"):
+        suffix = name.split("_")[1]
+        raise ValueError(
+            f"Invalid value for the {parameter!r} parameter, but got {name!r}. "
+            f"This montage was renamed to 'colin27_{suffix}' in MNE 1.13; see also "
+            f"'fsaverage_{suffix}' and 'spherical_{suffix}'."
+        )
+    _check_option(
+        parameter=parameter,
+        value=name,
+        allowed_values=[m.name for m in _BUILTIN_STANDARD_MONTAGES],
+    )
+
+
 def make_standard_montage(kind, head_size="auto"):
     """Read a generic (built-in) standard montage that ships with MNE-Python.
 
@@ -2322,11 +2334,7 @@ def make_standard_montage(kind, head_size="auto"):
     from ._standard_montage_utils import standard_montage_look_up_table
 
     _validate_type(kind, str, "kind")
-    _check_option(
-        parameter="kind",
-        value=kind,
-        allowed_values=[m.name for m in _BUILTIN_STANDARD_MONTAGES],
-    )
+    _check_standard_montage_name(kind, "kind")
     _validate_type(head_size, ("numeric", str, None), "head_size")
     if isinstance(head_size, str):
         _check_option("head_size", head_size, ("auto",), extra="when str")
