@@ -245,6 +245,7 @@ def test_get_builtin_ch_adjacencies():
     names_and_descriptions = get_builtin_ch_adjacencies(descriptions=True)
     for name_and_description in names_and_descriptions:
         assert len(name_and_description) == 2
+        assert name_and_description[1]  # description must not be empty
 
 
 @pytest.mark.parametrize("name", get_builtin_ch_adjacencies())
