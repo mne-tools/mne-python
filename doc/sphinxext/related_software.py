@@ -35,6 +35,7 @@ from sphinx.util.display import status_iterator
 # 2. If it's available on PyPI, add it to this set:
 PYPI_PACKAGES = {
     "cross-domain-saliency-maps",
+    "eyeclean",
     "meggie",
     "niseq",
     "osl-dynamics",
