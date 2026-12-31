@@ -236,7 +236,7 @@ def test_plot_evoked():
     # test hover and click functions
     epochs = _get_epochs()
     evoked = epochs.average()
-    fig = evoked.plot(picks="mag")
+    fig = evoked.plot(picks="mag", gfp=True)
     ax = fig.axes[0]
 
     # test hover
@@ -246,7 +246,7 @@ def test_plot_evoked():
     assert hasattr(ax, "_cursorline")
     assert_allclose(ax._cursorline.get_xdata()[0], 0.0, atol=1e-8)
     # check if text of channel name is displayed due to hover
-    text = ax.texts[0]
+    text = ax.texts[1]  # the first one is the GFP label
     assert text.get_alpha() == 0.0
     trace = ax.get_lines()[0]  # pick the first trace (MEG 0111)
     x = trace.get_xdata()
@@ -254,6 +254,11 @@ def test_plot_evoked():
     i = len(x) // 2
     _fake_click(fig, ax, (x[i], y[i]), xform="data", kind="motion")
     assert text.get_alpha() == 1.0
+    # the GFP is the last line before the cursor line and has no channel name
+    x, y = ax.get_lines()[-2].get_data()
+    i = y.argmax()
+    _fake_click(fig, ax, (x[i], y[i]), xform="data", kind="motion")
+    assert text.get_alpha() == 0.0
 
     # test click
     assert not hasattr(ax, "_selectline")
