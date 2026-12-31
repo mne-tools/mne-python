@@ -59,21 +59,24 @@ def pick_events(events, include=None, exclude=None, step=False):
     events : array, shape (n_events, 3)
         The list of events.
     """
-    if include is not None:
-        include = _check_integer_or_list(include, "include")
-        mask = np.zeros(len(events), dtype=bool)
-        for e in include:
-            mask = np.logical_or(mask, events[:, 2] == e)
+    if include is not None or exclude is not None:
+        keep = include is not None
+        ids = _check_integer_or_list(
+            include if keep else exclude, "include" if keep else "exclude"
+        )
+        # Direct comparisons avoid membership setup overhead for short ID lists.
+        if len(ids) <= 2:
+            mask = np.zeros(len(events), dtype=bool)
+            for e in ids:
+                mask |= events[:, 2] == e
+                if step:
+                    mask |= events[:, 1] == e
+        else:
+            mask = np.isin(events[:, 2], ids)
             if step:
-                mask = np.logical_or(mask, events[:, 1] == e)
-        events = events[mask]
-    elif exclude is not None:
-        exclude = _check_integer_or_list(exclude, "exclude")
-        mask = np.ones(len(events), dtype=bool)
-        for e in exclude:
-            mask = np.logical_and(mask, events[:, 2] != e)
-            if step:
-                mask = np.logical_and(mask, events[:, 1] != e)
+                mask |= np.isin(events[:, 1], ids)
+        if not keep:
+            mask = ~mask
         events = events[mask]
     else:
         events = np.copy(events)
