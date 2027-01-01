@@ -55,6 +55,7 @@ curryreader # categories: io
 dcm2niix # categories: io, modalities
 eeg_positions # categories: preproc, visu
 emd # categories: oscillations
+eyeclean # categories: preproc
 fooof # categories: oscillations
 hedtools # categories: organization
 jamica # categories: preproc
