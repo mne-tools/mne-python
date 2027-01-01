@@ -22,7 +22,7 @@ def _set_pandas_dtype(df, columns, dtype, verbose=None):
 
 
 def _scale_dataframe_data(inst, data, picks, scalings):
-    ch_types = inst.get_channel_types()
+    ch_types = inst.get_channel_types(picks)
     ch_types_used = list()
     scalings = _handle_default("scalings", scalings)
     for tt in scalings.keys():
