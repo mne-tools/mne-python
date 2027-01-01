@@ -1073,9 +1073,8 @@ class BaseRaw(
         exclude : list[str] | Literal["bads"]
             Channels to exclude. If ``'bads'``, channels in ``info['bads']`` are
             excluded; pass an empty list or tuple (the default) to include all
-            channels. Note: ``exclude`` is currently only applied when ``picks``
-            is not ``None``; it is ignored when ``picks=None`` (to be fixed in a
-            future release).
+            channels. Ignored if ``picks`` contains channel names or indices, or is
+            a slice.
 
             .. versionadded:: 1.13
         tmin : int | float | None
@@ -1112,7 +1111,7 @@ class BaseRaw(
             stop, types=("int-like", None), item_name="stop", type_name="int, None"
         )
 
-        if picks is None:
+        if picks is None and isinstance(exclude, list | tuple) and not exclude:
             # Fast lane: picks=None resolves to arange directly.
             # Benchmark (300 s recording): stops a 600 KB time-axis
             # allocation and ~40 us of name resolution on every call.

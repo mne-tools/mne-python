@@ -277,6 +277,23 @@ reject = dict(grad=1000e-12, mag=4e-12, eeg=80e-6, eog=150e-6)
 flat = dict(grad=1e-15, mag=1e-15)
 
 
+@pytest.mark.parametrize("preload", (True, False))
+def test_get_data_exclude(preload):
+    """Test that exclude is respected when picks=None."""
+    info = create_info(["a", "b", "c", "d"], 100.0, "eeg")
+    info["bads"] = ["b"]
+    raw = RawArray(np.arange(4)[:, np.newaxis] * np.ones((4, 300)), info)
+    epochs = make_fixed_length_epochs(raw, 1.0, preload=preload)
+    for exclude, want in (((), [0, 1, 2, 3]), ("bads", [0, 2, 3]), (["c"], [0, 1, 3])):
+        for units, scale in ((None, 1.0), ("uV", 1e6)):
+            data = epochs.get_data(exclude=exclude, units=units)
+            assert data.shape == (3, len(want), 100)
+            assert_allclose(data[0, :, 0], np.array(want) * scale)
+    data = epochs.get_data(exclude="bads", copy=False)
+    assert data.shape == (3, 3, 100)
+    assert epochs.get_data(copy=False).shape == (3, 4, 100)  # not changed in place
+
+
 def test_get_data_copy():
     """Test the .get_data() method."""
     raw, events, picks = _get_data()
