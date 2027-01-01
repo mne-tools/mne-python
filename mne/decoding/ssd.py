@@ -5,8 +5,6 @@
 import collections.abc as abc
 from functools import partial
 
-import numpy as np
-
 from .._fiff.meas_info import Info, create_info
 from .._fiff.pick import _picks_to_idx
 from ..filter import filter_data
@@ -289,15 +287,10 @@ class SSD(_GEDTransformer):
             The processed data.
         """
         X = self._check_X(X)
-        # For the case where n_epochs dimension is absent.
-        if X.ndim == 2:
-            X = np.expand_dims(X, axis=0)
         X_aux = X[..., self.picks_, :]
         if self.return_filtered:
             X_aux = filter_data(X_aux, self.sfreq_, **self.filt_params_signal)
-        X_ssd = super().transform(X_aux).squeeze()
-
-        return X_ssd
+        return super().transform(X_aux)
 
     def fit_transform(self, X, y=None, **fit_params):
         """Fit SSD to data, then transform it.

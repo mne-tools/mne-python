@@ -403,6 +403,7 @@
 .. _Richard M. Köhler: https://github.com/richardkoehler
 .. _Richard Scholz: https://github.com/scholzri
 .. _Riessarius Stargardsky: https://github.com/Riessarius
+.. _Rishav Singh: https://github.com/rishav-singh15
 .. _Roan LaPlante: https://github.com/aestrivex
 .. _Robert Luke: https://github.com/rob-luke
 .. _Robert Oostenveld: https://github.com/robertoostenveld

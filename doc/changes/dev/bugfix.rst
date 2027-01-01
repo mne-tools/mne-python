@@ -1,0 +1,1 @@
+Preserve singleton epoch and component dimensions in :meth:`mne.decoding.SSD.transform` so that :meth:`mne.decoding.SSD.apply` can reconstruct data with a single component, by :newcontrib:`Rishav Singh`.
