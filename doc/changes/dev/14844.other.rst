@@ -1,0 +1,1 @@
+Reduced memory usage when saving :class:`~mne.io.Raw` objects to FIF files by avoiding unnecessary allocation of the full time vector, by `Vivin Anitha Thambidurai`_.
