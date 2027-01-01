@@ -1,0 +1,28 @@
+{
+  "merge_commit_sha": "5f40ae19a455b27b59307d53332efc727baf9806",
+  "authors": [
+    {
+      "n": "Sruthi Sureshkumar",
+      "e": "270339513+sruthisureshkumar-arch@users.noreply.github.com",
+      "l": "sruthisureshkumar-arch"
+    },
+    {
+      "n": "Carina",
+      "e": "carinaforster0611@gmail.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14705.newfeature.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/time_frequency/tests/test_spectrum.py": {
+      "a": 7,
+      "d": 0
+    },
+    "mne/viz/evoked.py": {
+      "a": 2,
+      "d": 0
+    }
+  }
+}

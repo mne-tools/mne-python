@@ -1,0 +1,44 @@
+{
+  "merge_commit_sha": "cfe786e5f178c11cda2531f7318b7db87bef1532",
+  "authors": [
+    {
+      "n": "Thomas S. Binns",
+      "e": "t.s.binns@outlook.com",
+      "l": "tsbinns"
+    },
+    {
+      "n": "autofix-ci[bot]",
+      "e": "114827586+autofix-ci[bot]@users.noreply.github.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14658.newfeature.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/time_frequency/multitaper.py": {
+      "a": 82,
+      "d": 19
+    },
+    "mne/time_frequency/psd.py": {
+      "a": 80,
+      "d": 14
+    },
+    "mne/time_frequency/spectrum.py": {
+      "a": 9,
+      "d": 17
+    },
+    "mne/time_frequency/tests/test_psd.py": {
+      "a": 33,
+      "d": 0
+    },
+    "mne/time_frequency/tests/test_spectrum.py": {
+      "a": 2,
+      "d": 0
+    },
+    "mne/utils/docs.py": {
+      "a": 9,
+      "d": 0
+    }
+  }
+}

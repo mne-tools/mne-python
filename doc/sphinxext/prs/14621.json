@@ -1,0 +1,24 @@
+{
+  "merge_commit_sha": "0f921d61cf2d72eec2c7a7da3f0f7566f68cba4b",
+  "authors": [
+    {
+      "n": "Pragnya Khandelwal",
+      "e": "prag1704@gmail.com",
+      "l": "PragnyaKhandelwal"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14621.other.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/source_estimate.py": {
+      "a": 27,
+      "d": 3
+    },
+    "mne/utils/docs.py": {
+      "a": 9,
+      "d": 1
+    }
+  }
+}

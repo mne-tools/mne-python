@@ -1,0 +1,28 @@
+{
+  "merge_commit_sha": "89b20958ce49a027752468a045824d3f3c3a84f6",
+  "authors": [
+    {
+      "n": "Bru",
+      "e": "42702466+bruAristimunha@users.noreply.github.com",
+      "l": "bruAristimunha"
+    },
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14608.newfeature.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/io/snirf/_snirf.py": {
+      "a": 40,
+      "d": 22
+    },
+    "mne/io/snirf/tests/test_snirf.py": {
+      "a": 72,
+      "d": 0
+    }
+  }
+}

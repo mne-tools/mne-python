@@ -1,0 +1,24 @@
+{
+  "merge_commit_sha": "6c4bc519edeb97089e7f9789b0c122b74029a566",
+  "authors": [
+    {
+      "n": "Payam",
+      "e": "payam.sadeghi74@gmail.com",
+      "l": "payamsash"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14636.newfeature.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/viz/_brain/_time_viewer.py": {
+      "a": 24,
+      "d": 11
+    },
+    "mne/viz/tests/test_3d.py": {
+      "a": 21,
+      "d": 5
+    }
+  }
+}

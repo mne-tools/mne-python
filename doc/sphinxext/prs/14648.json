@@ -1,0 +1,40 @@
+{
+  "merge_commit_sha": "ff43d48efac821773efc6ebbdbf9e0b7080ae7e5",
+  "authors": [
+    {
+      "n": "Vivin Anitha Thambidurai",
+      "e": "268003027+VivinAT04@users.noreply.github.com",
+      "l": "VivinAT04"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14648.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/annotations.py": {
+      "a": 60,
+      "d": 111
+    },
+    "mne/io/base.py": {
+      "a": 10,
+      "d": 6
+    },
+    "mne/io/edf/tests/test_edf.py": {
+      "a": 6,
+      "d": 1
+    },
+    "mne/io/nihon/tests/test_nihon.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/io/snirf/tests/test_snirf.py": {
+      "a": 2,
+      "d": 2
+    },
+    "mne/tests/test_annotations.py": {
+      "a": 48,
+      "d": 4
+    }
+  }
+}

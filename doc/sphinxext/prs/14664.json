@@ -1,0 +1,32 @@
+{
+  "merge_commit_sha": "f2b4a47812921bc38428f103319a89d873d0c799",
+  "authors": [
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com",
+      "l": "larsoner"
+    }
+  ],
+  "changes": {
+    ".github/workflows/autofix.yml": {
+      "a": 5,
+      "d": 0
+    },
+    ".mailmap": {
+      "a": 2,
+      "d": 0
+    },
+    "doc/development/contributing.rst": {
+      "a": 3,
+      "d": 0
+    },
+    "doc/sphinxext/credit_tools.py": {
+      "a": 27,
+      "d": 11
+    },
+    "tools/check_changelog_names.py": {
+      "a": 89,
+      "d": 24
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "merge_commit_sha": "5c4163e7f67cebbb4aa008adc795dcca0e6d8480",
+  "authors": [
+    {
+      "n": "Hamza Abdelhedi",
+      "e": "hamza.abdelhedii@gmail.com",
+      "l": "BabaSanfour"
+    },
+    {
+      "n": "autofix-ci[bot]",
+      "e": "114827586+autofix-ci[bot]@users.noreply.github.com"
+    },
+    {
+      "n": "Daniel McCloy",
+      "e": "dan@mccloy.info"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14435.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/gui/_dipolefit.py": {
+      "a": 7,
+      "d": 4
+    },
+    "mne/gui/tests/test_dipolefit.py": {
+      "a": 1,
+      "d": 1
+    }
+  }
+}

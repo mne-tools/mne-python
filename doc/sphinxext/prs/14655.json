@@ -1,0 +1,28 @@
+{
+  "merge_commit_sha": "b3e8883c9d90b498770b51caec47c00a28ff270e",
+  "authors": [
+    {
+      "n": "Tanveer",
+      "e": "241608206+tanveer-arch@users.noreply.github.com",
+      "l": "tanveer-arch"
+    },
+    {
+      "n": "autofix-ci[bot]",
+      "e": "114827586+autofix-ci[bot]@users.noreply.github.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14655.other.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/time_frequency/multitaper.py": {
+      "a": 4,
+      "d": 0
+    },
+    "mne/time_frequency/tests/test_psd.py": {
+      "a": 4,
+      "d": 0
+    }
+  }
+}

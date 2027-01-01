@@ -1,0 +1,72 @@
+{
+  "merge_commit_sha": "83bac2e587e3e49a474c8072e8256f6ee0507c80",
+  "authors": [
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com",
+      "l": "larsoner"
+    }
+  ],
+  "changes": {
+    ".github/workflows/autofix.yml": {
+      "a": 1,
+      "d": 1
+    },
+    ".github/workflows/automerge.yml": {
+      "a": 1,
+      "d": 1
+    },
+    ".github/workflows/check_changelog.yml": {
+      "a": 6,
+      "d": 2
+    },
+    ".github/workflows/circleci_scheduled.yml": {
+      "a": 1,
+      "d": 1
+    },
+    ".github/workflows/compound_surname.yml": {
+      "a": 47,
+      "d": 0
+    },
+    ".github/workflows/release.yml": {
+      "a": 142,
+      "d": 1
+    },
+    ".github/workflows/release_prep.yml": {
+      "a": 80,
+      "d": 0
+    },
+    ".github/workflows/sponsor_review.yml": {
+      "a": 1,
+      "d": 1
+    },
+    ".gitignore": {
+      "a": 0,
+      "d": 1
+    },
+    ".mailmap": {
+      "a": 6,
+      "d": 0
+    },
+    ".pre-commit-config.yaml": {
+      "a": 1,
+      "d": 1
+    },
+    "doc/changes/names.inc": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/sphinxext/credit_tools.py": {
+      "a": 38,
+      "d": 2
+    },
+    "tools/check_changelog_names.py": {
+      "a": 84,
+      "d": 0
+    },
+    "tools/dev/finalize_changelog.py": {
+      "a": 11,
+      "d": 8
+    }
+  }
+}

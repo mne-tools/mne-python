@@ -1,0 +1,52 @@
+{
+  "merge_commit_sha": "201ad26a29d17d9b3f9a96c90a1b8da79659579e",
+  "authors": [
+    {
+      "n": "Ishaan Maheshwari",
+      "e": "145560898+ishaaaan17@users.noreply.github.com",
+      "l": "ishaaaan17"
+    },
+    {
+      "n": "autofix-ci[bot]",
+      "e": "114827586+autofix-ci[bot]@users.noreply.github.com"
+    },
+    {
+      "n": "Daniel McCloy",
+      "e": "dan@mccloy.info"
+    }
+  ],
+  "changes": {
+    ".github/workflows/autofix.yml": {
+      "a": 5,
+      "d": 3
+    },
+    ".github/workflows/credit.yml": {
+      "a": 2,
+      "d": 1
+    },
+    ".github/workflows/scheduled_updates.yml": {
+      "a": 1,
+      "d": 1
+    },
+    ".github/workflows/sponsor_review.yml": {
+      "a": 3,
+      "d": 1
+    },
+    "pyproject.toml": {
+      "a": 17,
+      "d": 1
+    },
+    "tools/ci/macos-intel/pixi.lock": {
+      "a": 4,
+      "d": 17
+    },
+    "tools/ci/macos-intel/pixi.toml": {
+      "a": 0,
+      "d": 1
+    },
+    "tools/dev/generate_pyi_files.py": {
+      "a": 0,
+      "d": 81
+    }
+  }
+}
