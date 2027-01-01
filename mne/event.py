@@ -64,8 +64,11 @@ def pick_events(events, include=None, exclude=None, step=False):
         ids = _check_integer_or_list(
             include if keep else exclude, "include" if keep else "exclude"
         )
-        # Direct comparisons avoid membership setup overhead for short ID lists.
-        if len(ids) <= 2:
+        # Avoid setup overhead for short lists and lossy integer promotion.
+        if (
+            len(ids) <= 2
+            or np.result_type(events.dtype, np.asarray(ids).dtype).kind not in "iu"
+        ):
             mask = np.zeros(len(events), dtype=bool)
             for e in ids:
                 mask |= events[:, 2] == e
