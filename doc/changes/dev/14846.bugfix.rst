@@ -1,0 +1,1 @@
+Fix bug introduced in version 1.10 where :func:`mne.time_frequency.tfr_array_multitaper` with ``output="itc"`` summed the inter-trial coherence over tapers instead of averaging it, by :newcontrib:`Enes Talha Günay`.

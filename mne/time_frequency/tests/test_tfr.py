@@ -1119,9 +1119,12 @@ def test_compute_tfr():
     )
 
     # Inter-trial coherence tests
-    out = _compute_tfr(data, freqs, sfreq, output="itc", n_cycles=2.0)
-    assert np.sum(out >= 1) == 0
-    assert np.sum(out <= 0) == 0
+    for method in ("morlet", "multitaper"):
+        out = _compute_tfr(
+            data, freqs, sfreq, method=method, output="itc", n_cycles=2.0
+        )
+        assert np.sum(out >= 1) == 0
+        assert np.sum(out <= 0) == 0
 
     # Check decim shapes
     # 2: multiple of len(times) even

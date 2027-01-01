@@ -778,7 +778,7 @@ def _time_frequency_loop(X, Ws, output, use_fft, mode, decim, weights=None):
         if output == "avg_power_itc":
             tfrs += 1j * np.abs(plf)
         elif output == "itc":
-            tfrs += np.abs(plf)
+            tfrs += np.abs(plf) / n_tapers
 
     # Normalization of average metrics
     if ("avg_" in output) or ("itc" in output):
