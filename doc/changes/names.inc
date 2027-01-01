@@ -136,6 +136,7 @@
 .. _Emma Zhang: https://github.com/zhijingz
 .. _Emmanuel Ferdman: https://github.com/emmanuel-ferdman
 .. _Emrecan Çelik: https://github.com/emrecncelik
+.. _Enes Talha Günay: https://github.com/enestalhagunay
 .. _Enrico Varano: https://github.com/enricovara/
 .. _Enzo Altamiranda: https://www.linkedin.com/in/enzoalt
 .. _Eric Brayet: https://github.com/mbt-eric-b
