@@ -305,11 +305,12 @@ def _path_from_fname(fname) -> Path | None:
     if isinstance(fname, str | Path):
         return Path(fname)
 
-    # Try to get a filename from the file-like object
+    # Try to get a filename from the file-like object, if it is on disk
     try:
-        return Path(fname.name)
+        path = Path(fname.name)
     except Exception:
         return None
+    return path if path.exists() else None
 
 
 @fill_doc_static(

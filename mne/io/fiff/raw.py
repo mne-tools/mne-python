@@ -618,4 +618,6 @@ def _path_from_fname(fname) -> Path | None:
                 fname = Path(fname.name)
             except Exception:
                 fname = None
+            else:  # only if it is on disk (e.g., not a BytesIO name)
+                fname = fname if fname.exists() else None
     return fname

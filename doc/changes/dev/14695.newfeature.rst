@@ -1,0 +1,1 @@
+:func:`mne.io.read_raw` now reads binary file-like objects (such as :class:`io.BytesIO`) with a ``name`` attribute giving the file extension, for readers that accept file-like objects, by `Bruno Aristimunha`_.
