@@ -300,13 +300,7 @@ def psd_array_welch(
         # Aligned NaNs across channels → treat as bad annotations.
         good_mask = ~nan_mask_full
         spans = list(zip(*_mask_to_onsets_offsets(good_mask[0])))
-        # Weights reflect the number of samples used from each span (trailing
-        # samples that do not fill a whole window are discarded).
-        step = n_per_seg - n_overlap
         span_lengths = [t_off - t_ons for t_ons, t_off in spans]
-        weights = [
-            w if w < n_per_seg else w - ((w - n_overlap) % step) for w in span_lengths
-        ]
         # A span shorter than n_per_seg is analyzed with a window shrunk to its
         # length and n_overlap clamped below it (SciPy shrinks nperseg but not
         # noverlap, then raises; gh-13039). n_fft is unchanged, and SciPy zero-pads
@@ -330,7 +324,17 @@ def psd_array_welch(
             partial(_func, nperseg=min(w, n_per_seg), noverlap=min(n_overlap, w - 1))
             for w in span_lengths
         ]
-        agg_func = partial(np.average, weights=weights)
+        if average is None:
+            agg_func = partial(np.concatenate, axis=-1)
+        else:
+            # Weights reflect the number of samples used from each span (trailing
+            # samples that do not fill a whole window are discarded).
+            step = n_per_seg - n_overlap
+            weights = [
+                w if w < n_per_seg else w - ((w - n_overlap) % step)
+                for w in span_lengths
+            ]
+            agg_func = partial(np.average, weights=weights, axis=0)
         if n_jobs > 1:
             logger.info(
                 f"Data split into {len(spans)} (probably unequal) chunks due to "
@@ -345,7 +349,7 @@ def psd_array_welch(
                 "per-channel contamination."
             )
         spans = None  # split across signals instead
-        agg_func = np.concatenate
+        agg_func = partial(np.concatenate, axis=0)
         funcs = [_func] * n_jobs
 
     # Non-finite values and NaN alignment are checked across all of x above, so
@@ -398,7 +402,7 @@ def _psd_welch(
         spect_func(d, func=fn, freq_sl=freq_sl, average=average, output=output)
         for d, fn in zip(x_splits, funcs)
     )
-    psds = agg_func(f_spect, axis=0)
+    psds = agg_func(f_spect)
     shape = dshape + (n_freqs,)
     if average is None:
         shape = shape + (-1,)
