@@ -1,1 +1,1 @@
-DOC: Add sEEGma to related software by :newcontrib:`Nathan Faivre`.
+Add sEEGma to the list of related software, by :newcontrib:`Nathan Faivre`.
