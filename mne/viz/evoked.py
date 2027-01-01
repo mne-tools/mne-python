@@ -796,11 +796,8 @@ def _plot_lines(
                     zorder=1,
                     alpha=0.2,
                 )
-                line_list.append(
-                    ax.plot(
-                        times, this_gfp, color=gfp_color, zorder=3, alpha=line_alpha
-                    )[0]
-                )
+                # Not in line_list, which only holds the lines of channels
+                ax.plot(times, this_gfp, color=gfp_color, zorder=3, alpha=line_alpha)
                 ax.text(
                     times[0] + 0.01 * (times[-1] - times[0]),
                     this_gfp[0] + 0.05 * np.diff(ax.get_ylim())[0],
