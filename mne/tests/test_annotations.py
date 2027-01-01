@@ -2103,6 +2103,18 @@ def test_count_annotations():
     assert count_annotations(annotations) == {"T0": 2, "T1": 1}
 
 
+def test_append_boundary_order():
+    """Test annotation ordering at multiple recording boundaries."""
+    raw = RawArray(np.zeros((1, 100)), create_info(1, 100, "eeg"))
+    raw.set_annotations(mne.Annotations([0], [0], ["start"]))
+    raw.append([raw.copy(), raw.copy()])
+    assert_array_equal(raw.annotations.onset, [0, 1, 1, 1, 2, 2, 2])
+    assert_array_equal(
+        raw.annotations.description,
+        ["start"] + ["start", "BAD boundary", "EDGE boundary"] * 2,
+    )
+
+
 @pytest.mark.parametrize("split_size", ["1GB", "5MiB"])
 def test_append_splits_boundary(tmp_path, split_size):
     """Test that split files don't break bad boundary annotations."""
