@@ -2049,13 +2049,18 @@ class BaseRaw(
 
             return self
         else:
-            # always make a copy of events
-            events = events.copy()
-
-            events[:, 0] = np.minimum(
+            samples = np.minimum(
                 np.round(events[:, 0] * ratio).astype(int),
                 self._data.shape[1] + self.first_samp - 1,
             )
+            # Only promote integer events if the resampled indices overflow.
+            dtype = events.dtype
+            if dtype.kind in "iu" and samples.size:
+                limits = np.iinfo(dtype)
+                if samples.min() < limits.min or samples.max() > limits.max:
+                    dtype = np.int64
+            events = events.astype(dtype, copy=True)
+            events[:, 0] = samples
             return self, events
 
     @verbose_static()

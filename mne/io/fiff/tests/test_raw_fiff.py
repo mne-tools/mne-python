@@ -1364,6 +1364,32 @@ def test_crop():
     assert raw.n_times - 1 == raw3.n_times
 
 
+@pytest.mark.parametrize("dtype", [np.int16, np.uint16])
+def test_resample_event_overflow(dtype):
+    """Test that upsampling does not overflow event sample indices."""
+    raw = RawArray(np.zeros((1, 20000)), create_info(1, 100, "eeg"))
+    events = np.array([[18000, 0, 1]], dtype=dtype)
+    original = events.copy()
+
+    _, resampled_events = raw.resample(400, events=events)
+
+    assert_array_equal(resampled_events, [[72000, 0, 1]])
+    assert_array_equal(events, original)
+
+
+@pytest.mark.parametrize("dtype", [np.int16, np.uint16, np.int32])
+@pytest.mark.parametrize("sfreq", [50, 200])
+def test_resample_event_dtype(dtype, sfreq):
+    """Test that resampling preserves the event dtype when indices fit."""
+    raw = RawArray(np.zeros((1, 1000)), create_info(1, 100, "eeg"))
+    events = np.array([[400, 0, 1]], dtype=dtype)
+
+    _, resampled_events = raw.resample(sfreq, events=events)
+
+    assert resampled_events.dtype == events.dtype
+    assert_array_equal(resampled_events, [[4 * sfreq, 0, 1]])
+
+
 @testing.requires_testing_data
 def test_resample_with_events():
     """Test resampling raws with events."""
