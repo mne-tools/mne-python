@@ -2208,6 +2208,10 @@ class ICA(ContainsMixin):
         Notes
         -----
         .. versionadded:: 1.1
+
+        References
+        ----------
+        .. footbibliography::
         """  # noqa: E501
         from scipy.spatial import distance
 

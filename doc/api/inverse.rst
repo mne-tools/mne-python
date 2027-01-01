@@ -23,6 +23,7 @@ Inverse Solutions
    compute_source_psd_epochs
    compute_rank_inverse
    estimate_snr
+   make_inverse_kernel
    make_inverse_operator
    prepare_inverse_operator
    read_inverse_operator

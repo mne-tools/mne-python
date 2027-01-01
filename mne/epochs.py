@@ -4313,6 +4313,10 @@ class BaseEpochs(
         This method exists to support legacy code; for new code the preferred
         idiom is ``inst.compute_psd().plot()`` (where ``inst`` is an instance
         of :class:`~mne.io.Raw`, :class:`~mne.Epochs`, or :class:`~mne.Evoked`).
+
+        References
+        ----------
+        .. footbibliography::
         """  # noqa: E501
         return super().plot_psd(
             fmin=fmin,

@@ -53,6 +53,7 @@ from mne.minimum_norm import (
     apply_inverse_raw,
     apply_inverse_tfr_epochs,
     compute_rank_inverse,
+    make_inverse_kernel,
     make_inverse_operator,
     prepare_inverse_operator,
     read_inverse_operator,
@@ -689,6 +690,21 @@ def test_apply_inverse_operator(evoked, inv, min_, max_):
         assert label_stc.subject == "sample"
         assert_allclose(stc_label.data, label_stc.data)
 
+    # test the equivalent kernels
+    assert evoked.nave != 1
+    is_fixed = is_fixed_orient(inverse_operator)
+    for method in ("dSPM", "MNE"):
+        for pick_ori in (None if is_fixed else "normal", "vector"):
+            kwargs = dict(method=method, pick_ori=pick_ori, label=label)
+            stc = apply_inverse(evoked, inverse_operator, lambda2, **kwargs)
+            kernel = make_inverse_kernel(
+                evoked.info, inverse_operator, lambda2, nave=evoked.nave, **kwargs
+            )
+            assert_allclose(kernel @ evoked.data, stc.data, rtol=1e-6, atol=1e-20)
+    unused = ~np.isin(evoked.ch_names, inverse_operator["noise_cov"].ch_names)
+    assert unused.any()
+    assert_array_equal(kernel[..., unused], 0)
+
     # Test that no errors are raised with loose inverse ops and picking normals
     noise_cov = read_cov(fname_cov)
     fwd = read_forward_solution_meg(fname_fwd)
@@ -951,6 +967,14 @@ def test_make_inverse_operator_free(evoked, noise_cov):
         stc = apply_inverse(evoked, inv, pick_ori=pick_ori)
         stc_surf = apply_inverse(evoked, inv_surf, pick_ori=pick_ori)
         assert_allclose(stc_surf.data, stc.data, atol=1e-2)
+        if pick_ori is None:
+            with pytest.raises(ValueError, match="not linear"):
+                make_inverse_kernel(evoked.info, inv)
+        else:
+            kernel = make_inverse_kernel(
+                evoked.info, inv, pick_ori=pick_ori, nave=evoked.nave
+            )
+            assert_allclose(kernel @ evoked.data, stc.data, rtol=1e-6, atol=1e-6)
 
     # uniform source_cov should be equivalent to the default (None)
     inv_ones = make_inverse_operator(

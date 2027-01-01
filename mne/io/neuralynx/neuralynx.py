@@ -235,7 +235,7 @@ class RawNeuralynx(BaseRaw):
             info["lowpass"] = np.min(lowpass_freqs)
 
         # Neo reads only valid contiguous .ncs samples grouped as segments
-        n_segments = nlx_reader.header["nb_segment"][0]  # ty: ignore  # neo header
+        n_segments = int(nlx_reader.header["nb_segment"][0])  # ty: ignore  # neo header
         block_id = 0  # assumes there's only one block of recording
 
         # get segment start/stop times

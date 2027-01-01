@@ -1827,6 +1827,10 @@ def compute_volume_registration(
     <dipy.align._public.affine_registration>`.
 
     .. versionadded:: 0.24
+
+    References
+    ----------
+    .. footbibliography::
     """
     return _compute_volume_registration(
         moving, static, pipeline, zooms, niter, starting_affine=starting_affine
