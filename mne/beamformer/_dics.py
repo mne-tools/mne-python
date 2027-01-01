@@ -105,7 +105,9 @@ def make_dics(
             Filters are computed for the orientation tangential to the
             cortical surface.
         - ``'max-power'``
-            Filters are computed for the orientation that maximizes power.
+            Filters are computed for the orientation that maximizes power
+            :footcite:`WestnerEtAl2022`. The sign of each orientation is chosen to be
+            within 90° of the source space normal.
     rank : None | 'info' | 'full' | dict
         This controls the rank computation that can be read from the
         measurement info or estimated from the data. When a noise covariance

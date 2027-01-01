@@ -1807,6 +1807,18 @@ def label_sign_flip(label, src):
     -------
     flip : array
         Sign flip vector (contains 1 or -1).
+
+    Notes
+    -----
+    Vertices whose source space normal is more than 90° from the dominant normal
+    direction within the label get a -1. Multiplying signed source time courses by
+    this vector before averaging reduces the cancellation between sources with
+    opposing orientations, e.g., on opposite walls of a sulcus
+    :footcite:`AhlforsEtAl2010`.
+
+    References
+    ----------
+    .. footbibliography::
     """
     if len(src) != 2:
         raise ValueError("Only source spaces with 2 hemisphers are accepted")

@@ -12,7 +12,7 @@ from .._fiff.proj import Projection, make_projector
 from ..cov import Covariance, make_ad_hoc_cov
 from ..forward.forward import _restrict_forward_to_src_sel, is_fixed_orient
 from ..minimum_norm.inverse import _get_vertno, _prepare_forward
-from ..source_space._source_space import label_src_vertno_sel
+from ..source_space._source_space import _get_src_nn, label_src_vertno_sel
 from ..time_frequency.csd import CrossSpectralDensity
 from ..utils import (
     _check_option,
@@ -108,13 +108,17 @@ def _prepare_beamformer_input(
         allow_fixed_depth=allow_fixed_depth,
     )
     is_free_ori = not is_fixed_orient(forward)  # could have been changed
-    nn = forward["source_nn"]
-    if is_free_ori:  # take Z coordinate
-        nn = nn[2::3]
-    nn = nn.copy()
+    # Get the normals in the coordinate frame of the lead field orientations: +Z for
+    # surface orientations (local) and volumes (no normals), as in
+    # convert_forward_solution
+    nn = np.tile([0.0, 0.0, 1.0], (forward["nsource"], 1))
+    if not forward["surf_ori"]:
+        offset = 0
+        for s in forward["src"]:
+            if s["type"] in ("surf", "discrete"):
+                nn[offset : offset + s["nuse"]] = _get_src_nn(s)
+            offset += s["nuse"]
     vertno = _get_vertno(forward["src"])
-    if forward["surf_ori"]:
-        nn[...] = [0, 0, 1]  # align to local +Z coordinate
     if pick_ori is not None and not is_free_ori:
         raise ValueError(
             f"Normal or max-power orientation (got {pick_ori!r}) can only be picked "

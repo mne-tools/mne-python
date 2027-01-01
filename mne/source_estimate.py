@@ -757,7 +757,8 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
         - ``'mean'``
             Average across vertices at each time point within each label. Ignores
             orientation of sources for standard source estimates, which varies
-            across the cortical surface, which can lead to cancellation.
+            across the cortical surface, which can lead to cancellation
+            :footcite:`AhlforsEtAl2010`.
             Vector source estimates are always in XYZ / RAS orientation, and are thus
             already geometrically aligned.
         - ``'mean_flip'``
@@ -794,6 +795,22 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
 
         The only modes that work for vector and volume source estimates are ``'mean'``,
         ``'max'``, and ``'auto'``.
+
+        .. warning::
+            The sign flips assume that sources are oriented along the surface normals. This
+            holds for beamformer source estimates computed with ``pick_ori="normal"``, but not
+            necessarily for ``pick_ori="max-power"``, where orientations can be far from
+            normal. In that case ``'mean_flip'`` (and thus ``'auto'``) can flip the wrong
+            vertices and cause cancellation, and the overall sign from ``'pca_flip'`` can be
+            unreliable, though its relative vertex weights do not depend on the normals.
+
+        See :footcite:`BrkicEtAl2023` for a comparison of label summarization methods for
+        connectivity estimation, including sign-flipped averaging and the first principal
+        component (without evaluating the effect of the sign flip itself).
+
+        References
+        ----------
+        .. footbibliography::
         """  # noqa: E501
         return extract_label_time_course(
             self,
@@ -3810,7 +3827,8 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
         - ``'mean'``
             Average across vertices at each time point within each label. Ignores
             orientation of sources for standard source estimates, which varies
-            across the cortical surface, which can lead to cancellation.
+            across the cortical surface, which can lead to cancellation
+            :footcite:`AhlforsEtAl2010`.
             Vector source estimates are always in XYZ / RAS orientation, and are thus
             already geometrically aligned.
         - ``'mean_flip'``
@@ -3847,6 +3865,22 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
 
         The only modes that work for vector and volume source estimates are ``'mean'``,
         ``'max'``, and ``'auto'``.
+
+        .. warning::
+            The sign flips assume that sources are oriented along the surface normals. This
+            holds for beamformer source estimates computed with ``pick_ori="normal"``, but not
+            necessarily for ``pick_ori="max-power"``, where orientations can be far from
+            normal. In that case ``'mean_flip'`` (and thus ``'auto'``) can flip the wrong
+            vertices and cause cancellation, and the overall sign from ``'pca_flip'`` can be
+            unreliable, though its relative vertex weights do not depend on the normals.
+
+        See :footcite:`BrkicEtAl2023` for a comparison of label summarization methods for
+        connectivity estimation, including sign-flipped averaging and the first principal
+        component (without evaluating the effect of the sign flip itself).
+
+        References
+        ----------
+        .. footbibliography::
         """  # noqa: E501
         return extract_label_time_course(
             self,
@@ -5854,7 +5888,8 @@ def extract_label_time_course(
     - ``'mean'``
         Average across vertices at each time point within each label. Ignores
         orientation of sources for standard source estimates, which varies
-        across the cortical surface, which can lead to cancellation.
+        across the cortical surface, which can lead to cancellation
+        :footcite:`AhlforsEtAl2010`.
         Vector source estimates are always in XYZ / RAS orientation, and are thus
         already geometrically aligned.
     - ``'mean_flip'``
@@ -5892,11 +5927,27 @@ def extract_label_time_course(
     The only modes that work for vector and volume source estimates are ``'mean'``,
     ``'max'``, and ``'auto'``.
 
+    .. warning::
+        The sign flips assume that sources are oriented along the surface normals. This
+        holds for beamformer source estimates computed with ``pick_ori="normal"``, but not
+        necessarily for ``pick_ori="max-power"``, where orientations can be far from
+        normal. In that case ``'mean_flip'`` (and thus ``'auto'``) can flip the wrong
+        vertices and cause cancellation, and the overall sign from ``'pca_flip'`` can be
+        unreliable, though its relative vertex weights do not depend on the normals.
+
+    See :footcite:`BrkicEtAl2023` for a comparison of label summarization methods for
+    connectivity estimation, including sign-flipped averaging and the first principal
+    component (without evaluating the effect of the sign flip itself).
+
     If encountering a ``ValueError`` due to mismatch between number of
     source points in the subject source space and computed ``stc`` object set
     ``src`` argument to ``fwd['src']`` or ``inv['src']`` to ensure the source
     space is the one actually used by the inverse to compute the source
     time courses.
+
+    References
+    ----------
+    .. footbibliography::
     """  # noqa: E501
     # convert inputs to lists
     if not isinstance(stcs, list | tuple | GeneratorType):

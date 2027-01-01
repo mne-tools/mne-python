@@ -380,10 +380,21 @@ def _old_block_info(old_body, key, entry, old_entry):
     return None
 
 
-def _bounded_stop(lines, start, old_next):
+def _section_starts(lines, start=0):
+    """Return the indices of the numpydoc section titles from ``start`` on."""
+    return [
+        ii
+        for ii in range(start, len(lines) - 1)
+        if lines[ii].strip() and re.fullmatch(r"\s*-{3,}\s*", lines[ii + 1])
+    ]
+
+
+def _bounded_stop(lines, start, old_next, entry):
     """End of the block at ``start``, bounded by the line that used to follow it."""
     if old_next is None:  # the old block ran to the end of the docstring
-        stop = len(lines)
+        # ... but sections beyond those in the entry itself were added since
+        added = _section_starts(lines, start)[len(_section_starts(entry)) :]
+        stop = added[0] if added else len(lines)
     else:
         stop = next(
             (
@@ -518,7 +529,7 @@ def _sync_block(lines, start, stop, key, entry, old_body, reverse, where, unedit
     if old_info is not None and old_entry is not None and old_entry != entry:
         # a stale copy may extend past the new entry's extent (e.g. the
         # entry lost a paragraph); recognize it by the old entry's full text
-        bounded = _bounded_stop(lines, start, old_info[1])
+        bounded = _bounded_stop(lines, start, old_info[1], entry)
         if bounded is not None and bounded > stop:
             extended = _deindent(lines[start:bounded], indent)
             if extended[: len(old_entry)] == old_entry:
@@ -527,7 +538,7 @@ def _sync_block(lines, start, stop, key, entry, old_body, reverse, where, unedit
         # The block content matches no known version of the entry, so its
         # extent cannot be trusted either; bound it by the line that
         # followed the old block instead.
-        bounded = _bounded_stop(lines, start, old_info[1])
+        bounded = _bounded_stop(lines, start, old_info[1], entry)
         if bounded is None:
             raise DocError(
                 f"docdict[{key!r}]: cannot tell where the edited shared text "

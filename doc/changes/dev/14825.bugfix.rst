@@ -1,0 +1,1 @@
+Fix bug in :func:`mne.beamformer.make_lcmv` and :func:`mne.beamformer.make_dics` where the signs of ``pick_ori="max-power"`` orientations were not matched to the surface normals for forward solutions without ``surf_ori=True``, by `Eric Larson`_.

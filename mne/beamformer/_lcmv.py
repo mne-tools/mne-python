@@ -94,7 +94,9 @@ def make_lcmv(
             Filters are computed for the orientation tangential to the
             cortical surface.
         - ``'max-power'``
-            Filters are computed for the orientation that maximizes power.
+            Filters are computed for the orientation that maximizes power
+            :footcite:`WestnerEtAl2022`. The sign of each orientation is chosen to be
+            within 90° of the source space normal.
 
         - ``'vector'``
             Keeps the currents for each direction separate

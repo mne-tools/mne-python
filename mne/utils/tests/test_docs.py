@@ -557,6 +557,17 @@ def test_check_static_docs(tmp_path, monkeypatch, capsys):
     assert hook.expected_fill(body, ["twice"], reverse)[0] == body
     assert reverse["twice"][1][1] == "    Edited text."
 
+    # 8. a section added after an entry that used to end the docstring is kept, even
+    #    when the copy matches neither the old nor the new entry (edited twice)
+    monkeypatch.setattr(hook, "_old_docdict", lambda: {"tail": "Tail.\nOld."})
+    hook.docdict["tail"] = "Tail.\nNew."
+    refs = "\n\n    References\n    ----------\n    .. footbibliography::\n    "
+    doc = "Do.\n\n    Notes\n    -----\n    Tail.\n    {}{}"
+    got, _ = hook.expected_fill(
+        doc.format("Middle.", refs), ["tail"], {}, lambda: doc.format("Old.", "\n    ")
+    )
+    assert got == doc.format("New.", refs)
+
 
 _PARA_TWO = "\nPara one line A.\nPara one line B.\n\nPara two.\n"
 _PARA_ONE = "\nPara one collapsed.\n"
