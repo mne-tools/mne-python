@@ -131,3 +131,8 @@ brain = stc.plot(
         colorbar_kwargs=dict(label_font_size=10),
     ),
 )
+
+# %%
+# References
+# ----------
+# .. footbibliography::

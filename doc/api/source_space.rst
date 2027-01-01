@@ -13,6 +13,7 @@ Source Space Data
    MixedSourceEstimate
    MixedVectorSourceEstimate
    SourceEstimate
+   SubcorticalSurfLabel
    VectorSourceEstimate
    VolLabel
    VolSourceEstimate
@@ -26,6 +27,7 @@ Source Space Data
    grow_labels
    label_sign_flip
    labels_to_stc
+   make_label_operator
    morph_labels
    random_parcellation
    read_labels_from_annot

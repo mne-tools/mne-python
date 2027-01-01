@@ -17,7 +17,8 @@ def test_qt_scraper(raw, pg_backend, tmp_path):
     fig = raw.plot(group_by="selection")
     (tmp_path / "_images").mkdir()
     image_paths = [str(tmp_path / "_images" / "temp_{ii}.png") for ii in range(2)]
-    gallery_conf = dict(builder_name="html", src_dir=str(tmp_path))
+    # non-HTML builders must scrape (and thus close) browsers, too
+    gallery_conf = dict(builder_name="latex", src_dir=str(tmp_path))
     block_vars = dict(
         example_globals=dict(fig=fig), image_path_iterator=iter(image_paths)
     )

@@ -1516,6 +1516,10 @@ class BaseTFR(ContainsMixin, UpdateChannelsMixin, SizeMixin, ExtendedTimeMixin):
     mne.time_frequency.EpochsTFRArray
     mne.time_frequency.AverageTFR
     mne.time_frequency.AverageTFRArray
+
+    References
+    ----------
+    .. footbibliography::
     """
 
     def __init__(
@@ -2622,6 +2626,10 @@ class BaseTFR(ContainsMixin, UpdateChannelsMixin, SizeMixin, ExtendedTimeMixin):
         -------
         figs : list of instances of matplotlib.figure.Figure
             A list of figures containing the time-frequency power.
+
+        References
+        ----------
+        .. footbibliography::
         """  # noqa: E501
         # the rectangle selector plots topomaps, which needs all channels uncombined,
         # so we keep a reference to that state here, and (because the topomap plotting
@@ -3012,6 +3020,10 @@ class BaseTFR(ContainsMixin, UpdateChannelsMixin, SizeMixin, ExtendedTimeMixin):
         time-frequency representation.
 
         .. versionadded:: 0.16.0
+
+        References
+        ----------
+        .. footbibliography::
         """  # noqa: E501
         from matplotlib import ticker
         from matplotlib.patches import ConnectionPatch
@@ -3414,6 +3426,10 @@ class BaseTFR(ContainsMixin, UpdateChannelsMixin, SizeMixin, ExtendedTimeMixin):
         -------
         fig : matplotlib.figure.Figure
             The figure containing the topography.
+
+        References
+        ----------
+        .. footbibliography::
         """  # noqa: E501
         # convenience vars
         from ..viz.topo import _imshow_tfr, _imshow_tfr_unified, _plot_topo
@@ -5024,6 +5040,10 @@ class EpochsTFR(BaseTFR, GetEpochsMixin):
         -------
         figs : list of instances of matplotlib.figure.Figure
             A list of figures containing the time-frequency power.
+
+        References
+        ----------
+        .. footbibliography::
         """  # noqa: E501
         singleton_epoch = self._check_singleton()
         return singleton_epoch.plot(
@@ -5196,6 +5216,10 @@ class EpochsTFR(BaseTFR, GetEpochsMixin):
         -------
         fig : matplotlib.figure.Figure
             The figure containing the topography.
+
+        References
+        ----------
+        .. footbibliography::
         """  # noqa: E501
         singleton_epoch = self._check_singleton()
         return singleton_epoch.plot_topo(
@@ -5408,6 +5432,10 @@ class EpochsTFR(BaseTFR, GetEpochsMixin):
         time-frequency representation.
 
         .. versionadded:: 0.16.0
+
+        References
+        ----------
+        .. footbibliography::
         """  # noqa: E501
         singleton_epoch = self._check_singleton()
         return singleton_epoch.plot_joint(

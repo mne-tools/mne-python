@@ -274,6 +274,10 @@ class SpectrumMixin:
         This method exists to support legacy code; for new code the preferred
         idiom is ``inst.compute_psd().plot()`` (where ``inst`` is an instance
         of :class:`~mne.io.Raw`, :class:`~mne.Epochs`, or :class:`~mne.Evoked`).
+
+        References
+        ----------
+        .. footbibliography::
         """  # noqa: E501
         init_kw, plot_kw = _split_psd_kwargs(plot_fun=Spectrum.plot)
         return self.compute_psd(**init_kw).plot(**plot_kw)
@@ -394,6 +398,10 @@ class SpectrumMixin:
         -------
         fig : instance of matplotlib.figure.Figure
             Figure distributing one image per channel across sensor topography.
+
+        References
+        ----------
+        .. footbibliography::
         """
         init_kw, plot_kw = _split_psd_kwargs(plot_fun=Spectrum.plot_topo)
         return self.compute_psd(**init_kw).plot_topo(**plot_kw)
@@ -719,6 +727,10 @@ class SpectrumMixin:
         -------
         fig : instance of Figure
             Figure showing one scalp topography per frequency band.
+
+        References
+        ----------
+        .. footbibliography::
         """  # noqa: E501
         init_kw, plot_kw = _split_psd_kwargs(plot_fun=Spectrum.plot_topomap)
         return self.compute_psd(**init_kw).plot_topomap(**plot_kw)

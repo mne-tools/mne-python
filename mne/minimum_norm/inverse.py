@@ -14,6 +14,7 @@ from .._fiff.matrix import (
     _transpose_named_matrix,
     write_named_matrix,
 )
+from .._fiff.meas_info import Info
 from .._fiff.open import fiff_open
 from .._fiff.pick import channel_type, pick_channels, pick_info, pick_types
 from .._fiff.proj import (
@@ -50,7 +51,7 @@ from ..forward import (
 from ..forward.forward import _triage_loose, write_forward_meas_info
 from ..html_templates import _get_html_template
 from ..io import BaseRaw
-from ..source_estimate import _get_src_type, _make_stc
+from ..source_estimate import _get_src_type, _make_stc, _rotate_to_xyz
 from ..source_space._source_space import (
     _fill_hemi_ids,
     _get_src_nn,
@@ -935,7 +936,7 @@ def _check_ori(pick_ori, source_ori, src):
 
 def _check_reference(inst, ch_names=None):
     """Check for EEG ref."""
-    info = inst.info
+    info = inst if isinstance(inst, Info) else inst.info
     if ch_names is not None:
         picks = [
             ci for ci, ch_name in enumerate(info["ch_names"]) if ch_name in ch_names
@@ -994,8 +995,8 @@ def apply_inverse(
             orientations. In case of a fixed source space no norm is computed
             leading to signed source activity.
         - ``"normal"``
-            Only the normal to the cortical surface is kept. This is only
-            implemented when working with loose orientations.
+            Only the normal to the cortical or subcortical surface is kept. This
+            is only implemented when working with loose orientations.
 
         - ``"vector"``
             No pooling of the orientations is done, and the vector result
@@ -1086,6 +1087,126 @@ def apply_inverse(
     )
     logger.info("[done]")
     return out
+
+
+@verbose_static("info_not_none", "use_cps")
+def make_inverse_kernel(
+    info,
+    inverse_operator,
+    lambda2=1.0 / 9.0,
+    method="dSPM",
+    pick_ori=None,
+    *,
+    nave=1,
+    prepared=False,
+    label=None,
+    method_params=None,
+    use_cps=True,
+    verbose=None,
+):
+    """Make the matrix that applies an inverse operator to sensor data.
+
+    Parameters
+    ----------
+    info : mne.Info
+        The :class:`mne.Info` object with information about the
+        sensors and methods of measurement.
+    inverse_operator : instance of InverseOperator
+        Inverse operator.
+    lambda2 : float
+        The regularization parameter.
+    method : "MNE" | "dSPM" | "sLORETA" | "eLORETA"
+        Use minimum norm, dSPM (default), sLORETA, or eLORETA.
+    pick_ori : None | "normal" | "vector"
+        The source orientations to use:
+
+        - ``None``
+            Use the orientations of a fixed-orientation inverse. Loose- and
+            free-orientation inverses raise an error because pooling orientations
+            is not linear.
+        - ``"normal"``
+            Only keep the component normal to the cortical surface. This is only
+            implemented when working with loose or free orientations.
+        - ``"vector"``
+            Keep the three components in XYZ coordinates, as in
+            :class:`mne.VectorSourceEstimate`.
+    nave : int
+        Number of averages in the data the kernel will be applied to, see Notes.
+        Ignored if ``prepared=True``.
+    prepared : bool
+        If True, do not call :func:`prepare_inverse_operator`.
+    label : Label | BiHemiLabel | None
+        Restricts the sources to a given label. If None, the entire source space is
+        used.
+    method_params : dict | None
+        Additional options for eLORETA. See Notes of :func:`apply_inverse`.
+    use_cps : bool
+        Whether to use cortical patch statistics to define normal orientations for
+        surfaces (default True).
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
+
+    Returns
+    -------
+    kernel : array, shape (n_vertices, n_channels) | (n_vertices, 3, n_channels)
+        The kernel. The 3D shape is used when ``pick_ori="vector"``. Channels are
+        ordered as in ``info["ch_names"]``, and those not used by the inverse
+        operator have all-zero columns.
+
+    See Also
+    --------
+    apply_inverse : Apply inverse operator to evoked object.
+    mne.make_label_operator : Make a matrix that extracts label time courses.
+
+    Notes
+    -----
+    ``kernel @ evoked.data`` is equal to the ``data`` of the source estimate from
+    :func:`apply_inverse` when ``nave=evoked.nave`` and the other parameters match.
+    The kernel can also be used with single trials
+    (``kernel @ epochs.get_data()``, for ``pick_ori=None`` or ``"normal"``).
+
+    With ``method="dSPM"`` and ``"sLORETA"``, the kernel is proportional to
+    ``sqrt(nave)``, so ``nave`` must be chosen based on the data the kernel will be
+    used with. For example, use the same ``nave`` to compare single trials to their
+    average.
+
+    The sources are the ones in use in ``inverse_operator["src"]``, i.e., the
+    concatenated ``s["vertno"]`` of each source space ``s``. If ``label`` is given
+    they are restricted to the vertices in the label, still in ascending order for
+    the left and then the right hemisphere.
+
+    .. versionadded:: 1.14
+    """
+    _validate_type(info, Info, "info")
+    _validate_type(inverse_operator, InverseOperator, "inverse_operator")
+    _check_reference(info, inverse_operator["info"]["ch_names"])
+    _check_option("method", method, INVERSE_METHODS)
+    _check_ori(pick_ori, inverse_operator["source_ori"], inverse_operator["src"])
+    is_free_ori = inverse_operator["source_ori"] == FIFF.FIFFV_MNE_FREE_ORI
+    if is_free_ori and pick_ori is None:
+        raise ValueError(
+            "pick_ori=None pools the orientations of a loose- or free-orientation "
+            'inverse operator, which is not linear, use pick_ori="normal" or '
+            '"vector" instead'
+        )
+    _check_ch_names(inverse_operator, info)
+    inv = _check_or_prepare(
+        inverse_operator, nave, lambda2, method, method_params, prepared, copy="non-src"
+    )
+    sel = _pick_channels_inverse_operator(info["ch_names"], inv)
+    K, noise_norm, vertno, source_nn = _assemble_kernel(
+        inv, label, method, pick_ori, use_cps=use_cps
+    )
+    if noise_norm is not None:
+        K *= noise_norm.repeat(len(K) // len(noise_norm), axis=0)
+    if pick_ori == "vector":
+        K = _rotate_to_xyz(K, source_nn, sum(len(v) for v in vertno))
+    kernel = np.zeros(K.shape[:-1] + (len(info["ch_names"]),))
+    kernel[..., sel] = K
+    return kernel
 
 
 @_verbose_control
@@ -1242,8 +1363,8 @@ def apply_inverse_raw(
             orientations. In case of a fixed source space no norm is computed
             leading to signed source activity.
         - ``"normal"``
-            Only the normal to the cortical surface is kept. This is only
-            implemented when working with loose orientations.
+            Only the normal to the cortical or subcortical surface is kept. This
+            is only implemented when working with loose orientations.
 
         - ``"vector"``
             No pooling of the orientations is done, and the vector result
@@ -1511,8 +1632,8 @@ def apply_inverse_epochs(
             orientations. In case of a fixed source space no norm is computed
             leading to signed source activity.
         - ``"normal"``
-            Only the normal to the cortical surface is kept. This is only
-            implemented when working with loose orientations.
+            Only the normal to the cortical or subcortical surface is kept. This
+            is only implemented when working with loose orientations.
 
         - ``"vector"``
             No pooling of the orientations is done, and the vector result
@@ -1656,8 +1777,8 @@ def apply_inverse_tfr_epochs(
             orientations. In case of a fixed source space no norm is computed
             leading to signed source activity.
         - ``"normal"``
-            Only the normal to the cortical surface is kept. This is only
-            implemented when working with loose orientations.
+            Only the normal to the cortical or subcortical surface is kept. This
+            is only implemented when working with loose orientations.
 
         - ``"vector"``
             No pooling of the orientations is done, and the vector result
@@ -1764,8 +1885,8 @@ def apply_inverse_cov(
             orientations. In case of a fixed source space no norm is computed
             leading to signed source activity.
         - ``"normal"``
-            Only the normal to the cortical surface is kept. This is only
-            implemented when working with loose orientations.
+            Only the normal to the cortical or subcortical surface is kept. This
+            is only implemented when working with loose orientations.
     prepared : bool
         If True, do not call :func:`prepare_inverse_operator`.
     label : Label | None
@@ -2091,8 +2212,8 @@ def make_inverse_operator(
             If 0, then the solution is computed with fixed orientation.
             If 1, it corresponds to free orientations.
         - ``'auto'`` (default)
-            Uses 0.2 for surface source spaces (unless ``fixed`` is True) and
-            1.0 for other source spaces (volume or mixed).
+            Uses 0.2 for surface source spaces, cortical or subcortical (unless
+            ``fixed`` is True), and 1.0 otherwise (e.g., volume or mixed with volume).
         - dict
             Mapping from the key for a given source space type (surface, volume,
             discrete) to the loose value. Useful mostly for mixed source spaces.

@@ -20,7 +20,12 @@ import numpy as np
 
 import mne
 from mne.datasets import sample
-from mne.minimum_norm import apply_inverse, apply_inverse_epochs, read_inverse_operator
+from mne.minimum_norm import (
+    apply_inverse,
+    apply_inverse_epochs,
+    make_inverse_kernel,
+    read_inverse_operator,
+)
 
 print(__doc__)
 
@@ -141,3 +146,48 @@ plt.xlabel("time (ms)")
 plt.ylabel("dSPM value")
 plt.legend()
 plt.show()
+
+# %%
+# Going directly from sensors to labels
+# -------------------------------------
+# With signed (``pick_ori="normal"``) source activity, the inverse and the averaging
+# across vertices are both linear. Instead of creating a source estimate for each
+# trial, we can thus combine them into a single matrix of shape
+# ``(n_labels, n_channels)`` and multiply it with single-trial or evoked data. Here we
+# get the same sign-flipped mean as above, along with the single trials.
+
+kernel = make_inverse_kernel(
+    epochs.info, inverse_operator, lambda2, method, pick_ori="normal", nave=evoked.nave
+)
+label_op = mne.make_label_operator(label, inverse_operator["src"], mode="mean_flip")
+sensors_to_label = label_op @ kernel
+label_epochs = sensors_to_label @ epochs.get_data()  # (n_epochs, n_labels, n_times)
+np.testing.assert_allclose(label_epochs.mean(axis=0)[0], label_mean_flip)
+
+fig, ax = plt.subplots(layout="constrained")
+ax.plot(times, label_epochs[:, 0].T, "k", linewidth=0.5, alpha=0.3)
+ax.plot(times, label_epochs[:, 0].mean(axis=0), "g", linewidth=3)
+ax.set(xlabel="time (ms)", ylabel="dSPM value", title=f"Single trials in {label_name}")
+
+# %%
+# Morphing to another subject is also linear, so it can be included as well, for example
+# to use labels that are defined on fsaverage:
+
+subjects_dir = data_path / "subjects"
+src_fs = mne.read_source_spaces(
+    subjects_dir / "fsaverage" / "bem" / "fsaverage-ico-5-src.fif"
+)
+labels_fs = mne.read_labels_from_annot(
+    "fsaverage", "aparc", regexp="temporal", subjects_dir=subjects_dir
+)
+morph = mne.compute_source_morph(
+    inverse_operator["src"],
+    "sample",
+    "fsaverage",
+    src_to=src_fs,
+    subjects_dir=subjects_dir,
+)
+label_op_fs = mne.make_label_operator(labels_fs, src_fs, mode="mean_flip")
+sensors_to_labels_fs = label_op_fs @ morph.morph_mat @ kernel
+label_epochs_fs = sensors_to_labels_fs @ epochs.get_data()
+print(f"{label_epochs_fs.shape=}")

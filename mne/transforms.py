@@ -1827,6 +1827,10 @@ def compute_volume_registration(
     <dipy.align._public.affine_registration>`.
 
     .. versionadded:: 0.24
+
+    References
+    ----------
+    .. footbibliography::
     """
     return _compute_volume_registration(
         moving, static, pipeline, zooms, niter, starting_affine=starting_affine
@@ -2151,11 +2155,7 @@ def _apply_volume_registration_to_points(locs, moving, static, reg_affine, sdr_m
     )
     if sdr_morph is not None:
         _require_version("dipy", "SDR morph")
-        locs = sdr_morph.transform_points(
-            locs,
-            coord2world=sdr_morph.domain_grid2world,
-            world2coord=sdr_morph.domain_world2grid,
-        )
+        locs = sdr_morph.transform_points_inverse(locs)
     locs = apply_trans(
         Transform(  # to static voxels
             fro="ras",

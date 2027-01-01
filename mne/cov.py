@@ -1785,7 +1785,12 @@ def _compute_covariance_auto(
                 shrinkage = mp.pop("shrinkage")
                 tuned_parameters = [{"shrinkage": shrinkage}]
                 shrinkages = []
-                gs = GridSearchCV(ShrunkCovariance(**mp), tuned_parameters, cv=cv)
+                gs = GridSearchCV(
+                    ShrunkCovariance(**mp),
+                    tuned_parameters,
+                    cv=cv,
+                    scoring=_shrunk_covariance_scorer,
+                )
                 for ch_type, picks in sub_picks_list:
                     gs.fit(data_[:, picks])
                     shrinkages.append((ch_type, gs.best_estimator_.shrinkage, picks))
@@ -1847,6 +1852,12 @@ def _compute_covariance_auto(
             out[name].update(runtime_info)
 
     return out
+
+
+def _shrunk_covariance_scorer(est, X, y=None):
+    """Score with sklearn, ignoring spurious LAPACK flags in slogdet (gh-14789)."""
+    with np.errstate(all="ignore"):
+        return est.score(X, y)
 
 
 def _gaussian_loglik_scorer(est, X, y=None):

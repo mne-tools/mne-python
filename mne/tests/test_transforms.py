@@ -690,3 +690,38 @@ def test_displacement_field():
             fro_ = np.mean(fro[[a, b]], axis=0)
             fro_t = interp(fro_)
             assert_allclose(to_, fro_t, atol=1e-12)
+
+
+def test_warp_points_sdr():
+    """Test that SDR moves points in world coordinates (inverse map)."""
+    nib = pytest.importorskip("nibabel")
+    pytest.importorskip("dipy")
+    from dipy.align import imwarp, metrics
+
+    from mne.preprocessing.ieeg import warp_montage
+
+    static_affine = np.diag([2.0, 2.0, 2.0, 1.0])
+    static_affine[:3, 3] = -20.0
+    reg_affine = np.eye(4)
+    reg_affine[:3, 3] = [6.0, -4.0, 2.0]
+    moving_affine = reg_affine @ static_affine
+    z, y, x = np.mgrid[:20, :20, :20]
+    yx = (y - 10) ** 2 + (x - 10) ** 2
+    moving_data = np.exp(-((z - 12) ** 2 + yx) / 12.5).astype(np.float32)
+    static_data = np.exp(-((z - 10) ** 2 + yx) / 12.5).astype(np.float32)
+    moving = nib.MGHImage(moving_data, moving_affine)
+    static = nib.MGHImage(static_data, static_affine)
+    sdr = imwarp.SymmetricDiffeomorphicRegistration(
+        metrics.CCMetric(dim=3, sigma_diff=1.0, radius=2), level_iters=[10, 10]
+    )
+    sdr_morph = sdr.optimize(
+        static_data,
+        moving_data,
+        static_grid2world=static_affine,
+        moving_grid2world=static_affine,
+    )
+    # the moving blob center (voxel 12, 10, 10) should go to the static one (origin)
+    pt_m = apply_trans(moving.header.get_vox2ras_tkr(), [12.0, 10.0, 10.0]) / 1000
+    montage = mne.channels.make_dig_montage({"E1": pt_m}, coord_frame="mri")
+    warped = warp_montage(montage, moving, static, reg_affine, sdr_morph)
+    assert_allclose(warped.get_positions()["ch_pos"]["E1"], [0, 0, 0], atol=0.001)

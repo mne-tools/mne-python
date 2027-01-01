@@ -68,9 +68,8 @@ mne.viz.set_3d_view(fig, azimuth=120, elevation=60, distance=0.15, focalpoint="a
 # Forward and inverse
 # -------------------
 # Subcortical surface sources are treated like cortical ones. Their orientations
-# follow the surface normals, and ``loose`` applies to them too. We pass
-# ``loose=0.2`` explicitly because the default ``"auto"`` only uses it for a purely
-# cortical source space, and would use free orientations (``loose=1.``) here.
+# follow the surface normals, and the default ``loose="auto"`` uses 0.2 for them
+# as for the cortex.
 # With the default ``pick_ori=None``, the estimate is the magnitude of the
 # activity at each source.
 
@@ -78,7 +77,7 @@ evoked = mne.read_evokeds(fname_evoked, condition="Left Auditory", baseline=(Non
 evoked.pick("meg")
 fwd = mne.make_forward_solution(evoked.info, trans, src, fname_bem, mindist=5.0)
 noise_cov = mne.read_cov(fname_cov)
-inverse_operator = make_inverse_operator(evoked.info, fwd, noise_cov, loose=0.2)
+inverse_operator = make_inverse_operator(evoked.info, fwd, noise_cov)
 stc = apply_inverse(evoked, inverse_operator, lambda2=1.0 / 9.0, method="dSPM")
 print(stc)
 
@@ -105,21 +104,21 @@ brain = stc.plot(
 # %%
 # Time courses per structure
 # --------------------------
-# For the cortex we pass labels from a parcellation. After applying
-# :func:`mne.extract_label_time_course`, each subcortical structure gives one
-# time course, after the cortical label time courses. The estimate holds
+# A :class:`mne.SubcorticalSurfLabel` selects one structure, and
+# :func:`mne.extract_label_time_course` gives one time course per label. Such
+# labels can also be passed together with cortical ones. The estimate holds
 # magnitudes, which have no sign to flip, so we use ``mode="mean"``. The
 # structures peak around 80 to 100 ms, along with the auditory response. Deep
 # structures lie close to the temporal cortex and pick up some of its activity,
 # so such time courses need careful interpretation.
 
-labels = mne.read_labels_from_annot("sample", parc="aparc", subjects_dir=subjects_dir)
+labels = [mne.SubcorticalSurfLabel(name) for name in structures]
 label_tc = mne.extract_label_time_course(
     stc, labels, inverse_operator["src"], mode="mean"
 )
 fig, ax = plt.subplots(layout="constrained")
-for s, tc in zip(inverse_operator["src"][2:], label_tc[len(labels) :]):
-    ax.plot(1e3 * stc.times, tc, label=s["seg_name"])
+for label, tc in zip(labels, label_tc):
+    ax.plot(1e3 * stc.times, tc, label=label.name)
 ax.set(xlabel="Time (ms)", ylabel="dSPM value")
 ax.legend()
 

@@ -88,8 +88,8 @@ cost function :math:`S` with respect to the estimated current :math:`\hat{j}`
 
 .. math::
 
-    \min_\hat{j} \Bigl\{ S \Bigr\} &= \min_\hat{j} \Bigl\{ \tilde{e}^\top \tilde{e} + \lambda^2 \hat{j}^\top R^{-1} \hat{j} \Bigr\} \\
-                                   &= \min_\hat{j} \Bigl\{ (x - G\hat{j})^\top C^{-1} (x - G\hat{j}) + \lambda^2 \hat{j}^\top R^{-1} \hat{j} \Bigr\} \,
+    \min_{\hat{j}} \Bigl\{ S \Bigr\} &= \min_{\hat{j}} \Bigl\{ \tilde{e}^\top \tilde{e} + \lambda^2 \hat{j}^\top R^{-1} \hat{j} \Bigr\} \\
+                                     &= \min_{\hat{j}} \Bigl\{ (x - G\hat{j})^\top C^{-1} (x - G\hat{j}) + \lambda^2 \hat{j}^\top R^{-1} \hat{j} \Bigr\} \,
 
 where the first term consists of the difference between the whitened measured
 data (see :ref:`whitening_and_scaling`) and those predicted by the model while the

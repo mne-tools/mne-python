@@ -44,7 +44,7 @@ def split_list(v, n, idx=False):
         stop += sz
         yield (np.arange(start, stop), v[start:stop]) if idx else v[start:stop]
         start += sz
-    yield (np.arange(start, tot), v[start:]) if idx else v[start]
+    yield (np.arange(start, tot), v[start:]) if idx else v[start:]
 
 
 def array_split_idx(ary, indices_or_sections, axis=0, n_per_split=1):

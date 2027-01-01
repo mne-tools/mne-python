@@ -9,7 +9,7 @@ MPROF         = SG_STAMP_STARTS=true mprof run -E --python sphinx
 # Internal variables.
 ALLSPHINXOPTS   = -d _build/doctrees $(SPHINXOPTS) .
 
-.PHONY: help clean html html-noplot html-pattern jupyterlite_wheel linkcheck linkcheck-grep doctest
+.PHONY: help clean html html-noplot html-pattern latex-noplot jupyterlite_wheel linkcheck linkcheck-grep doctest
 
 # make with no arguments will build the first target by default, i.e., build standalone HTML files
 first_target: html-noplot
@@ -60,6 +60,11 @@ html-noplot:
 
 html-front:
 	@PATTERN="\(30_mne_dspm_loreta.py\|50_decoding.py\|30_strf.py\|20_cluster_1samp_spatiotemporal.py\|20_visualize_evoked.py\)" make html-pattern
+
+latex-noplot:
+	$(SPHINXBUILD) -D plot_gallery=0 -b latex $(ALLSPHINXOPTS) _build/latex
+	@echo
+	@echo "Build finished. The LaTeX files are in _build/latex."
 
 # Aliases for old methods
 html_dev-pattern-memory: html-pattern-memory
