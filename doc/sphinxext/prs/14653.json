@@ -1,0 +1,36 @@
+{
+  "merge_commit_sha": "5d02ef9048020914e5257d04feb807491cc9697e",
+  "authors": [
+    {
+      "n": "Aditya Kumar Singh",
+      "e": "176074916+ADITYASINGH1206@users.noreply.github.com",
+      "l": "ADITYASINGH1206"
+    }
+  ],
+  "changes": {
+    ".github/workflows/autofix.yml": {
+      "a": 2,
+      "d": 0
+    },
+    ".github/workflows/check_changelog.yml": {
+      "a": 4,
+      "d": 0
+    },
+    ".github/workflows/credit.yml": {
+      "a": 2,
+      "d": 0
+    },
+    ".github/workflows/release.yml": {
+      "a": 2,
+      "d": 0
+    },
+    ".github/workflows/release_prep.yml": {
+      "a": 2,
+      "d": 0
+    },
+    "tools/.python-version": {
+      "a": 1,
+      "d": 0
+    }
+  }
+}

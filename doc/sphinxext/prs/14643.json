@@ -1,0 +1,36 @@
+{
+  "merge_commit_sha": "b679d7e05f312b90478d1fd382c6a3efaecb77de",
+  "authors": [
+    {
+      "n": "Payam",
+      "e": "payam.sadeghi74@gmail.com",
+      "l": "payamsash"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14643.newfeature.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/morph.py": {
+      "a": 112,
+      "d": 13
+    },
+    "mne/source_estimate.py": {
+      "a": 2,
+      "d": 1
+    },
+    "mne/source_space/_source_space.py": {
+      "a": 14,
+      "d": 14
+    },
+    "mne/tests/test_morph.py": {
+      "a": 58,
+      "d": 0
+    },
+    "mne/transforms.py": {
+      "a": 21,
+      "d": 15
+    }
+  }
+}

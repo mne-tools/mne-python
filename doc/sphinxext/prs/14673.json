@@ -1,0 +1,40 @@
+{
+  "merge_commit_sha": "21301189ca5aae86d27406c757229052734a81ec",
+  "authors": [
+    {
+      "n": "Varun Bajpai",
+      "e": "229789377+MACVXACE@users.noreply.github.com",
+      "l": "MACVXACE"
+    },
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com"
+    },
+    {
+      "n": "autofix-ci[bot]",
+      "e": "114827586+autofix-ci[bot]@users.noreply.github.com"
+    },
+    {
+      "n": "Carina",
+      "e": "carinaforster0611@gmail.com"
+    }
+  ],
+  "changes": {
+    ".mailmap": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/dev/14673.other.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/names.inc": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/_fiff/meas_info.py": {
+      "a": 4,
+      "d": 0
+    }
+  }
+}

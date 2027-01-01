@@ -1,0 +1,36 @@
+{
+  "merge_commit_sha": "253252774f3d59e7ba4bf745707fc83c53037163",
+  "authors": [
+    {
+      "n": "Pittala Sandeep",
+      "e": "pittalasandeep50@gmail.com",
+      "l": "thesandeep-dev"
+    },
+    {
+      "n": "SANDEEP",
+      "e": "223652466+thesandeep-dev@users.noreply.github.com"
+    },
+    {
+      "n": "autofix-ci[bot]",
+      "e": "114827586+autofix-ci[bot]@users.noreply.github.com"
+    },
+    {
+      "n": "Carina",
+      "e": "carinaforster0611@gmail.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14763.other.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/names.inc": {
+      "a": 1,
+      "d": 0
+    },
+    "tutorials/preprocessing/30_filtering_resampling.py": {
+      "a": 30,
+      "d": 22
+    }
+  }
+}

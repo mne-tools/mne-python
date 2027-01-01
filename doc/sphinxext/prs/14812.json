@@ -1,0 +1,28 @@
+{
+  "merge_commit_sha": "91a9482a116628fb23d0fb3ab01b2b6234772ec9",
+  "authors": [
+    {
+      "n": "Stefan Appelhoff",
+      "e": "stefan.appelhoff@mailbox.org",
+      "l": "sappelhoff"
+    },
+    {
+      "n": "autofix-ci[bot]",
+      "e": "114827586+autofix-ci[bot]@users.noreply.github.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14812.newfeature.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/filter.py": {
+      "a": 22,
+      "d": 11
+    },
+    "mne/tests/test_filter.py": {
+      "a": 9,
+      "d": 0
+    }
+  }
+}

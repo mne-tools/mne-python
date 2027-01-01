@@ -1,0 +1,60 @@
+{
+  "merge_commit_sha": "c147be9e9565538b178847c3d3413da7870212f9",
+  "authors": [
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com",
+      "l": "larsoner"
+    }
+  ],
+  "changes": {
+    "doc/api/inverse.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/api/source_space.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/dev/14814.newfeature.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "examples/inverse/compute_mne_inverse_epochs_in_label.py": {
+      "a": 51,
+      "d": 1
+    },
+    "mne/__init__.pyi": {
+      "a": 2,
+      "d": 0
+    },
+    "mne/minimum_norm/__init__.pyi": {
+      "a": 2,
+      "d": 0
+    },
+    "mne/minimum_norm/inverse.py": {
+      "a": 123,
+      "d": 2
+    },
+    "mne/minimum_norm/resolution_matrix.py": {
+      "a": 8,
+      "d": 31
+    },
+    "mne/minimum_norm/tests/test_inverse.py": {
+      "a": 24,
+      "d": 0
+    },
+    "mne/source_estimate.py": {
+      "a": 168,
+      "d": 44
+    },
+    "mne/source_space/tests/test_source_space.py": {
+      "a": 5,
+      "d": 0
+    },
+    "mne/tests/test_source_estimate.py": {
+      "a": 22,
+      "d": 0
+    }
+  }
+}

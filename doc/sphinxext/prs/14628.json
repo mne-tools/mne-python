@@ -1,0 +1,20 @@
+{
+  "merge_commit_sha": "ba4112eb3ebf7b02d722736e2a4dbd3dad66a405",
+  "authors": [
+    {
+      "n": "Pragnya Khandelwal",
+      "e": "prag1704@gmail.com",
+      "l": "PragnyaKhandelwal"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14628.other.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "tutorials/forward/35_eeg_no_mri.py": {
+      "a": 3,
+      "d": 1
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "merge_commit_sha": "13731d69292a849ab1842d5c4eb1c6637e3c63ef",
+  "authors": [
+    {
+      "n": "kalomak",
+      "e": "31903287+kalomak@users.noreply.github.com",
+      "l": "kalomak"
+    }
+  ],
+  "changes": {
+    "mne/io/snirf/_snirf.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/io/snirf/tests/test_snirf.py": {
+      "a": 4,
+      "d": 0
+    }
+  }
+}

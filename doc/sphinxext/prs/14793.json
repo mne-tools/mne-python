@@ -1,0 +1,32 @@
+{
+  "merge_commit_sha": "589ec1ea39d7a386f59bd2c5e37a5743e538110f",
+  "authors": [
+    {
+      "n": "Stefan Appelhoff",
+      "e": "stefan.appelhoff@mailbox.org",
+      "l": "sappelhoff"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14793.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/channels/data/montages/fsaverage_1010.tsv": {
+      "a": 14,
+      "d": 0
+    },
+    "mne/channels/data/montages/spherical_1010.tsv": {
+      "a": 14,
+      "d": 0
+    },
+    "mne/channels/montage.py": {
+      "a": 2,
+      "d": 2
+    },
+    "mne/channels/tests/test_standard_montage.py": {
+      "a": 3,
+      "d": 0
+    }
+  }
+}
