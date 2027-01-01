@@ -1,0 +1,1 @@
+Improve the error message of :func:`mne.channels.make_standard_montage` and :meth:`mne.io.Raw.set_montage` when the renamed ``standard_1005`` or ``standard_1020`` montages are requested, pointing to the new names, by `Sruthi Sureshkumar`_.
