@@ -865,7 +865,8 @@ def plot_epochs(
         Events to show with vertical bars. You can use `~mne.viz.plot_events`
         as a legend for the colors. By default, the coloring scheme is the
         same. ``True`` plots ``epochs.events``. Defaults to ``False`` (do not
-        plot events).
+        plot events). The Matplotlib browser displays event labels at the
+        time-locking sample of each epoch in bold.
 
         .. warning::  If the epochs have been resampled, the events no longer
             align with the data.
@@ -1132,6 +1133,7 @@ def plot_epochs(
     if events is False:
         event_nums = None
         event_times = None
+        event_is_time_locked = None
     else:  # True or ndarray
         if events is True:  # use epochs.events
             events = epochs.events
@@ -1150,6 +1152,7 @@ def plot_epochs(
         warned = False
         event_times = list()
         event_numbers = list()
+        event_is_time_locked = list()
         for samp, num, _ixs in zip(event_samps, event_nums, event_ixs):
             relevant_epoch_events = epochs.events[:, 0][_ixs]
             if len(relevant_epoch_events) > 1 and not warned:
@@ -1162,8 +1165,11 @@ def plot_epochs(
             this_event_times = (_ixs * epoch_n_samps + offsets) / sfreq
             event_times.extend(this_event_times)
             event_numbers.extend([num] * len(_ixs))
+            # Event IDs may have changed when combining conditions.
+            event_is_time_locked.extend(samp == relevant_epoch_events)
         event_nums = np.array(event_numbers)
         event_times = np.array(event_times)
+        event_is_time_locked = np.array(event_is_time_locked, dtype=bool)
 
     event_color_dict = _make_event_color_dict(event_color, events, event_id)
 
@@ -1222,6 +1228,7 @@ def plot_epochs(
         event_color_dict=event_color_dict,
         event_nums=event_nums,
         event_times=event_times,
+        event_is_time_locked=event_is_time_locked,
         # preprocessing
         projs=projs,
         projs_on=projs_on,

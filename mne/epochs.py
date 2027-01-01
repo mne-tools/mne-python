@@ -1775,7 +1775,8 @@ class BaseEpochs(
             Events to show with vertical bars. You can use `~mne.viz.plot_events`
             as a legend for the colors. By default, the coloring scheme is the
             same. ``True`` plots ``epochs.events``. Defaults to ``False`` (do not
-            plot events).
+            plot events). The Matplotlib browser displays event labels at the
+            time-locking sample of each epoch in bold.
 
             .. warning::  If the epochs have been resampled, the events no longer
                 align with the data.
