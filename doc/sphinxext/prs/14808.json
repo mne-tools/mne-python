@@ -1,0 +1,40 @@
+{
+  "merge_commit_sha": "fa618a78d7a6c4e835a89d776ac8081cdf9d005b",
+  "authors": [
+    {
+      "n": "Payam",
+      "e": "payam.sadeghi74@gmail.com",
+      "l": "payamsash"
+    }
+  ],
+  "changes": {
+    "examples/inverse/subcortical_source_space_inverse.py": {
+      "a": 3,
+      "d": 4
+    },
+    "mne/forward/forward.py": {
+      "a": 4,
+      "d": 3
+    },
+    "mne/inverse_sparse/_gamma_map.py": {
+      "a": 2,
+      "d": 2
+    },
+    "mne/inverse_sparse/mxne_inverse.py": {
+      "a": 4,
+      "d": 4
+    },
+    "mne/minimum_norm/inverse.py": {
+      "a": 2,
+      "d": 2
+    },
+    "mne/source_space/tests/test_source_space.py": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/utils/docs.py": {
+      "a": 2,
+      "d": 2
+    }
+  }
+}

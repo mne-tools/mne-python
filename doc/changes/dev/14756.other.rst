@@ -1,0 +1,1 @@
+Add sEEGma to the list of related software, by :newcontrib:`Nathan Faivre`.

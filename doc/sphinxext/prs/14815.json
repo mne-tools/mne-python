@@ -1,0 +1,56 @@
+{
+  "merge_commit_sha": "5501e08c71e1c683a75f3cba30527a099b05786a",
+  "authors": [
+    {
+      "n": "Payam",
+      "e": "payam.sadeghi74@gmail.com",
+      "l": "payamsash"
+    }
+  ],
+  "changes": {
+    "mne/_fiff/tag.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/evoked.py": {
+      "a": 2,
+      "d": 2
+    },
+    "mne/inverse_sparse/_gamma_map.py": {
+      "a": 2,
+      "d": 2
+    },
+    "mne/inverse_sparse/mxne_inverse.py": {
+      "a": 4,
+      "d": 4
+    },
+    "mne/io/base.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/io/egi/egimff.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/io/neuralynx/neuralynx.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/minimum_norm/inverse.py": {
+      "a": 10,
+      "d": 10
+    },
+    "mne/source_space/tests/test_source_space.py": {
+      "a": 4,
+      "d": 0
+    },
+    "mne/utils/check.py": {
+      "a": 3,
+      "d": 1
+    },
+    "mne/utils/docs.py": {
+      "a": 2,
+      "d": 2
+    }
+  }
+}

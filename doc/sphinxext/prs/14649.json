@@ -1,0 +1,16 @@
+{
+  "merge_commit_sha": "01343b02d99eccc2e8d8b1ca0325730d59c68ef5",
+  "authors": [
+    {
+      "n": "mne[bot]",
+      "e": "50266005+mne-bot@users.noreply.github.com",
+      "l": "mne-bot"
+    }
+  ],
+  "changes": {
+    ".pre-commit-config.yaml": {
+      "a": 1,
+      "d": 1
+    }
+  }
+}

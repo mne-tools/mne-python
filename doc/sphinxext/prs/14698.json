@@ -1,0 +1,32 @@
+{
+  "merge_commit_sha": "bf682c846d19bf66ee46cdc89af1c9ccbd9b0443",
+  "authors": [
+    {
+      "n": "Payam",
+      "e": "payam.sadeghi74@gmail.com",
+      "l": "payamsash"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14698.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/viz/backends/_abstract.py": {
+      "a": 5,
+      "d": 3
+    },
+    "mne/viz/backends/_lite.py": {
+      "a": 10,
+      "d": 1
+    },
+    "mne/viz/backends/_pyvista.py": {
+      "a": 20,
+      "d": 22
+    },
+    "mne/viz/backends/tests/test_renderer.py": {
+      "a": 8,
+      "d": 3
+    }
+  }
+}
