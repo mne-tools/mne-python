@@ -2751,6 +2751,8 @@ class BaseEpochs(
         orig_picks = picks
         if orig_picks is None:
             picks = _picks_to_idx(self.info, picks, "all", exclude=exclude)
+            if len(picks) < len(self.ch_names):  # some channels were excluded
+                orig_picks = picks
         else:
             picks = _picks_to_idx(self.info, picks)
 
@@ -3000,8 +3002,8 @@ class BaseEpochs(
             See :ref:`the NumPy docs <numpy:basics.copies-and-views>` for an
             explanation. Default is ``False`` in 1.6 but will change to ``True`` in 1.7,
             set it explicitly to avoid a warning in some cases. A view is only possible
-            when ``item is None``, ``picks is None``, ``units is None``, and data are
-            preloaded.
+            when ``item is None``, ``picks is None``, ``units is None``, no channels
+            are excluded, and data are preloaded.
 
             .. warning::
                Using ``copy=False`` and then modifying the returned ``data`` will in

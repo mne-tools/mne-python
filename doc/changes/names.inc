@@ -245,6 +245,7 @@
 .. _Julien Dubois: https://github.com/jcrdubois
 .. _Julius Welzel: https://github.com/JuliusWelzel
 .. _Jussi Nurminen: https://github.com/jjnurminen
+.. _Justin Hanslmeier: https://github.com/justinhanslmeier
 .. _Justus Schwabedal: https://github.com/jusjusjus
 .. _Kaisu Lankinen: http://bishoplab.berkeley.edu/Kaisu.html
 .. _Kalle Makela: https://github.com/kalomak

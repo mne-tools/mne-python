@@ -1148,6 +1148,18 @@ def test_repr_dig_point():
     assert "voxel" in repr(dp)
 
 
+def test_get_data_exclude():
+    """Test that exclude is respected when picks=None."""
+    info = create_info(["a", "b", "c", "d"], 100.0, "eeg")
+    info["bads"] = ["b"]
+    raw = RawArray(np.arange(4)[:, np.newaxis] * np.ones((4, 10)), info)
+    for exclude, want in (((), [0, 1, 2, 3]), ("bads", [0, 2, 3]), (["c"], [0, 1, 3])):
+        assert_array_equal(raw.get_data(exclude=exclude), raw._data[want])
+    for exclude in (None, ""):
+        with pytest.raises(ValueError, match="include/exclude must be"):
+            raw.get_data(exclude=exclude)
+
+
 def test_get_data_tmin_tmax():
     """Test tmin and tmax parameters of get_data method."""
     fname = Path(__file__).parent / "data" / "test_raw.fif"
