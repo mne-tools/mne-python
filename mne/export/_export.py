@@ -24,6 +24,7 @@ from mne.utils import (
     "add_ch_type_export_params",
     "overwrite",
     "export_warning_note_raw",
+    "export_brainvision_note",
     "export_eeglab_note",
     "export_edf_note",
 )
@@ -113,6 +114,9 @@ def export_raw(
     Export does not apply projector(s). Unapplied projector(s) will be lost.
     Consider applying projector(s) before exporting with
     :meth:`mne.io.Raw.apply_proj`.
+
+    For BrainVision exports, electrode positions are only written if all EEG,
+    sEEG, ECoG, and DBS channels have one (requires pybv >= 1.0).
 
     For EEGLAB exports, channel locations are expanded to full EEGLAB format.
     For more details see :func:`eeglabio.utils.cart_to_eeglab`.

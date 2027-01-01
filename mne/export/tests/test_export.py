@@ -85,11 +85,39 @@ def test_export_raw_pybv(tmp_path, meas_date, orig_time, ext):
         pytest.warns(RuntimeWarning, match="'short' format. Converting"),
     ):
         raw.export(temp_fname)
-    raw_read = read_raw_brainvision(str(temp_fname).replace(".eeg", ".vhdr"))
+    has_positions = check_version("pybv", "1.0")
+    # MEG, EOG, and STIM channels have no electrode position
+    with (
+        _record_warnings(),
+        pytest.warns(RuntimeWarning, match="No coordinate information")
+        if has_positions
+        else nullcontext(),
+    ):
+        raw_read = read_raw_brainvision(str(temp_fname).replace(".eeg", ".vhdr"))
     assert raw.ch_names == raw_read.ch_names
     assert list(raw_read.annotations.ch_names) == list(annots.ch_names)
     assert_allclose(raw.times, raw_read.times)
     assert_allclose(raw.get_data(), raw_read.get_data())
+    if has_positions:
+        raw.pick("eeg", exclude=())
+        raw_read.pick("eeg", exclude=())
+        assert raw.ch_names == raw_read.ch_names
+        assert_allclose(
+            raw._get_channel_positions(), raw_read._get_channel_positions(), atol=1e-6
+        )
+
+
+@pytest.mark.parametrize("position", [np.nan, 95])
+def test_export_raw_pybv_invalid_position(tmp_path, position):
+    """Test that a missing or misscaled position keeps the channel types."""
+    pytest.importorskip("pybv")
+    raw = RawArray(np.zeros((2, 100)), create_info(["Fz", "Cz"], 100.0, "eeg"))
+    raw.info["chs"][0]["loc"][:3] = 0.05
+    raw.info["chs"][1]["loc"][:3] = position
+    fname = tmp_path / "test.vhdr"
+    with pytest.warns(RuntimeWarning, match="Converting to float32"):
+        raw.export(fname)
+    assert read_raw_brainvision(fname).get_channel_types() == ["eeg", "eeg"]
 
 
 def test_export_raw_eeglab(tmp_path, monkeypatch):

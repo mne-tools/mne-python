@@ -1587,6 +1587,11 @@ docdict["exclude_spectrum_plot"] = _exclude_spectrum.format(
     " from being drawn", "spectrum."
 )
 
+docdict["export_brainvision_note"] = """
+For BrainVision exports, electrode positions are only written if all EEG,
+sEEG, ECoG, and DBS channels have one (requires pybv >= 1.0).
+"""
+
 docdict["export_edf_note"] = """
 Although this function supports storing channel types in the signal label (e.g.
 ``EEG Fz`` or ``MISC E``), other software may not support this (optional)
