@@ -1373,6 +1373,14 @@ def test_resample_with_events():
     raw, events = raw.resample(250, events=events)
 
 
+def test_resample_events_no_overflow():
+    """Test that resampling events does not overflow small int dtypes."""
+    raw = RawArray(np.zeros((1, 3000)), create_info(1, 100.0, "eeg"))
+    events = np.array([[10, 0, 1], [2000, 0, 2]], dtype=np.int16)
+    _, new_events = raw.resample(10000.0, events=events)
+    assert_array_equal(new_events[:, 0], [1000, 200000])
+
+
 @testing.requires_testing_data
 def test_resample_equiv():
     """Test resample (with I/O and multiple files)."""

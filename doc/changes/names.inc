@@ -356,6 +356,7 @@
 .. _Nikolai Chapochnikov: https://github.com/chapochn
 .. _Nikolai Kapralov: https://github.com/ctrltz
 .. _Nikolas Chalas: https://github.com/Nichalas
+.. _Nishit: https://github.com/ng-99a
 .. _Noah Markowitz: https://github.com/nmarkowitz
 .. _Okba Bekhelifi: https://github.com/okbalefthanded
 .. _Olaf Hauk: https://neuroscience.cam.ac.uk/member/olafhauk
