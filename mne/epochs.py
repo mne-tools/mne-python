@@ -2518,14 +2518,22 @@ class BaseEpochs(
     ) -> Self:
         """Drop epochs based on indices or boolean mask.
 
-        .. note:: The indices refer to the current set of undropped epochs
-                  rather than the complete set of dropped and undropped epochs.
-                  They are therefore not necessarily consistent with any
-                  external indices (e.g., behavioral logs). To drop epochs
-                  based on external criteria, do not use the ``preload=True``
-                  flag when constructing an Epochs object, and call this
-                  method before calling the :meth:`mne.Epochs.drop_bad` or
-                  :meth:`mne.Epochs.load_data` methods.
+        .. note:: The indices refer to the current set of undropped epochs,
+                  not the original event indices. If epochs have been
+                  automatically dropped, for example because a baseline
+                  cannot be applied near the start of the raw data, use
+                  ``epochs.selection`` to map original event indices to the
+                  current indices, for example:
+
+                  .. code-block:: python
+
+                     epochs.drop(
+                         np.where(np.isin(epochs.selection, original_to_drop))[0]
+                     )
+
+                  To remove invalid epochs before plotting or indexing, call
+                  :meth:`mne.Epochs.drop_bad` after creating the
+                  :class:`mne.Epochs` object.
 
         Parameters
         ----------
