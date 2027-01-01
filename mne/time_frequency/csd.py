@@ -25,7 +25,7 @@ from ..utils import (
     verbose_static,
     warn,
 )
-from .tfr import EpochsTFR, _cwt_array, _get_nfft, morlet
+from .tfr import EpochsTFR, _cwt_array, _ensure_slice, _get_nfft, morlet
 
 
 @verbose_static("ordered")
@@ -1339,24 +1339,30 @@ def csd_array_morlet(
     # Construct the appropriate Morlet wavelets
     wavelets = morlet(sfreq, frequencies, n_cycles)
 
-    # Slice X to the requested time window + half the length of the longest
-    # wavelet.
-    wave_length = len(wavelets[np.argmin(frequencies)]) // 2
-    tstart = tstop = None
-    if tmin is not None:
-        tstart = np.searchsorted(times, tmin)
-        tstart = max(0, tstart - wave_length)
-    if tmax is not None:
-        tstop = np.searchsorted(times, tmax)
-        tstop = min(n_times, tstop + wave_length)
-    X = X[:, :, tstart:tstop]
-    times = times[tstart:tstop]
+    # Select samples on the original time grid before cropping for convolution.
+    csd_tstart, csd_tstop = np.searchsorted(times, [tmin - 1e-10, tmax + 1e-10])
+    decim = _ensure_slice(decim)
+    indices = np.arange(n_times)[decim]
+    indices = indices[(indices >= csd_tstart) & (indices < csd_tstop)]
+    if not len(indices):
+        raise ValueError(
+            "No samples remain in the requested time window after decimation."
+        )
 
-    # After CSD computation, we slice again to the requested time window.
-    csd_tstart = None if tmin is None else np.searchsorted(times, tmin - 1e-10)
-    csd_tstop = None if tmax is None else np.searchsorted(times, tmax + 1e-10)
-    csd_tslice = slice(csd_tstart, csd_tstop)
-    times = times[csd_tslice]
+    # Retain the surrounding samples needed for convolution.
+    wave_length = len(wavelets[np.argmin(frequencies)]) // 2
+    tstart = max(0, csd_tstart - wave_length)
+    tstop = min(n_times, csd_tstop + wave_length)
+    X = X[:, :, tstart:tstop]
+
+    # Translate the selected samples to the cropped data's coordinates.
+    # Sample order does not affect the mean cross-spectral density.
+    decim = slice(
+        indices.min() - tstart,
+        indices.max() - tstart + 1,
+        abs(decim.step),
+    )
+    times = times[csd_tstart:csd_tstop]
 
     # Compute the CSD
     nfft = _get_nfft(wavelets, X, use_fft)
@@ -1365,7 +1371,7 @@ def csd_array_morlet(
         times,
         frequencies,
         _csd_morlet,
-        params=[sfreq, wavelets, nfft, csd_tslice, use_fft, decim],
+        params=[sfreq, wavelets, nfft, use_fft, decim],
         n_fft=1,
         ch_names=ch_names,
         projs=projs,
@@ -1602,7 +1608,7 @@ def _csd_multitaper(
     return csds
 
 
-def _csd_morlet(data, sfreq, wavelets, nfft, tslice=None, use_fft=True, decim=1):
+def _csd_morlet(data, sfreq, wavelets, nfft, use_fft=True, decim=1):
     """Compute cross spectral density (CSD) using the given Morlet wavelets.
 
     Computes the CSD for a single epoch of data.
@@ -1619,9 +1625,6 @@ def _csd_morlet(data, sfreq, wavelets, nfft, tslice=None, use_fft=True, decim=1)
         created by the `mne.time_frequency.tfr.morlet` function.
     nfft : int
         The number of FFT points.
-    tslice : slice | None
-        The desired time samples to compute the CSD over. If None, defaults to
-        including all time samples.
     use_fft : bool
         Whether to use FFT-based convolution to compute the wavelet transform.
         Defaults to True.
@@ -1645,13 +1648,6 @@ def _csd_morlet(data, sfreq, wavelets, nfft, tslice=None, use_fft=True, decim=1)
     """
     # Compute PSD
     psds = _cwt_array(data, wavelets, nfft, mode="same", use_fft=use_fft, decim=decim)
-
-    if tslice is not None:
-        tstart = None if tslice.start is None else tslice.start // decim
-        tstop = None if tslice.stop is None else tslice.stop // decim
-        tstep = None if tslice.step is None else tslice.step // decim
-        tslice = slice(tstart, tstop, tstep)
-        psds = psds[:, :, tslice]
 
     # Compute upper-triangle CSD across channel pairs via batched matmul
     psds = psds.transpose(1, 0, 2)  # (n_wavelets, n_channels, n_times)
