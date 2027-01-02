@@ -328,6 +328,12 @@ def test_ssd_epoched_data():
         sorter_spec_e[:n_components_true], sorter_spec[:n_components_true]
     )
 
+    # Keep singleton component and epoch axes for reconstruction.
+    ssd = SSD(info, filt_params_signal, filt_params_noise, n_components=1)
+    assert ssd.fit_transform(X_e[0]).shape == (1, X_e.shape[-1])
+    assert ssd.fit_transform(X_e[:2]).shape == (2, 1, X_e.shape[-1])
+    assert ssd.apply(X_e[:1]).shape == X_e[:1].shape
+
 
 def test_ssd_pipeline():
     """Test if SSD works in a pipeline."""
