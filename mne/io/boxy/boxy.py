@@ -223,21 +223,13 @@ class RawBOXY(BaseRaw):
         # Now let's grab our markers, if they are present.
         if mrk_data is not None:
             mrk_data = np.array(mrk_data, float)
-            # We only want the first instance of each trigger.
-            prev_mrk = 0
-            mrk_idx = list()
-            duration = list()
-            tmp_dur = 0
-            for i_num, i_mrk in enumerate(mrk_data):
-                if i_mrk != 0 and i_mrk != prev_mrk:
-                    mrk_idx.append(i_num)
-                if i_mrk != 0 and i_mrk == prev_mrk:
-                    tmp_dur += 1
-                if i_mrk == 0 and i_mrk != prev_mrk:
-                    duration.append((tmp_dur + 1) / sfreq)
-                    tmp_dur = 0
-                prev_mrk = i_mrk
-            onset = np.array(mrk_idx) / sfreq
+            # A trigger lasts until the marker value changes or the data ends.
+            starts = np.flatnonzero(np.diff(mrk_data, prepend=0))
+            stops = np.append(starts[1:], len(mrk_data))
+            is_trigger = mrk_data[starts] != 0
+            mrk_idx = starts[is_trigger]
+            onset = mrk_idx / sfreq
+            duration = (stops[is_trigger] - mrk_idx) / sfreq
             description = mrk_data[mrk_idx]
             annot = Annotations(onset, duration, description)
             self.set_annotations(annot)
