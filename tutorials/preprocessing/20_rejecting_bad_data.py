@@ -286,8 +286,8 @@ epochs.plot_drop_log()
 #
 # The :meth:`~mne.Epochs.plot_drop_log` method is a visualization of an
 # :class:`~mne.Epochs` attribute, namely ``epochs.drop_log``, which stores
-# empty lists for retained epochs and lists of strings for dropped epochs, with
-# the strings indicating the reason(s) why the epoch was dropped. For example:
+# an empty tuple for each retained event and a tuple of strings for each dropped
+# or ignored event, with the strings indicating the reason(s). For example:
 
 print(epochs.drop_log)
 
@@ -331,6 +331,52 @@ stronger_reject_criteria = dict(
 
 epochs.drop_bad(reject=stronger_reject_criteria)
 print(epochs.drop_log)
+
+# %%
+# .. _tut-epochs-drop-log-selection:
+#
+# When to calculate rejection rates
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+#
+# - For the **overall rejection rate**, call :meth:`~mne.Epochs.drop_log_stats`
+#   on the full set after rejecting bad epochs and before slicing.
+# - For the **rejection rate in a subset**, select the candidates first.
+#   Apply rejection, then call :meth:`~mne.Epochs.drop_log_stats`
+#   on that subset.
+#
+# For example, create four EEG epochs with a spike in the second one.
+# Apply the rejection threshold to a copy so we can reuse the original
+# candidates below.
+
+demo_data = np.zeros((4, 1, 100))  # epochs, channels, samples
+demo_data[1, 0, 50] = 200e-6  # 200 µV
+demo_info = mne.create_info(["EEG demo"], sfreq=100, ch_types="eeg")
+candidate_epochs = mne.EpochsArray(demo_data, demo_info)
+demo_reject = dict(eeg=100e-6)
+rejected_epochs = candidate_epochs.copy().drop_bad(reject=demo_reject)
+overall_drop_percent = rejected_epochs.drop_log_stats()
+print(f"Overall rejection: {overall_drop_percent}%")
+
+# %%
+# One of the four epochs was rejected (25%). What happens if we calculate
+# the rate on a slice containing only the last retained epoch?
+
+last_epoch = rejected_epochs[-1:]
+print(f"After numerical selection: {last_epoch.drop_log_stats()}%")
+print(last_epoch.drop_log)
+
+# %%
+# The slice marks the other two good epochs as ``IGNORED`` in its ``drop_log``.
+# The rejected epoch keeps its channel name as the reason for rejection.
+# By default, :meth:`~mne.Epochs.drop_log_stats` excludes ``IGNORED`` entries,
+# leaving one rejected epoch and one retained epoch (1 out of 2, or 50%).
+#
+# To find the rejection rate for the last candidate alone, select it from
+# the original four epochs first. It passes the threshold, so the rate is 0%.
+# Both slices contain the fourth epoch, but their logs count different events.
+
+selected_first = candidate_epochs[-1:].drop_bad(reject=demo_reject)
+print(f"Rejection within the selected candidates: {selected_first.drop_log_stats()}%")
 
 # %%
 # .. _`tut-reject-epochs-func-section`:

@@ -73,6 +73,7 @@
 .. _buildqa: https://github.com/buildqa
 .. _Burkhard Maess: https://github.com/bmaess
 .. _Camilo Lamus: https://github.com/clamus
+.. _Caoyi Shen: https://github.com/RingoREI
 .. _Carina Forster: https://github.com/CarinaFo
 .. _Carlos de la Torre-Ortiz: https://github.com/c-torre
 .. _Catalina María Galván: https://github.com/catalinamagalvan
