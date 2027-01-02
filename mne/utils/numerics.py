@@ -501,7 +501,7 @@ def _time_mask(
     return mask
 
 
-def _freq_mask(freqs, sfreq, fmin=None, fmax=None, raise_error=True):
+def _freq_mask(freqs, fmin=None, fmax=None, raise_error=True):
     """Safely find frequency boundaries."""
     orig_fmin = fmin
     orig_fmax = fmax
@@ -511,12 +511,11 @@ def _freq_mask(freqs, sfreq, fmin=None, fmax=None, raise_error=True):
         fmin = freqs[0]
     if not np.isfinite(fmax):
         fmax = freqs[-1]
-    if sfreq is None:
-        raise ValueError("sfreq can not be None")
-    # Push 0.5/sfreq past the nearest frequency boundary first
-    sfreq = float(sfreq)
-    fmin = int(round(fmin * sfreq)) / sfreq - 0.5 / sfreq
-    fmax = int(round(fmax * sfreq)) / sfreq + 0.5 / sfreq
+    # Push a bit past fmin and fmax to allow for floating point error (same tolerances
+    # as np.isclose). Unlike times, frequencies can have any spacing, so there is no
+    # grid to round to.
+    fmin = fmin - (1e-8 + 1e-5 * abs(fmin))
+    fmax = fmax + (1e-8 + 1e-5 * abs(fmax))
     if raise_error and fmin > fmax:
         raise ValueError(
             f"fmin ({orig_fmin}) must be less than or equal to fmax ({orig_fmax})"
