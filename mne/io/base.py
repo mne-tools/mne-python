@@ -584,9 +584,10 @@ class BaseRaw(
             First sample to check for overlaps with bad annotations.
         reject_stop : int
             Last sample to check for overlaps with bad annotations.
-        reject_by_annotation : bool
+        reject_by_annotation : bool | "all_channels"
             Whether to perform rejection based on annotations.
-            False by default.
+            False by default. If ``"all_channels"``, ignore channel-specific
+            annotations unless they cover all picked channels.
 
         Returns
         -------
@@ -604,9 +605,16 @@ class BaseRaw(
             overlaps = np.where(
                 onset[overlaps] + annot.duration[overlaps] > reject_start / sfreq
             )
-            for descr in annot.description[overlaps]:
-                if descr.lower().startswith("bad"):
-                    return str(descr)
+            for idx in overlaps[0]:
+                descr = annot.description[idx]
+                if not descr.lower().startswith("bad"):
+                    continue
+                if reject_by_annotation == "all_channels" and annot.ch_names[idx]:
+                    # channel-specific: keep the epoch if a picked channel is good
+                    picked = np.array(self.ch_names)[picks]
+                    if not np.isin(picked, annot.ch_names[idx]).all():
+                        continue
+                return str(descr)
         return self._getitem((picks, slice(start, stop)), return_times=False)
 
     @verbose_static()
