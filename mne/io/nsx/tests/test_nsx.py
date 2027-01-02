@@ -132,7 +132,7 @@ def test_nsx_ver_31():
 
 
 @requires_testing_data
-def test_nsx_ver_22():
+def test_nsx_ver_22(tmp_path, monkeypatch):
     """Primary tests for NEURALCD reader."""
     raw = read_raw_nsx(
         nsx_22_fname,
@@ -192,6 +192,17 @@ def test_nsx_ver_22():
     assert epochs.event_id["1"] == 1
     with pytest.raises(ValueError, match="No events produced"):
         _ = make_fixed_length_epochs(raw, duration=0.5, preload=True)
+
+    # Replace the last header field (uint32 sample count) to simulate a 4 GiB block
+    offset = int(raw._raw_extras[0]["offset_to_data_block"][0])
+    data_size = 2**32
+    n_samples = data_size // (n_channels * 2)
+    fname = tmp_path / "large.ns3"
+    with open(nsx_22_fname, "rb") as fid:
+        header = fid.read(offset - 4)
+    fname.write_bytes(header + n_samples.to_bytes(4, "little"))
+    monkeypatch.setattr("mne.io.nsx.nsx._file_size", lambda _: offset + data_size)
+    assert read_raw_nsx(fname).n_times == n_samples
 
 
 @requires_testing_data
