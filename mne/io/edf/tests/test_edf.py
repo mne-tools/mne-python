@@ -798,9 +798,10 @@ def test_edf_prefilter_float(prefilter_string, expected):
         ({"highpass": ["DC"], "lowpass": [""]}, -1, -1, False, False),
         ({"highpass": [1], "lowpass": [2]}, 1, 2, False, False),
         ({"highpass": [np.nan], "lowpass": [np.nan]}, -1, -1, False, False),
-        ({"highpass": ["1", "2"], "lowpass": ["3", "4"]}, 2, 3, True, True),
+        ({"highpass": ["1", "2"], "lowpass": ["3", "4"]}, 1, 4, True, True),
         ({"highpass": [np.nan, 1], "lowpass": ["", 3]}, 1, 3, True, True),
-        ({"highpass": [np.nan, np.nan], "lowpass": [1, 2]}, -1, 1, False, True),
+        ({"highpass": [np.nan, np.nan], "lowpass": [1, 2]}, -1, 2, False, True),
+        ({"highpass": ["DC", "10"], "lowpass": ["0", "40"]}, -1, -1, True, True),
         ({}, -1, -1, False, False),
     ],
 )
@@ -813,7 +814,7 @@ def test_edf_set_prefilter(edf_info, hp, lp, hp_warn, lp_warn):
             RuntimeWarning,
             match=(
                 "Channels contain different highpass filters. "
-                "Highest filter setting will be stored."
+                "Lowest filter setting will be stored."
             ),
         )
     else:
@@ -828,7 +829,7 @@ def test_edf_set_prefilter(edf_info, hp, lp, hp_warn, lp_warn):
             RuntimeWarning,
             match=(
                 "Channels contain different lowpass filters. "
-                "Lowest filter setting will be stored."
+                "Highest filter setting will be stored."
             ),
         )
     else:

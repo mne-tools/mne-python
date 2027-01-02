@@ -1217,13 +1217,14 @@ def _set_prefilter(info, edf_info, ch_idxs, key):
         if len(np.unique(values)) > 1:
             warn(
                 f"Channels contain different {key} filters. "
-                f"{'Highest' if key == 'highpass' else 'Lowest'} filter "
+                f"{'Lowest' if key == 'highpass' else 'Highest'} filter "
                 "setting will be stored."
             )
+            values = [_prefilter_float(x) for x in values]
             if key == "highpass":
-                value = np.nanmax([_prefilter_float(x) for x in values])
+                value = np.nanmin(values)
             else:
-                value = np.nanmin([_prefilter_float(x) for x in values])
+                value = 0 if 0 in values else np.nanmax(values)
         else:
             value = _prefilter_float(values[0])
     if not np.isnan(value) and value != 0:
