@@ -2671,25 +2671,33 @@ def events_from_annotations(
         values = [event_id_[kk] for kk in annotations.description[event_sel]]
         inds = inds[event_sel]
     else:
-        inds = values = np.array([]).astype(int)
+        onset_blocks = []
+        codes = []
+        counts = []
         for annot in annotations[event_sel]:
             annot_offset = annot["onset"] + annot["duration"]
             _onsets = np.arange(annot["onset"], annot_offset, chunk_duration)
             good_events = annot_offset - _onsets >= chunk_duration - tol
             if good_events.any():
-                _onsets = _onsets[good_events]
-                _inds = raw.time_as_index(
-                    _onsets, use_rounding=use_rounding, origin=annotations.orig_time
-                )
-                if annotations.orig_time is not None:
-                    _inds += raw.first_samp
-                inds = np.append(inds, _inds)
-                _values = np.full(
-                    shape=len(_inds),
-                    fill_value=event_id_[annot["description"]],
-                    dtype=int,
-                )
-                values = np.append(values, _values)
+                valid = _onsets[good_events]
+                onset_blocks.append(valid)
+                codes.append(event_id_[annot["description"]])
+                counts.append(len(valid))
+
+        # Convert all retained chunk onsets together.
+        if onset_blocks:
+            onsets = np.concatenate(onset_blocks)
+            del onset_blocks
+            inds = raw.time_as_index(
+                onsets, use_rounding=use_rounding, origin=annotations.orig_time
+            )
+            del onsets
+            if annotations.orig_time is not None:
+                inds += raw.first_samp
+            values = np.repeat(np.asarray(codes, dtype=int), counts)
+            del codes, counts
+        else:
+            inds = values = np.empty(0, dtype=int)
 
     events = np.c_[inds, np.zeros(len(inds)), values].astype(int)
 

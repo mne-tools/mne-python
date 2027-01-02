@@ -352,6 +352,21 @@ def test_chunk_duration(first_samp):
     events, events_id = events_from_annotations(raw, chunk_duration=3.0)
     assert_array_equal(events, expected_events)
 
+    # Preserve event order and codes across different chunk counts (#14819).
+    raw.set_annotations(Annotations([0, 4, 6], [3, 0.5, 4], ["foo", "bar", "bar"]))
+    events, _ = events_from_annotations(
+        raw, event_id={"foo": 1, "bar": 2}, chunk_duration=1.0
+    )
+    expected = np.array(
+        [[0, 0, 1], [1, 0, 1], [2, 0, 1], [6, 0, 2], [7, 0, 2], [8, 0, 2], [9, 0, 2]]
+    )
+    expected[:, 0] += first_samp
+    assert_array_equal(events, expected)
+
+    events, _ = events_from_annotations(raw, chunk_duration=5.0)
+    assert events.shape == (0, 3)
+    assert events.dtype == np.dtype(int)
+
 
 def test_events_from_annotation_orig_time_none():
     """Tests events_from_annotation with orig_time None and first_sampe > 0."""
