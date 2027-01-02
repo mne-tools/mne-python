@@ -416,6 +416,34 @@ def test_source_psd_epochs(method):
 
     assert_allclose(stc_psd.data, stc_psd_gen.data, atol=1e-7)
 
+    # invalid frequency bounds
+    with pytest.raises(ValueError, match="fmin.*must be less than or equal to fmax"):
+        compute_source_psd_epochs(
+            one_epochs,
+            inv,
+            lambda2=lambda2,
+            method=method,
+            pick_ori="normal",
+            label=label,
+            bandwidth=bandwidth,
+            fmin=100,
+            fmax=10,
+            prepared=True,
+        )
+    with pytest.raises(ValueError, match="No frequencies found between"):
+        compute_source_psd_epochs(
+            one_epochs,
+            inv,
+            lambda2=lambda2,
+            method=method,
+            pick_ori="normal",
+            label=label,
+            bandwidth=bandwidth,
+            fmin=2000,
+            fmax=3000,
+            prepared=True,
+        )
+
     # compare with direct computation
     stc = apply_inverse_epochs(
         one_epochs,

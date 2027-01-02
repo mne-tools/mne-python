@@ -1079,7 +1079,15 @@ def _compute_source_psd_epochs(
         x_mt, freqs = _mt_spectra(data, dpss, sfreq)
 
         if k == 0:
+            if fmin > fmax:
+                raise ValueError(
+                    f"fmin ({fmin}) must be less than or equal to fmax ({fmax})"
+                )
             freq_mask = (freqs >= fmin) & (freqs <= fmax)
+            if not freq_mask.any():
+                raise ValueError(
+                    f"No frequencies found between fmin={fmin} and fmax={fmax}"
+                )
             fstep = np.mean(np.diff(freqs))
             with evoked_info._unlock():
                 evoked_info["sfreq"] = 1.0 / fstep
