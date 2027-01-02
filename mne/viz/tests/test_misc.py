@@ -7,7 +7,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
-from numpy.testing import assert_array_equal
+from numpy.testing import assert_allclose, assert_array_equal
 
 from mne import (
     SourceEstimate,
@@ -206,6 +206,17 @@ def test_event_colors():
     )
     assert colors[1] == "k"
     assert colors[2] == "#facade"
+
+
+def test_plot_events_staircase():
+    """Test that events of the same type are spread out vertically."""
+    events = np.array([[ii, 0, 1] for ii in range(12)] + [[0, 0, 2]])
+    fig = plot_events(events)
+    y = fig.axes[0].lines[0].get_ydata()
+    assert_allclose(y, 1 + (np.arange(12) % 10) * 0.05)
+    assert y.max() < 1.5  # stays within its own row
+    fig = plot_events(events, staircase=False)
+    assert_array_equal(fig.axes[0].lines[0].get_ydata(), 1)
 
 
 def test_plot_events():

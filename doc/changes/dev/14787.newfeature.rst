@@ -1,0 +1,1 @@
+Add ``staircase`` parameter to :func:`mne.viz.plot_events` so that events of the same type that are close in time no longer hide each other, by `Sruthi Sureshkumar`_.

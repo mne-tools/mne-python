@@ -801,6 +801,7 @@ def plot_events(
     equal_spacing=True,
     show=True,
     on_missing="raise",
+    staircase=True,
     verbose=None,
 ):
     """Plot :term:`events` to get a visual display of the paradigm.
@@ -842,6 +843,13 @@ def plot_events(
         using ``verbose='error'`` in this case.
 
         .. versionadded:: 0.21
+    staircase : bool
+        If True (default), events of the same type are shifted slightly upward
+        in a repeating staircase of 10 steps, so that events close in time do
+        not hide each other. If False, all events of a type are plotted at the
+        same height.
+
+        .. versionadded:: 1.14
     verbose : bool | str | int | None
         Control verbosity of the logging output. If ``None``, use the default
         verbosity level. See the :ref:`logging documentation <tut-logging>` and
@@ -921,7 +929,9 @@ def plot_events(
         count = ev_mask.sum()
         if count == 0:
             continue
-        y = np.full(count, idx + 1 if equal_spacing else events[ev_mask, 2][0])
+        y = np.full(count, idx + 1 if equal_spacing else events[ev_mask, 2][0], float)
+        if staircase:
+            y += (np.arange(count) % 10) * 0.05
         if event_id is not None:
             event_label = f"{event_id_rev[ev]}\n(id:{ev}; N:{count})"
         else:
