@@ -1,0 +1,1 @@
+Fix bug where :class:`mne.decoding.SlidingEstimator` and :class:`mne.decoding.GeneralizingEstimator` did not raise their intended error when ``base_estimator`` lacked the requested method, by :newcontrib:`Krish Joshi`.
