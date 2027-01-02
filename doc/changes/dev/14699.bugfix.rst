@@ -1,0 +1,1 @@
+Warn about incomplete binary sample frames and inconsistent sample counts when reading multiplexed BrainVision recordings with :func:`mne.io.read_raw_brainvision`, by `Vivin Anitha Thambidurai`_.
