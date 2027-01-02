@@ -299,6 +299,7 @@ class RawNSX(BaseRaw):
 
 
 def _read_header(fname):
+    """Read the NSx header, including the measurement date in UTC."""
     nsx_file_id = np.fromfile(fname, count=1, dtype=[("file_id", "S8")])[0][
         "file_id"
     ].decode()
@@ -327,9 +328,9 @@ def _read_header(fname):
                 "hour",
                 "minute",
                 "second",
-                "millisecond",
             )
         ],
+        microsecond=int(basic_header.pop("millisecond")) * 1000,
         tzinfo=UTC,
     )
     basic_header["meas_date"] = time_origin
