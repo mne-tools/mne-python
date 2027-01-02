@@ -937,6 +937,7 @@ linkcheck_ignore = [  # will be compiled to regex
     "https://medicine.umich.edu/dept/khri/ross-maddox-phd",
     "http://blog.kaggle.com/2015/08/12/july-2015-scripts-of-the-week",
     "https://research.aalto.fi/",  # Cloudflare challenge
+    "https://orcid.org/",  # Cloudflare challenge
     # 455 Client Error from CI only
     "https://milanrybar.cz",
     # 500 server error
@@ -955,6 +956,7 @@ linkcheck_ignore = [  # will be compiled to regex
     "https://doi.org/10.7488/ds/1556",
     "https://datashare.is.ed.ac.uk/handle/10283",
     "https://imaging.mrc-cbu.cam.ac.uk/imaging/MniTalairach",
+    "https://mailman.science.ru.nl/",
     "https://www.nyu.edu/",
     # Too slow
     "https://speakerdeck.com/dengemann/",
