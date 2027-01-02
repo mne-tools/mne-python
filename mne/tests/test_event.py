@@ -434,6 +434,31 @@ def test_pick_events():
         pick_events(events, include={"a": 1})
 
 
+@pytest.mark.parametrize(
+    "ids", [[], [1], [1, 4], [1, 2, 2, 4, 99], [-1, 0, 2**63], [0, 1, 2**63]]
+)
+@pytest.mark.parametrize("step", [False, True])
+def test_pick_events_membership(ids, step):
+    """Event membership preserves precedence, order, duplicates and empties."""
+    events = np.array(
+        [[1, 0, 1], [2, 1, 0], [3, 0, 4], [4, 4, 2], [5, 0, 2**63 - 1]],
+        dtype=np.int64,
+    )[::-1]
+    mask = np.array(
+        [any(row[2] == e or (step and row[1] == e) for e in ids) for row in events]
+    )
+    for keep in (True, False):
+        kwargs = dict(include=ids, exclude=[0]) if keep else dict(exclude=ids)
+        expected = events[mask if keep else ~mask]
+        if len(expected):
+            actual = pick_events(events, step=step, **kwargs)
+            assert_array_equal(actual, expected)
+            assert not np.shares_memory(actual, events)
+        else:
+            with pytest.raises(RuntimeError, match="No events found"):
+                pick_events(events, step=step, **kwargs)
+
+
 def test_make_fixed_length_events():
     """Test making events of a fixed length."""
     raw = read_raw_fif(raw_fname)
