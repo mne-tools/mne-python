@@ -1,0 +1,1 @@
+:func:`mne.channels.find_ch_adjacency` now accepts an optional ``ch_names`` parameter to return the adjacency matrix for a subset of channels in a specific order, by `Amir Zamani`_.

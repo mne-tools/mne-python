@@ -1914,7 +1914,7 @@ def _ch_neighbor_adjacency(ch_names, neighbors):
 
 
 @fill_doc_static("info_not_none")
-def find_ch_adjacency(info, ch_type):
+def find_ch_adjacency(info, ch_type, ch_names=None):
     """Find the adjacency matrix for the given channels.
 
     This function tries to infer the appropriate adjacency matrix template
@@ -1930,6 +1930,11 @@ def find_ch_adjacency(info, ch_type):
         The channel type for computing the adjacency matrix. Currently
         supports ``'mag'``, ``'grad'``, ``'eeg'`` and ``None``.
         If ``None``, the info must contain only one channel type.
+    ch_names : list of str | None
+        The channel names for which to return the adjacency matrix, in the
+        desired order. If ``None`` (default), the adjacency matrix is
+        returned for all channels of the given type. All names must be
+        present in the adjacency matrix for ``ch_type``.
 
     Returns
     -------
@@ -1966,6 +1971,7 @@ def find_ch_adjacency(info, ch_type):
     :func:`mne.stats.combine_adjacency` to prepare a final "adjacency"
     to pass to the eventual function.
     """
+    ch_names_requested = ch_names
     from ..io.kit.constants import KIT_NEIGHBORS
 
     if ch_type is None:
@@ -2025,12 +2031,33 @@ def find_ch_adjacency(info, ch_type):
         adjacency, ch_names = read_ch_adjacency(conn_name)
         if conn_name.startswith("neuromag") and info["ch_names"][0].startswith("MEG "):
             ch_names = [ch_name.replace("MEG", "MEG ") for ch_name in ch_names]
-        return adjacency, ch_names
+        return _subset_ch_adjacency(adjacency, ch_names, ch_names_requested)
     logger.info(
         "Could not find a adjacency matrix for the data. "
         "Computing adjacency based on Delaunay triangulations."
     )
-    return _compute_ch_adjacency(info, ch_type)
+    adjacency, ch_names = _compute_ch_adjacency(info, ch_type)
+    return _subset_ch_adjacency(adjacency, ch_names, ch_names_requested)
+
+
+def _subset_ch_adjacency(adjacency, ch_names, ch_names_requested):
+    if ch_names_requested is None:
+        return adjacency, ch_names
+    _validate_type(ch_names_requested, (list, tuple), "ch_names")
+    ch_names_requested = list(ch_names_requested)
+    if len(set(ch_names_requested)) != len(ch_names_requested):
+        duplicates = sorted(
+            {name for name in ch_names_requested if ch_names_requested.count(name) > 1}
+        )
+        raise ValueError(f"ch_names contains duplicate channel name(s): {duplicates}")
+    missing = [name for name in ch_names_requested if name not in ch_names]
+    if missing:
+        raise ValueError(
+            f"Channel name(s) {missing} not found in the adjacency matrix "
+            f"channels: {ch_names}"
+        )
+    idx = [ch_names.index(name) for name in ch_names_requested]
+    return adjacency[idx][:, idx], ch_names_requested
 
 
 @fill_doc_static("info_not_none")
