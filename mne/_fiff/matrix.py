@@ -106,8 +106,8 @@ def write_named_matrix(fid: IO[bytes], kind: NamedInt, mat: dict[str, Any]) -> N
         The opened file descriptor.
     kind : int
         The kind of the matrix.
-    matkind : int
-        The type of matrix.
+    mat : dict
+        The named matrix, as returned by ``_read_named_matrix``.
     """
     # let's save ourselves from disaster
     n_tot = mat["nrow"] * mat["ncol"]
