@@ -1036,11 +1036,17 @@ def test_ica_additional(method, tmp_path, short_raw_epochs):
             raw, method="ctps", threshold="auto", start=0, stop=raw.times.size
         )
     assert_equal(len(scores), ica.n_components_)
-    with pytest.warns(RuntimeWarning, match="longer"):
+    with (
+        pytest.warns(RuntimeWarning, match="longer"),
+        pytest.warns(RuntimeWarning, match="unreachable"),
+    ):
         idx, scores = ica.find_bads_ecg(raw, method="correlation", threshold="auto")
     assert_equal(len(scores), ica.n_components_)
 
-    with pytest.warns(RuntimeWarning, match="longer"):
+    with (
+        pytest.warns(RuntimeWarning, match="longer"),
+        pytest.warns(RuntimeWarning, match="unreachable"),
+    ):
         idx, scores = ica.find_bads_eog(raw)
     assert_equal(len(scores), ica.n_components_)
 
@@ -1061,23 +1067,37 @@ def test_ica_additional(method, tmp_path, short_raw_epochs):
     with pytest.raises(ValueError, match="Invalid value"):
         ica.find_bads_ecg(raw, method="crazy-coupling")
 
-    with pytest.warns(RuntimeWarning, match="longer"):
+    with (
+        pytest.warns(RuntimeWarning, match="longer"),
+        pytest.warns(RuntimeWarning, match="unreachable"),
+    ):
         idx, scores = ica.find_bads_eog(raw)
     assert_equal(len(scores), ica.n_components_)
 
     raw.info["chs"][raw.ch_names.index("EOG 061") - 1]["kind"] = 202
-    with pytest.warns(RuntimeWarning, match="longer"):
+    with (
+        pytest.warns(RuntimeWarning, match="longer"),
+        pytest.warns(RuntimeWarning, match="unreachable"),
+    ):
         idx, scores = ica.find_bads_eog(raw)
     assert isinstance(scores, list)
     assert_equal(len(scores[0]), ica.n_components_)
 
-    idx, scores = ica.find_bads_eog(evoked, ch_name="MEG 1441")
+    # 2 components: no |z-score| can exceed sqrt(2 - 1) = 1
+    with pytest.warns(RuntimeWarning, match="unreachable"):
+        idx, scores = ica.find_bads_eog(evoked, ch_name="MEG 1441")
     assert_equal(len(scores), ica.n_components_)
+    # no warning below that bound, or when it does not apply
+    ica.find_bads_eog(evoked, ch_name="MEG 1441", threshold=0.5)
+    ica.find_bads_eog(
+        evoked, ch_name="MEG 1441", measure="correlation", threshold="auto"
+    )
 
     with pytest.raises(ValueError, match="integer .* start and stop"):
         idx, scores = ica.find_bads_ecg(evoked, start=0, stop=1000)
 
-    idx, scores = ica.find_bads_ecg(evoked, method="correlation", threshold="auto")
+    with pytest.warns(RuntimeWarning, match="unreachable"):
+        idx, scores = ica.find_bads_ecg(evoked, method="correlation", threshold="auto")
     assert_equal(len(scores), ica.n_components_)
 
     assert_array_equal(raw_data, raw[:][0])
@@ -1152,7 +1172,8 @@ def test_ica_additional(method, tmp_path, short_raw_epochs):
     _assert_ica_attributes(ica, raw.get_data(few_picks))
     with pytest.warns(RuntimeWarning, match="longer"):
         ica.find_bads_ecg(raw, threshold="auto")
-    ica.find_bads_eog(epochs, ch_name="MEG 0121")
+    with pytest.warns(RuntimeWarning, match="unreachable"):
+        ica.find_bads_eog(epochs, ch_name="MEG 0121")
     assert_array_equal(raw_data, raw[:][0])
 
     raw.drop_channels(raw.ch_names[:2])
@@ -1621,7 +1642,8 @@ def test_ica_labels():
         ica.fit(raw)
     _assert_ica_attributes(ica)
 
-    ica.find_bads_eog(raw, l_freq=None, h_freq=None)
+    with pytest.warns(RuntimeWarning, match="unreachable"):
+        ica.find_bads_eog(raw, l_freq=None, h_freq=None)
     picks = list(pick_types(raw.info, meg=False, eog=True))
     for idx, ch in enumerate(picks):
         assert "{}/{}/{}".format("eog", idx, raw.ch_names[ch]) in ica.labels_
@@ -1629,9 +1651,10 @@ def test_ica_labels():
     for key in ("ecg", "ref_meg", "ecg/ECG-MAG"):
         assert key not in ica.labels_
 
-    ica.find_bads_ecg(
-        raw, l_freq=None, h_freq=None, method="correlation", threshold="auto"
-    )
+    with pytest.warns(RuntimeWarning, match="unreachable"):
+        ica.find_bads_ecg(
+            raw, l_freq=None, h_freq=None, method="correlation", threshold="auto"
+        )
     picks = list(pick_types(raw.info, meg=False, ecg=True))
     for idx, ch in enumerate(picks):
         assert "{}/{}/{}".format("ecg", idx, raw.ch_names[ch]) in ica.labels_
@@ -1649,11 +1672,13 @@ def test_ica_labels():
     icacomps.rename_channels({c: "REF_" + c for c in icacomps.ch_names})
     # and add them to raw
     raw.add_channels([icacomps])
-    ica.find_bads_ref(raw, l_freq=None, h_freq=None, method="separate")
+    with pytest.warns(RuntimeWarning, match="unreachable"):
+        ica.find_bads_ref(raw, l_freq=None, h_freq=None, method="separate")
     picks = pick_channels_regexp(raw.ch_names, "REF_ICA*")
     for idx, ch in enumerate(picks):
         assert "{}/{}/{}".format("ref_meg", idx, raw.ch_names[ch]) in ica.labels_
-    ica.find_bads_ref(raw, l_freq=None, h_freq=None, method="together")
+    with pytest.warns(RuntimeWarning, match="unreachable"):
+        ica.find_bads_ref(raw, l_freq=None, h_freq=None, method="together")
     assert "ref_meg" in ica.labels_
 
     for key in ("ecg", "eog", "ref_meg"):
