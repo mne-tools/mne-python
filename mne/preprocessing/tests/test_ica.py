@@ -184,6 +184,24 @@ def test_ica_simple(method):
     assert amari_distance < 0.1
 
 
+def test_ica_apply_channel_order():
+    """Test that ICA.apply uses the channel order from fit, not from the data."""
+    rng = np.random.default_rng(0)
+    data = rng.standard_normal((3, 3)) @ rng.laplace(size=(3, 1000))
+    info = create_info(["a", "b", "c"], 100.0, "mag")
+    with info._unlock():
+        info["highpass"] = 1.0
+    raw = RawArray(data, info)
+    ica = ICA(n_components=3, rng=0).fit(raw)
+    epochs = EpochsArray(data.reshape(3, 10, 100).transpose(1, 0, 2), info)
+    for inst in (raw, epochs, epochs.average()):
+        want = ica.apply(inst.copy(), exclude=[0]).get_data()
+        assert not np.allclose(want, inst.get_data())  # something was removed
+        reordered = inst.copy().reorder_channels(["c", "b", "a"])
+        got = ica.apply(reordered, exclude=[0]).get_data(picks=["a", "b", "c"])
+        assert_allclose(got, want)
+
+
 def test_ica_jamica_multimodel_error():
     """Test that JAMICA's single-model error propagates through ICA."""
     pytest.importorskip("jamica", minversion="0.3.0")
