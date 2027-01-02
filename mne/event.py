@@ -153,10 +153,7 @@ def define_target_events(
 
     with np.errstate(invalid="ignore"):  # casting nans
         lag = np.abs(lag, dtype="f8")
-    if lag.any():
-        lag *= tsample
-    else:
-        lag = np.array([])
+    lag *= tsample
 
     return new_events if new_events.any() else np.array([]), lag
 
