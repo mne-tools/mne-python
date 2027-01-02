@@ -1,0 +1,1 @@
+Fix bug where :meth:`mne.preprocessing.ICA.apply` used the channel order of the data instead of the channel order from :meth:`mne.preprocessing.ICA.fit`, which gave wrong results when the two orders differed, by `Malhaar Phadtare`_.

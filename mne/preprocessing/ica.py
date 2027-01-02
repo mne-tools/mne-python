@@ -2522,9 +2522,7 @@ class ICA(ContainsMixin):
 
         start, stop = _check_start_stop(raw, start, stop)
 
-        picks = pick_types(
-            raw.info, meg=False, include=self.ch_names, exclude=[], ref_meg=False
-        )
+        picks = self._get_picks(raw)
 
         A, b = self._pick_sources(include, exclude, n_pca_components)
         step = 10000  # samples per chunk, keeps temporaries small
@@ -2537,17 +2535,7 @@ class ICA(ContainsMixin):
         """Aux method."""
         _check_preload(epochs, "ica.apply")
 
-        picks = pick_types(
-            epochs.info, meg=False, ref_meg=False, include=self.ch_names, exclude=[]
-        )
-
-        # special case where epochs come picked but fit was 'unpicked'.
-        if len(picks) != len(self.ch_names):
-            raise RuntimeError(
-                f"Epochs don't match fitted data: {len(self.ch_names)} channels "
-                f"fitted but {len(picks)} channels supplied. \nPlease "
-                "provide Epochs compatible with 'ica.ch_names'."
-            )
+        picks = self._get_picks(epochs)
 
         A, b = self._pick_sources(include, exclude, n_pca_components)
         for epoch_data in epochs._data:
@@ -2558,17 +2546,7 @@ class ICA(ContainsMixin):
 
     def _apply_evoked(self, evoked, include, exclude, n_pca_components):
         """Aux method."""
-        picks = pick_types(
-            evoked.info, meg=False, ref_meg=False, include=self.ch_names, exclude=[]
-        )
-
-        # special case where evoked come picked but fit was 'unpicked'.
-        if len(picks) != len(self.ch_names):
-            raise RuntimeError(
-                f"Evoked does not match fitted data: {len(self.ch_names)} channels "
-                f"fitted but {len(picks)} channels supplied. \nPlease "
-                "provide an Evoked object that's compatible with ica.ch_names."
-            )
+        picks = self._get_picks(evoked)
 
         A, b = self._pick_sources(include, exclude, n_pca_components)
         _apply_affine(evoked.data, picks, A, b)
