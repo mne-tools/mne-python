@@ -96,7 +96,7 @@ _aspect_dict = {
     "squid_modulation_upper_bound": FIFF.FIFFV_ASPECT_IFII_HIGH,
     "squid_gate_setting": FIFF.FIFFV_ASPECT_GATE,
 }
-_aspect_rev = {val: key for key, val in _aspect_dict.items()}
+_aspect_rev: dict[int, str] = {val: key for key, val in _aspect_dict.items()}
 
 
 @fill_doc_static("verbose", "info_not_none")
@@ -1878,9 +1878,7 @@ class Evoked(
 
         References
         ----------
-        .. [1] Engemann D. and Gramfort A. (2015) Automated model selection in
-               covariance estimation and spatial whitening of MEG and EEG
-               signals, vol. 108, 328-342, NeuroImage.
+        .. footbibliography::
         """  # noqa: E501
         from .viz.evoked import plot_evoked_white
 
@@ -3004,6 +3002,10 @@ class Evoked(
         This method exists to support legacy code; for new code the preferred
         idiom is ``inst.compute_psd().plot()`` (where ``inst`` is an instance
         of :class:`~mne.io.Raw`, :class:`~mne.Epochs`, or :class:`~mne.Evoked`).
+
+        References
+        ----------
+        .. footbibliography::
         """  # noqa: E501
         return super().plot_psd(
             fmin=fmin,
@@ -3282,7 +3284,7 @@ def _get_entries(fid, evoked_node, allow_maxshield=False):
     if len(comments) != len(aspect_kinds) or len(comments) == 0:
         fid.close()
         raise ValueError("Dataset names in FIF file could not be found.")
-    t = [_aspect_rev[a] for a in aspect_kinds]
+    t = [_aspect_rev[a] for a in aspect_kinds.tolist()]
     t = ['"' + c + '" (' + tt + ")" for tt, c in zip(t, comments)]
     t = "\n".join(t)
     return comments, aspect_kinds, t

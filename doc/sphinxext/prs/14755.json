@@ -1,0 +1,28 @@
+{
+  "merge_commit_sha": "bc11f9caec69d97319acb33215cacd23cf019d2f",
+  "authors": [
+    {
+      "n": "Stefan Appelhoff",
+      "e": "stefan.appelhoff@mailbox.org",
+      "l": "sappelhoff"
+    },
+    {
+      "n": "autofix-ci[bot]",
+      "e": "114827586+autofix-ci[bot]@users.noreply.github.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14755.newfeature.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/stats/permutations.py": {
+      "a": 8,
+      "d": 2
+    },
+    "mne/stats/tests/test_permutations.py": {
+      "a": 10,
+      "d": 0
+    }
+  }
+}

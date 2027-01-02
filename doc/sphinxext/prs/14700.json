@@ -1,0 +1,28 @@
+{
+  "merge_commit_sha": "103cf4f776124a6ff92846c525913297f202bf1e",
+  "authors": [
+    {
+      "n": "purvajitpatil",
+      "e": "126081260+purvajitpatil@users.noreply.github.com",
+      "l": "purvajitpatil"
+    }
+  ],
+  "changes": {
+    ".mailmap": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/dev/14700.other.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/names.inc": {
+      "a": 1,
+      "d": 0
+    },
+    "examples/preprocessing/css.py": {
+      "a": 2,
+      "d": 2
+    }
+  }
+}

@@ -42,6 +42,7 @@ from mne import (
     extract_label_time_course,
     find_events,
     labels_to_stc,
+    make_label_operator,
     pick_info,
     pick_types,
     pick_types_forward,
@@ -914,8 +915,21 @@ def test_extract_label_time_course(kind, vector):
     with pytest.raises(ValueError, match="Invalid value for the 'mode'"):
         extract_label_time_course(stcs, labels, src, mode="notamode")
     vol_label = mne.VolLabel([0], (1, 1, 1), mne.Transform("mri_voxel", "mri"))
-    with pytest.raises(ValueError, match="only be used with volume source spaces"):
+    if kind == "surface":
+        ctx = pytest.raises(ValueError, match="only be used with volume source spaces")
+    else:
+        ctx = pytest.raises(RuntimeError, match="vox_mri_t does not match")
+    with ctx:
         extract_label_time_course(stcs, labels + [vol_label], src)
+    if kind == "mixed":  # VolLabels select the sources of the volume source spaces
+        vol_labels = mne.read_vol_labels(
+            "sample", "aseg.mgz", label_names, subjects_dir=subjects_dir
+        )
+        tc = extract_label_time_course(stcs, labels[:1] + vol_labels[::-1], src)
+        for arr in tc:  # exactly one row per label
+            assert_allclose(arr[1:], vol_means_t[::-1])
+        op = make_label_operator(labels[:1] + vol_labels[::-1], src, "mean")
+        assert_allclose(np.tensordot(op.toarray(), stcs[0].data, 1), tc[0])
 
     # have an empty label
     empty_label = labels[0].copy()
@@ -932,6 +946,8 @@ def test_extract_label_time_course(kind, vector):
         assert_array_equal(arr[:1], np.zeros((1,) + end_shape))
         if len(vol_means):
             assert_array_equal(arr[1:], vol_means_t)
+    op = make_label_operator(empty_label, src, "mean", allow_empty="ignore")
+    assert_allclose(np.tensordot(op.toarray(), stcs[0].data, 1), tc[0])
 
     # test the different modes
     modes = ["mean", "mean_flip", "pca_flip", "max", "auto", None]
@@ -1006,6 +1022,19 @@ def test_extract_label_time_course(kind, vector):
                 assert_array_almost_equal(tc1[:n_labels], label_tcs[use_mode])
             if mode is not None:
                 assert_array_almost_equal(tc1[n_labels:], vol_means_t)
+        if mode in ("mean", "mean_flip"):
+            op = make_label_operator(labels, src, mode).toarray()
+            # random data to test the weights
+            stc = stcs[0].copy()
+            stc.data = np.random.default_rng(0).normal(size=stc.data.shape)
+            assert_allclose(
+                np.tensordot(op, stc.data, 1),
+                extract_label_time_course(stc, labels, src, mode=mode),
+                atol=1e-14,
+            )
+        else:
+            with pytest.raises(ValueError, match="depend on the data"):
+                make_label_operator(labels, src, mode)
 
     # test label with very few vertices (check SVD conditionals)
     label = Label(vertices=src[0]["vertno"][:2], hemi="lh")
@@ -1276,6 +1305,10 @@ def test_extract_label_time_course_equiv():
     mean = stc.extract_label_time_course(label, inv["src"])
     mean_2 = stc_in_label.extract_label_time_course(label, inv["src"])
     assert_allclose(mean, mean_2)
+    op = make_label_operator(label, inv["src"], "mean_flip", vertices=stc.vertices)
+    assert_allclose(op @ stc.data, mean)  # auto is mean_flip here
+    with pytest.raises(ValueError, match="vertices must have"):
+        make_label_operator(label, inv["src"], "mean", vertices=[[0], []])
     inv["src"][0]["vertno"] = np.array([], int)
     assert len(stc_in_label.vertices[0]) == 22
     with pytest.raises(ValueError, match="22/22 left hemisphere.*missing"):

@@ -1,0 +1,344 @@
+{
+  "merge_commit_sha": "f58719353de76b900d4799573014cbf77db9bd97",
+  "authors": [
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com",
+      "l": "larsoner"
+    }
+  ],
+  "changes": {
+    ".pre-commit-config.yaml": {
+      "a": 16,
+      "d": 0
+    },
+    "doc/_includes/bem_model.rst": {
+      "a": 2,
+      "d": 2
+    },
+    "doc/_includes/forward.rst": {
+      "a": 2,
+      "d": 2
+    },
+    "doc/_includes/inverse.rst": {
+      "a": 2,
+      "d": 2
+    },
+    "doc/_includes/memory.rst": {
+      "a": 1,
+      "d": 1
+    },
+    "doc/changes/v0.12.rst": {
+      "a": 3,
+      "d": 3
+    },
+    "doc/changes/v0.18.rst": {
+      "a": 1,
+      "d": 1
+    },
+    "doc/changes/v0.19.rst": {
+      "a": 1,
+      "d": 1
+    },
+    "doc/changes/v0.22.rst": {
+      "a": 2,
+      "d": 2
+    },
+    "doc/changes/v0.24.rst": {
+      "a": 1,
+      "d": 1
+    },
+    "doc/changes/v0.5.rst": {
+      "a": 1,
+      "d": 1
+    },
+    "doc/changes/v0.6.rst": {
+      "a": 1,
+      "d": 1
+    },
+    "doc/changes/v1.1.rst": {
+      "a": 2,
+      "d": 2
+    },
+    "doc/changes/v1.10.rst": {
+      "a": 1,
+      "d": 1
+    },
+    "doc/changes/v1.12.rst": {
+      "a": 1,
+      "d": 1
+    },
+    "doc/changes/v1.3.rst": {
+      "a": 1,
+      "d": 1
+    },
+    "doc/changes/v1.6.rst": {
+      "a": 1,
+      "d": 1
+    },
+    "doc/changes/v1.7.rst": {
+      "a": 1,
+      "d": 1
+    },
+    "doc/changes/v1.8.rst": {
+      "a": 1,
+      "d": 1
+    },
+    "doc/documentation/cookbook.rst": {
+      "a": 1,
+      "d": 1
+    },
+    "doc/install/ides.rst": {
+      "a": 1,
+      "d": 1
+    },
+    "examples/decoding/decoding_rsa.py": {
+      "a": 1,
+      "d": 1
+    },
+    "examples/forward/forward_sensitivity_maps.py": {
+      "a": 2,
+      "d": 2
+    },
+    "examples/inverse/gamma_map_inverse.py": {
+      "a": 1,
+      "d": 1
+    },
+    "examples/inverse/psf_volume.py": {
+      "a": 1,
+      "d": 1
+    },
+    "examples/preprocessing/eeg_bridging.py": {
+      "a": 3,
+      "d": 3
+    },
+    "examples/preprocessing/epochs_metadata.py": {
+      "a": 1,
+      "d": 1
+    },
+    "examples/preprocessing/otp.py": {
+      "a": 1,
+      "d": 1
+    },
+    "examples/preprocessing/virtual_evoked.py": {
+      "a": 2,
+      "d": 2
+    },
+    "examples/simulation/simulated_raw_data_using_subject_anatomy.py": {
+      "a": 1,
+      "d": 1
+    },
+    "examples/time_frequency/time_frequency_simulated.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/_fiff/meas_info.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/_fiff/proc_history.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/annotations.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/chpi.py": {
+      "a": 5,
+      "d": 5
+    },
+    "mne/cov.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/decoding/_mod_ged.py": {
+      "a": 2,
+      "d": 2
+    },
+    "mne/decoding/base.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/decoding/ssd.py": {
+      "a": 2,
+      "d": 2
+    },
+    "mne/epochs.py": {
+      "a": 3,
+      "d": 3
+    },
+    "mne/export/tests/test_export.py": {
+      "a": 2,
+      "d": 2
+    },
+    "mne/filter.py": {
+      "a": 2,
+      "d": 2
+    },
+    "mne/forward/_compute_forward.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/io/base.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/io/cnt/_utils.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/label.py": {
+      "a": 2,
+      "d": 2
+    },
+    "mne/minimum_norm/inverse.py": {
+      "a": 2,
+      "d": 2
+    },
+    "mne/minimum_norm/resolution_matrix.py": {
+      "a": 2,
+      "d": 2
+    },
+    "mne/morph.py": {
+      "a": 2,
+      "d": 2
+    },
+    "mne/preprocessing/_annotate_amplitude.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/preprocessing/_pca_obs.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/preprocessing/ica.py": {
+      "a": 4,
+      "d": 4
+    },
+    "mne/preprocessing/infomax_.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/preprocessing/interpolate.py": {
+      "a": 2,
+      "d": 2
+    },
+    "mne/preprocessing/maxwell.py": {
+      "a": 4,
+      "d": 4
+    },
+    "mne/preprocessing/nirs/_beer_lambert_law.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/preprocessing/tests/test_ica.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/preprocessing/tests/test_interpolate.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/preprocessing/xdawn.py": {
+      "a": 3,
+      "d": 3
+    },
+    "mne/source_estimate.py": {
+      "a": 6,
+      "d": 6
+    },
+    "mne/source_space/_source_space.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/stats/cluster_level.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/time_frequency/tests/test_psd.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/transforms.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/utils/docs.py": {
+      "a": 7,
+      "d": 7
+    },
+    "mne/viz/_brain/surface.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/viz/circle.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/viz/utils.py": {
+      "a": 1,
+      "d": 1
+    },
+    "tutorials/epochs/15_baseline_regression.py": {
+      "a": 1,
+      "d": 1
+    },
+    "tutorials/forward/25_automated_coreg.py": {
+      "a": 1,
+      "d": 1
+    },
+    "tutorials/forward/50_background_freesurfer_mne.py": {
+      "a": 1,
+      "d": 1
+    },
+    "tutorials/inverse/21_interactive_dipole_fit.py": {
+      "a": 2,
+      "d": 2
+    },
+    "tutorials/inverse/70_eeg_mri_coords.py": {
+      "a": 1,
+      "d": 1
+    },
+    "tutorials/io/30_reading_fnirs_data.py": {
+      "a": 1,
+      "d": 1
+    },
+    "tutorials/io/70_reading_eyetracking_data.py": {
+      "a": 1,
+      "d": 1
+    },
+    "tutorials/machine-learning/60_gal_decoding.py": {
+      "a": 2,
+      "d": 2
+    },
+    "tutorials/preprocessing/40_artifact_correction_ica.py": {
+      "a": 1,
+      "d": 1
+    },
+    "tutorials/preprocessing/45_projectors_background.py": {
+      "a": 1,
+      "d": 1
+    },
+    "tutorials/preprocessing/60_maxwell_filtering_sss.py": {
+      "a": 1,
+      "d": 1
+    },
+    "tutorials/preprocessing/90_eyetracking_data.py": {
+      "a": 1,
+      "d": 1
+    },
+    "tutorials/stats-sensor-space/50_cluster_between_time_freq.py": {
+      "a": 1,
+      "d": 1
+    },
+    "tutorials/time-freq/20_sensors_time_frequency.py": {
+      "a": 4,
+      "d": 4
+    },
+    "tutorials/visualization/10_publication_figure.py": {
+      "a": 1,
+      "d": 1
+    }
+  }
+}

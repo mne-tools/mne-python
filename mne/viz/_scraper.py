@@ -16,8 +16,6 @@ class _MNEQtBrowserScraper:
         import mne_qt_browser
         from sphinx_gallery.scrapers import figure_rst
 
-        if gallery_conf["builder_name"] != "html":
-            return ""
         img_fnames = list()
         inst = None
         n_plot = 0

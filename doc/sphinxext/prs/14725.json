@@ -1,0 +1,28 @@
+{
+  "merge_commit_sha": "d4ae4eefcfa28c4f1a7ae2a2321c3a958e8d9065",
+  "authors": [
+    {
+      "n": "Payam",
+      "e": "payam.sadeghi74@gmail.com",
+      "l": "payamsash"
+    }
+  ],
+  "changes": {
+    "mne/label.py": {
+      "a": 10,
+      "d": 5
+    },
+    "mne/source_estimate.py": {
+      "a": 105,
+      "d": 62
+    },
+    "mne/tests/test_source_estimate.py": {
+      "a": 12,
+      "d": 1
+    },
+    "mne/utils/docs.py": {
+      "a": 9,
+      "d": 4
+    }
+  }
+}

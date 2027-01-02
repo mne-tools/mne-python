@@ -1,0 +1,20 @@
+{
+  "merge_commit_sha": "db1232218dd7c920aa3fb7d80e5142d182a34998",
+  "authors": [
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com",
+      "l": "larsoner"
+    }
+  ],
+  "changes": {
+    "mne/io/persyst/persyst.py": {
+      "a": 5,
+      "d": 3
+    },
+    "mne/io/persyst/tests/test_persyst.py": {
+      "a": 7,
+      "d": 2
+    }
+  }
+}

@@ -286,6 +286,35 @@ def test_docstring_parameters():
         )
 
 
+def test_docstring_footcites():
+    """Test that docstrings with footnote citations have a bibliography after them."""
+    pytest.importorskip("numpydoc")
+    pytest.importorskip("sphinx")
+    role = re.compile(r":footcite(?::[a-z]+)?:(`?)")
+    incorrect = set()
+    for obj, cls, _ in _public_api_objects():
+        doc = getattr(obj, "__doc__", None)
+        if not isinstance(doc, str) or (cls is not None and doc == cls.__doc__):
+            continue
+        cites = list(role.finditer(doc))
+        if not cites:
+            continue
+        # where it is defined, so that inherited methods are only reported once
+        name = f"{obj.__module__}.{obj.__name__}"
+        if cls is not None:
+            owner = next(c for c in cls.__mro__ if obj.__name__ in vars(c))
+            name = f"{owner.__module__}.{owner.__name__}.{obj.__name__}"
+        if any(not cite.group(1) for cite in cites):
+            incorrect.add(f"{name} : footcite role without backticks")
+        if ".. footbibliography::" not in doc[cites[-1].end() :]:
+            incorrect.add(f"{name} : footcite without a subsequent footbibliography")
+    if incorrect:
+        raise AssertionError(
+            f"{len(incorrect)} error{_pl(incorrect)} found:\n"
+            + "\n".join(sorted(incorrect))
+        )
+
+
 def test_tabs():
     """Test that there are no tabs in our source files."""
     for _, modname, ispkg in walk_packages(mne.__path__, prefix="mne."):

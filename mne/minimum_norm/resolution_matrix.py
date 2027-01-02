@@ -12,7 +12,6 @@ from mne.minimum_norm.inverse import InverseOperator
 
 from .._fiff.constants import FIFF
 from .._fiff.pick import pick_channels_forward
-from ..evoked import EvokedArray
 from ..forward.forward import Forward, convert_forward_solution
 from ..label import Label
 from ..source_estimate import _get_src_type, _make_stc, _prepare_label_extraction
@@ -24,7 +23,7 @@ from ..utils import (
     logger,
     verbose_static,
 )
-from .inverse import apply_inverse
+from .inverse import make_inverse_kernel
 
 
 @verbose_static()
@@ -605,9 +604,9 @@ def _get_matrix_from_inverse_operator(
     forward : instance of Forward
         The forward operator.
     method : 'MNE' | 'dSPM' | 'sLORETA'
-        Inverse methods (for apply_inverse).
+        Inverse methods (for make_inverse_kernel).
     lambda2 : float
-        The regularization parameter (for apply_inverse).
+        The regularization parameter (for make_inverse_kernel).
 
     Returns
     -------
@@ -623,39 +622,17 @@ def _get_matrix_from_inverse_operator(
 
     # only use channels that are good for inverse operator and forward sol
     ch_names_inv = info_inv["ch_names"]
-    n_chs_inv = len(ch_names_inv)
     bads_inv = inverse_operator["info"]["bads"]
 
     # indices of bad channels
     ch_idx_bads = [ch_names_inv.index(ch) for ch in bads_inv]
 
-    # create identity matrix as input for inverse operator
-    # set elements to zero for non-selected channels
-    id_mat = np.eye(n_chs_inv)
-
-    # convert identity matrix to evoked data type (pretending it's an epoch)
-    ev_id = EvokedArray(id_mat, info=info_inv, tmin=0.0)
-
-    # apply inverse operator to identity matrix in order to get inverse matrix
-    # free orientation constraint not possible because apply_inverse would
-    # combine components
-
-    # check if inverse operator uses fixed source orientations
-    is_fixed_inv = _check_fixed_ori(inverse_operator)
-
-    # choose pick_ori according to inverse operator
-    if is_fixed_inv:
-        pick_ori = None
-    else:
-        pick_ori = "vector"
-
-    # columns for bad channels will be zero
-    invmat_op = apply_inverse(
-        ev_id, inverse_operator, lambda2=lambda2, method=method, pick_ori=pick_ori
+    # free orientation constraint not possible because the inverse would not be linear
+    # after combining components, so choose pick_ori according to inverse operator
+    pick_ori = None if _check_fixed_ori(inverse_operator) else "vector"
+    invmat = make_inverse_kernel(
+        info_inv, inverse_operator, lambda2, method, pick_ori=pick_ori
     )
-
-    # turn source estimate into numpy array
-    invmat = invmat_op.data
 
     # remove columns for bad channels
     # take into account it may be 3D array

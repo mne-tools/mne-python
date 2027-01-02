@@ -98,6 +98,7 @@
 .. _Cora Kim: https://github.com/kimcoco
 .. _Cristóbal Moënne-Loccoz: https://github.com/cmmoenne
 .. _Dan Wakeman: https://github.com/dgwakeman
+.. _Danial Baluanov: https://github.com/OhKazakh
 .. _Daniel Carlström Schad: https://github.com/DanielCSchad
 .. _Daniel Hasegan: https://daniel.hasegan.com
 .. _Daniel McCloy: https://dan.mccloy.info
@@ -378,6 +379,7 @@
 .. _Pierre-Antoine Bannier: https://github.com/PABannier
 .. _Ping-Keng Jao: https://github.com/nafraw
 .. _Piotr Durka: https://github.com/pjdurka
+.. _Pittala Sandeep: https://github.com/thesandeep-dev
 .. _Pragnya Khandelwal: https://github.com/PragnyaKhandelwal
 .. _Praveen Sripad: https://github.com/pravsripad
 .. _Proloy Das: https://github.com/proloyd
@@ -408,6 +410,7 @@
 .. _Robin Tibor Schirrmeister: https://github.com/robintibor
 .. _Rodrigo Hübner: https://github.com/rodrigohubner
 .. _Roeland Hancock: https://github.com/rhancockn
+.. _Rohith Mohandas: https://github.com/rohithmohandas5-max
 .. _Romain Derollepot: https://github.com/rderollepot
 .. _Romain Trachel: https://fr.linkedin.com/in/trachelr
 .. _Roman Goj: https://romanmne.blogspot.co.uk
@@ -417,6 +420,7 @@
 .. _Roy Eric Wieske: https://github.com/Randomidous
 .. _Ryan Law: https://github.com/rmc-law
 .. _Sagun Pai: https://github.com/Famguy
+.. _Saifullah Fayyaz: https://github.com/SaifullahFayyaz12300
 .. _Saket Choudhary: https://github.com/saketkc
 .. _Sam Perry: https://github.com/Pezz89
 .. _Samarth D N: https://github.com/TheGreatApollyon
@@ -524,6 +528,7 @@
 .. _Xiaokai Xia: https://github.com/dddd1007
 .. _Xuzhou Qin: https://github.com/qxzzxq
 .. _Yaroslav Halchenko: http://haxbylab.dartmouth.edu/ppl/yarik.html
+.. _Yashas Sadananda: https://github.com/yxshas565
 .. _Yiping Zuo: https://github.com/frostime
 .. _Yixiao Shen: https://github.com/SYXiao2002
 .. _Young Truong: https://github.com/dungscout96

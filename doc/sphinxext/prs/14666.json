@@ -1,0 +1,28 @@
+{
+  "merge_commit_sha": "2da48d798392809da43ce62591dd10aa9e2480cf",
+  "authors": [
+    {
+      "n": "ANIKET UNDERIYA",
+      "e": "aniketunderiya20@gmail.com",
+      "l": "underiya-ai"
+    },
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14666.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/epochs.py": {
+      "a": 3,
+      "d": 2
+    },
+    "mne/tests/test_epochs.py": {
+      "a": 5,
+      "d": 0
+    }
+  }
+}

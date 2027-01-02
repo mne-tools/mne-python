@@ -1,0 +1,16 @@
+{
+  "merge_commit_sha": "782dedb0b8b646bc8db9512a716368e642b6be45",
+  "authors": [
+    {
+      "n": "Syed Arzaan",
+      "e": "243043217+arzaanxeng@users.noreply.github.com",
+      "l": "arzaanxeng"
+    }
+  ],
+  "changes": {
+    "doc/development/contributing.rst": {
+      "a": 1,
+      "d": 1
+    }
+  }
+}

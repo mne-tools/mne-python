@@ -1,0 +1,32 @@
+{
+  "merge_commit_sha": "da5ce8e6f7e568f55fe37b4a85494815cb625178",
+  "authors": [
+    {
+      "n": "Yashas Sadananda",
+      "e": "yxshas565@gmail.com",
+      "l": "yxshas565"
+    },
+    {
+      "n": "autofix-ci[bot]",
+      "e": "114827586+autofix-ci[bot]@users.noreply.github.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14761.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/names.inc": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/stats/cluster_level.py": {
+      "a": 3,
+      "d": 1
+    },
+    "mne/stats/tests/test_cluster_level_legacy.py": {
+      "a": 11,
+      "d": 0
+    }
+  }
+}

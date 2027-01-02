@@ -431,6 +431,21 @@ def _get_src_type(src, vertices, warn_text=None):
     return src_type
 
 
+def _rotate_to_xyz(data, source_nn, n_vertices):
+    """Convert source data to XYZ components, shape (n_vertices, 3, ...)."""
+    assert data.shape[0] in (n_vertices, n_vertices * 3)
+    if len(data) == n_vertices:
+        assert source_nn.shape == (n_vertices, 3)
+        return data[:, np.newaxis] * source_nn[:, :, np.newaxis]
+    data = data.reshape((-1, 3, data.shape[-1]))
+    assert source_nn.shape in ((n_vertices, 3, 3), (n_vertices * 3, 3))
+    # This will be an identity transform for volumes, but let's keep
+    # the code simple and general and just do the matrix mult
+    return np.matmul(
+        np.transpose(source_nn.reshape(n_vertices, 3, 3), axes=[0, 2, 1]), data
+    )
+
+
 def _make_stc(
     data,
     vertices,
@@ -469,19 +484,9 @@ def _make_stc(
     # Rotate back for vector source estimates
     if vector:
         n_vertices = sum(len(v) for v in vertices)
-        assert data.shape[0] in (n_vertices, n_vertices * 3)
         if len(data) == n_vertices:
             assert src_type == "surface"  # should only be possible for this
-            assert source_nn.shape == (n_vertices, 3)
-            data = data[:, np.newaxis] * source_nn[:, :, np.newaxis]
-        else:
-            data = data.reshape((-1, 3, data.shape[-1]))
-            assert source_nn.shape in ((n_vertices, 3, 3), (n_vertices * 3, 3))
-            # This will be an identity transform for volumes, but let's keep
-            # the code simple and general and just do the matrix mult
-            data = np.matmul(
-                np.transpose(source_nn.reshape(n_vertices, 3, 3), axes=[0, 2, 1]), data
-            )
+        data = _rotate_to_xyz(data, source_nn, n_vertices)
 
     return Klass(
         data=data,
@@ -681,25 +686,32 @@ class _BaseSourceEstimate(TimeMixin, FilterMixin):
 
         Parameters
         ----------
-        labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
+        labels : Label | BiHemiLabel | VolLabel | SubcorticalSurfLabel | list | tuple | str | None
             If using a surface or mixed source space, this should be the
-            :class:`~mne.Label`'s for which to extract the time course.
+            :class:`~mne.Label`'s for which to extract the time course. For mixed source
+            spaces, it can also include :class:`~mne.VolLabel`'s, which select the sources
+            of the volume source spaces in their nearest voxels, and
+            :class:`~mne.SubcorticalSurfLabel`'s, which select the structures of a
+            :func:`mne.setup_subcortical_source_space` source space. If any of these is
+            given, exactly one time course is returned per label.
             If working with whole-brain volume source estimates, this must be a
             :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
             grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
             or a two-element list or tuple of an atlas path and the ``volume_labels`` to
             extract, is deprecated.
 
-            Each structure of a :func:`mne.setup_subcortical_source_space` source space
-            adds one time course after those of the labels, extracted using ``mode`` like
-            a label. Without cortical source spaces, ``labels`` must be ``None``.
+            Otherwise, each structure of a :func:`mne.setup_subcortical_source_space`
+            source space adds one time course after those of the labels, extracted using
+            ``mode`` like a label. Without cortical source spaces, ``labels`` must be
+            ``None``, :class:`~mne.VolLabel`'s or :class:`~mne.SubcorticalSurfLabel`'s.
 
             .. versionchanged:: 0.21.0
                Support for volume source estimates.
 
             .. versionchanged:: 1.14
-               Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
-               Atlas paths and (atlas, volume_labels) pairs are deprecated.
+               Support for subcortical surface source spaces, :class:`~mne.VolLabel` and
+               :class:`~mne.SubcorticalSurfLabel`. Atlas paths and (atlas, volume_labels)
+               pairs are deprecated.
         src : instance of SourceSpaces
             The source spaces for the source time courses.
         mode : str
@@ -3718,25 +3730,32 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
 
         Parameters
         ----------
-        labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
+        labels : Label | BiHemiLabel | VolLabel | SubcorticalSurfLabel | list | tuple | str | None
             If using a surface or mixed source space, this should be the
-            :class:`~mne.Label`'s for which to extract the time course.
+            :class:`~mne.Label`'s for which to extract the time course. For mixed source
+            spaces, it can also include :class:`~mne.VolLabel`'s, which select the sources
+            of the volume source spaces in their nearest voxels, and
+            :class:`~mne.SubcorticalSurfLabel`'s, which select the structures of a
+            :func:`mne.setup_subcortical_source_space` source space. If any of these is
+            given, exactly one time course is returned per label.
             If working with whole-brain volume source estimates, this must be a
             :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
             grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
             or a two-element list or tuple of an atlas path and the ``volume_labels`` to
             extract, is deprecated.
 
-            Each structure of a :func:`mne.setup_subcortical_source_space` source space
-            adds one time course after those of the labels, extracted using ``mode`` like
-            a label. Without cortical source spaces, ``labels`` must be ``None``.
+            Otherwise, each structure of a :func:`mne.setup_subcortical_source_space`
+            source space adds one time course after those of the labels, extracted using
+            ``mode`` like a label. Without cortical source spaces, ``labels`` must be
+            ``None``, :class:`~mne.VolLabel`'s or :class:`~mne.SubcorticalSurfLabel`'s.
 
             .. versionchanged:: 0.21.0
                Support for volume source estimates.
 
             .. versionchanged:: 1.14
-               Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
-               Atlas paths and (atlas, volume_labels) pairs are deprecated.
+               Support for subcortical surface source spaces, :class:`~mne.VolLabel` and
+               :class:`~mne.SubcorticalSurfLabel`. Atlas paths and (atlas, volume_labels)
+               pairs are deprecated.
         src : instance of SourceSpaces
             The source spaces for the source time courses.
         mode : str
@@ -3756,6 +3775,7 @@ class _BaseVolSourceEstimate(_BaseSourceEstimate):
             are extracted. This ensures that each atlas label will contain source
             activations. When False, only the original source space points are used,
             and some atlas labels thus may not contain any source space vertices.
+            Mixed source spaces always use only the original source space points.
 
             .. versionadded:: 0.21.0
         on_bad_mode : 'raise' | 'warn' | 'ignore'
@@ -5247,7 +5267,14 @@ def _prepare_label_extraction(stc, labels, src, mode, allow_empty, use_sparse):
     # only computes vertex indices and label_flip will be list of None.
     from scipy import sparse
 
-    from .label import BiHemiLabel, Label, label_sign_flip
+    from .label import (
+        BiHemiLabel,
+        Label,
+        SubcorticalSurfLabel,
+        VolLabel,
+        _ori_sign_flip,
+        label_sign_flip,
+    )
 
     # if source estimate provided in stc, get vertices from source space and
     # check that they are the same as in the stcs
@@ -5258,6 +5285,7 @@ def _prepare_label_extraction(stc, labels, src, mode, allow_empty, use_sparse):
     # initialization
     label_flip = list()
     label_vertidx = list()
+    vol_vertidx = _vol_label_vertidx(labels, src, vertno)
 
     bad_labels = list()
     for li, label in enumerate(labels):
@@ -5292,31 +5320,50 @@ def _prepare_label_extraction(stc, labels, src, mode, allow_empty, use_sparse):
             label_flip.append(None)
             continue
         # standard case
-        _validate_type(label, (Label, BiHemiLabel), f"labels[{li}]")
+        _validate_type(
+            label, (Label, BiHemiLabel, VolLabel, SubcorticalSurfLabel), f"labels[{li}]"
+        )
 
-        if label.hemi == "both":
-            # handle BiHemiLabel
-            sub_labels = [label.lh, label.rh]
+        if isinstance(label, VolLabel):
+            this_vertidx = vol_vertidx[li]
+        elif isinstance(label, SubcorticalSurfLabel):
+            want_id = FIFF.FIFFV_MNE_SURF_SUBCORTICAL_OFFSET + label.seg_id
+            sis = [si for si, s in enumerate(src or []) if s["id"] == want_id]
+            if len(sis) != 1:
+                raise ValueError(
+                    f"label {label.name!r} must match one subcortical surface source "
+                    f"space with segmentation value {label.seg_id}, got {len(sis)}"
+                )
+            this_vertidx = sum(nvert[: sis[0]]) + np.arange(nvert[sis[0]])
         else:
-            sub_labels = [label]
-        this_vertidx = list()
-        for slabel in sub_labels:
-            if slabel.hemi == "lh":
-                this_vertices = np.intersect1d(vertno[0], slabel.vertices)
-                vertidx = np.searchsorted(vertno[0], this_vertices)
-            elif slabel.hemi == "rh":
-                this_vertices = np.intersect1d(vertno[1], slabel.vertices)
-                vertidx = nvert[0] + np.searchsorted(vertno[1], this_vertices)
+            if label.hemi == "both":
+                # handle BiHemiLabel
+                sub_labels = [label.lh, label.rh]
             else:
-                raise ValueError(f"label {label.name} has invalid hemi")
-            this_vertidx.append(vertidx)
+                sub_labels = [label]
+            this_vertidx = list()
+            for slabel in sub_labels:
+                if slabel.hemi == "lh":
+                    this_vertices = np.intersect1d(vertno[0], slabel.vertices)
+                    vertidx = np.searchsorted(vertno[0], this_vertices)
+                elif slabel.hemi == "rh":
+                    this_vertices = np.intersect1d(vertno[1], slabel.vertices)
+                    vertidx = nvert[0] + np.searchsorted(vertno[1], this_vertices)
+                else:
+                    raise ValueError(f"label {label.name} has invalid hemi")
+                this_vertidx.append(vertidx)
 
-        # convert it to an array
-        this_vertidx = np.concatenate(this_vertidx)
+            # convert it to an array
+            this_vertidx = np.concatenate(this_vertidx)
         this_flip = None
         if len(this_vertidx) == 0:
             bad_labels.append(label.name)
             this_vertidx = None  # to later check if label is empty
+        elif isinstance(label, VolLabel) and mode not in ("mean", "max"):
+            this_flip = np.ones((len(this_vertidx), 1))  # volumes have no orientation
+        elif isinstance(label, SubcorticalSurfLabel) and mode not in ("mean", "max"):
+            # closed surfaces, so averaging without the sign flip cancels
+            this_flip = _ori_sign_flip(src[sis[0]]["nn"][vertno[sis[0]]])[:, None]
         elif mode not in ("mean", "max"):  # mode-dependent initialization
             # label_sign_flip uses two properties:
             #
@@ -5325,7 +5372,7 @@ def _prepare_label_extraction(stc, labels, src, mode, allow_empty, use_sparse):
             #
             # So if we override vertno with the stc vertices, it will pick
             # the correct normals.
-            with _temporary_vertices(src, stc.vertices):
+            with _temporary_vertices(src, vertno):
                 this_flip = label_sign_flip(label, src[:2])[:, None]
 
         label_vertidx.append(this_vertidx)
@@ -5424,6 +5471,48 @@ def _atlas_to_vol_labels(labels, subject):
     return read_vol_labels(subject, mri, names)
 
 
+def _check_vol_src_atlas(s, vol_info):
+    """Check that a volume source space uses the voxel grid of an atlas."""
+    want = s.get("vox_mri_t", None)
+    if want is None:
+        raise RuntimeError(
+            "Cannot use volumetric atlas if no mri was supplied during "
+            "source space creation"
+        )
+    if not np.allclose(vol_info["vox_mri_t"]["trans"], want["trans"], atol=1e-6):
+        raise RuntimeError(
+            "atlas vox_mri_t does not match that used to create the source space"
+        )
+    src_shape = tuple(s["mri_" + k] for k in ("width", "height", "depth"))
+    if vol_info["data"].shape != src_shape:
+        raise RuntimeError(
+            f"atlas shape {vol_info['data'].shape} does not match source space MRI "
+            f"shape {src_shape}"
+        )
+    return src_shape
+
+
+def _vol_label_vertidx(labels, src, vertno):
+    """Get the sources of the volume source spaces in each VolLabel (nearest)."""
+    from .label import VolLabel
+
+    vol_li = [li for li, label in enumerate(labels) if isinstance(label, VolLabel)]
+    if not vol_li:
+        return dict()
+    vol_si = [si for si, s in enumerate(src or []) if s["type"] == "vol"]
+    if not vol_si:
+        raise ValueError("VolLabel can only be used with volume source spaces")
+    vol_info = _vol_labels_to_atlas([labels[li] for li in vol_li], src._subject)[0]
+    offsets = np.cumsum([0] + [len(v) for v in vertno])
+    vertidx = {li: list() for li in vol_li}
+    for si in vol_si:
+        _check_vol_src_atlas(src[si], vol_info)
+        values = _get_atlas_values(vol_info, _vol_src_rr([src[si]])[vertno[si]])
+        for k, li in enumerate(vol_li):  # atlas value k is the k-th VolLabel
+            vertidx[li].append(offsets[si] + np.where(values == k)[0])
+    return {li: np.concatenate(v) for li, v in vertidx.items()}
+
+
 def _volume_labels(src, labels, mri_resolution):
     # This will create Label objects that should do the right thing for our
     # given volumetric source space when used with extract_label_time_course
@@ -5448,25 +5537,7 @@ def _volume_labels(src, labels, mri_resolution):
     vol_info, labels, subject = _vol_labels_to_atlas(labels, subject)
     atlas_data = vol_info["data"]
 
-    vox_mri_t = vol_info["vox_mri_t"]
-    want = src[0].get("vox_mri_t", None)
-    if want is None:
-        raise RuntimeError(
-            "Cannot use volumetric atlas if no mri was supplied during "
-            "source space creation"
-        )
-    vox_mri_t, want = vox_mri_t["trans"], want["trans"]
-    if not np.allclose(vox_mri_t, want, atol=1e-6):
-        raise RuntimeError(
-            "atlas vox_mri_t does not match that used to create the source space"
-        )
-    src_shape = tuple(src[0]["mri_" + k] for k in ("width", "height", "depth"))
-    atlas_shape = atlas_data.shape
-    if atlas_shape != src_shape:
-        raise RuntimeError(
-            f"atlas shape {atlas_shape} does not match source space MRI "
-            f"shape {src_shape}"
-        )
+    src_shape = _check_vol_src_atlas(src[0], vol_info)
     atlas_data = atlas_data.ravel(order="F")
     if mri_resolution:
         # Upsample then just index
@@ -5517,6 +5588,49 @@ def _get_allowed_label_modes(stc, kind=None):
         return _get_default_label_modes()
 
 
+def _prepare_nonvolume_labels(labels, src, kind):
+    """Standardize labels for surface, mixed, and subcortical source spaces."""
+    from .label import SubcorticalSurfLabel, VolLabel
+
+    no_cortex = (VolLabel, SubcorticalSurfLabel)
+    n_cortex = 2 if kind == "surface" else 0
+    if kind in ("mixed", "subcortical_surf"):
+        # "mixed" need not start with cortex, e.g. subcortical + volume
+        for s in src[:2]:
+            if s["type"] != "surf" or _is_subcortical(s):
+                break
+            n_cortex += 1
+    if labels is None and not n_cortex:
+        labels = []
+    else:
+        if not isinstance(labels, (list, tuple)):
+            labels = [labels]
+        if not n_cortex and not all(isinstance(lab, no_cortex) for lab in labels):
+            raise ValueError(
+                "labels must be None, VolLabel or SubcorticalSurfLabel for a "
+                f"source space without cortical source spaces, got {labels!r}"
+            )
+    # source spaces after the cortical ones each give one time course, unless
+    # non-cortical labels are given, then there is exactly one per label
+    n_extra = 0
+    if kind in ("mixed", "subcortical_surf"):
+        if not any(isinstance(label, no_cortex) for label in labels):
+            n_extra = len(src) - n_cortex
+    return labels, n_cortex, n_extra
+
+
+def _get_extra_flip(src, vertno, n_cortex, n_extra):
+    """Get flips for source spaces that each give one time course."""
+    from .label import _ori_sign_flip
+
+    # subcortical surfaces are closed, so averaging without the sign flip
+    # cancels; volumes have no orientation (None)
+    return [
+        _ori_sign_flip(s["nn"][v])[:, None] if s["type"] == "surf" else None
+        for s, v in zip(src[n_cortex:] if n_extra else [], vertno[n_cortex:])
+    ]
+
+
 def _gen_extract_label_time_course(
     stcs,
     labels,
@@ -5531,8 +5645,6 @@ def _gen_extract_label_time_course(
     # loop through source estimates and extract time series
     from scipy import sparse
 
-    from .label import VolLabel, _ori_sign_flip
-
     if src is None and mode in ["mean", "max"]:
         kind = "surface"
     else:
@@ -5541,36 +5653,14 @@ def _gen_extract_label_time_course(
     _check_option("mode", mode, _get_default_label_modes())
     _check_on_missing(on_bad_mode, name="on_bad_mode")
 
-    n_cortex = 2 if kind == "surface" else 0
-    if kind in ("mixed", "subcortical_surf"):
-        # "mixed" need not start with cortex, e.g. subcortical + volume
-        for s in src[:2]:
-            if s["type"] != "surf" or _is_subcortical(s):
-                break
-            n_cortex += 1
     if kind in ("surface", "mixed", "subcortical_surf"):
         use_sparse = False
-        if n_cortex:
-            if not isinstance(labels, (list, tuple)):
-                labels = [labels]
-            if any(isinstance(label, VolLabel) for label in labels):
-                raise ValueError(
-                    f"VolLabel can only be used with volume source spaces, got a "
-                    f"{kind} source space"
-                )
-        elif labels is not None:
-            raise ValueError(
-                "labels must be None for a source space without cortical source "
-                f"spaces, got {labels!r}"
-            )
-        else:
-            labels = []
+        labels, n_cortex, n_extra = _prepare_nonvolume_labels(labels, src, kind)
     else:
         labels = _volume_labels(src, labels, mri_resolution)
         use_sparse = bool(mri_resolution)
+        n_cortex = n_extra = 0
     n_mode = len(labels)  # how many processed with the given mode
-    # source spaces after the cortical ones each give one time course
-    n_extra = len(src) - n_cortex if kind in ("mixed", "subcortical_surf") else 0
     n_labels = n_mode + n_extra
     vertno = func = None
     for si, stc in enumerate(stcs):
@@ -5602,12 +5692,7 @@ def _gen_extract_label_time_course(
                 stc, labels, src, mode, allow_empty, use_sparse
             )
             func = _label_funcs[mode]
-            # subcortical surfaces are closed, so averaging without the sign flip
-            # cancels; volumes have no orientation (None)
-            extra_flip = [
-                _ori_sign_flip(s["nn"][v])[:, None] if s["type"] == "surf" else None
-                for s, v in zip(src[n_cortex:] if n_extra else [], vertno[n_cortex:])
-            ]
+            extra_flip = _get_extra_flip(src, vertno, n_cortex, n_extra)
         # make sure the stc is compatible with the source space
         if len(vertno) != len(stc.vertices):
             raise ValueError("stc not compatible with source space")
@@ -5691,25 +5776,32 @@ def extract_label_time_course(
     ----------
     stcs : SourceEstimate | list (or generator) of SourceEstimate
         The source estimates from which to extract the time course.
-    labels : Label | BiHemiLabel | VolLabel | list | tuple | str | None
+    labels : Label | BiHemiLabel | VolLabel | SubcorticalSurfLabel | list | tuple | str | None
         If using a surface or mixed source space, this should be the
-        :class:`~mne.Label`'s for which to extract the time course.
+        :class:`~mne.Label`'s for which to extract the time course. For mixed source
+        spaces, it can also include :class:`~mne.VolLabel`'s, which select the sources
+        of the volume source spaces in their nearest voxels, and
+        :class:`~mne.SubcorticalSurfLabel`'s, which select the structures of a
+        :func:`mne.setup_subcortical_source_space` source space. If any of these is
+        given, exactly one time course is returned per label.
         If working with whole-brain volume source estimates, this must be a
         :class:`~mne.VolLabel` or a list of non-overlapping ones on the same MRI voxel
         grid (see :func:`mne.read_vol_labels`). Passing a path to a FreeSurfer atlas,
         or a two-element list or tuple of an atlas path and the ``volume_labels`` to
         extract, is deprecated.
 
-        Each structure of a :func:`mne.setup_subcortical_source_space` source space
-        adds one time course after those of the labels, extracted using ``mode`` like
-        a label. Without cortical source spaces, ``labels`` must be ``None``.
+        Otherwise, each structure of a :func:`mne.setup_subcortical_source_space`
+        source space adds one time course after those of the labels, extracted using
+        ``mode`` like a label. Without cortical source spaces, ``labels`` must be
+        ``None``, :class:`~mne.VolLabel`'s or :class:`~mne.SubcorticalSurfLabel`'s.
 
         .. versionchanged:: 0.21.0
            Support for volume source estimates.
 
         .. versionchanged:: 1.14
-           Support for subcortical surface source spaces and :class:`~mne.VolLabel`.
-           Atlas paths and (atlas, volume_labels) pairs are deprecated.
+           Support for subcortical surface source spaces, :class:`~mne.VolLabel` and
+           :class:`~mne.SubcorticalSurfLabel`. Atlas paths and (atlas, volume_labels)
+           pairs are deprecated.
     src : instance of SourceSpaces
         The source spaces for the source time courses.
     mode : str
@@ -5731,6 +5823,7 @@ def extract_label_time_course(
         are extracted. This ensures that each atlas label will contain source
         activations. When False, only the original source space points are used,
         and some atlas labels thus may not contain any source space vertices.
+        Mixed source spaces always use only the original source space points.
 
         .. versionadded:: 0.21.0
     on_bad_mode : 'raise' | 'warn' | 'ignore'
@@ -5832,6 +5925,111 @@ def extract_label_time_course(
         label_tc = label_tc[0]
 
     return label_tc
+
+
+@verbose_static("allow_empty_eltc")
+def make_label_operator(
+    labels, src, mode, *, vertices=None, allow_empty=False, verbose=None
+):
+    """Make the matrix that extracts label time courses from source data.
+
+    Parameters
+    ----------
+    labels : Label | BiHemiLabel | VolLabel | SubcorticalSurfLabel | list | tuple | None
+        The labels, see :func:`mne.extract_label_time_course`.
+    src : instance of SourceSpaces
+        The source spaces for the source data. Can be surface, mixed, or subcortical
+        surface source spaces, but not whole-brain volume or discrete ones.
+    mode : "mean" | "mean_flip"
+        Extraction mode, see Notes of :func:`mne.extract_label_time_course`. Other
+        modes are not supported because they depend on the data.
+    vertices : list of array of int | None
+        The vertices of the source data for each source space, e.g., ``stc.vertices``.
+        If None (default), all vertices in use in ``src``.
+    allow_empty : bool | str
+        ``False`` (default) will emit an error if there are labels that have no
+        vertices in the source estimate. ``True`` and ``'ignore'`` will return
+        all-zero time courses for labels that do not have any vertices in the
+        source estimate, and True will emit a warning while and "ignore" will
+        just log a message.
+
+        .. versionchanged:: 0.21.0
+           Support for "ignore".
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
+
+    Returns
+    -------
+    label_op : ~scipy.sparse.csr_array, shape (n_labels, n_vertices)
+        The label operator.
+
+    See Also
+    --------
+    extract_label_time_course
+    mne.minimum_norm.make_inverse_kernel
+
+    Notes
+    -----
+    ``label_op @ stc.data`` is equal to
+    ``mne.extract_label_time_course(stc, labels, src, mode=mode)`` for scalar source
+    estimates. For vector source estimates, use ``mode="mean"`` and apply
+    ``label_op`` along the first axis, e.g.,
+    ``np.tensordot(label_op.toarray(), stc.data, 1)``.
+
+    Because the operator is linear, it can be combined with other linear operators,
+    e.g., ``label_op @ kernel`` with a ``kernel`` from
+    :func:`mne.minimum_norm.make_inverse_kernel` goes directly from sensors to labels,
+    and ``label_op @ morph.morph_mat @ kernel`` does so via a
+    :class:`mne.SourceMorph` (with ``labels`` and ``src`` for the destination
+    subject). It must be applied to signed source data to give meaningful results with
+    ``mode="mean_flip"``.
+
+    .. versionadded:: 1.14
+    """
+    from scipy import sparse
+
+    _validate_type(src, SourceSpaces, "src")
+    kind = src.kind
+    _check_option("source space kind", kind, ("surface", "mixed", "subcortical_surf"))
+    _check_option(
+        "mode",
+        mode,
+        ("mean", "mean_flip"),
+        "when making a label operator (other modes depend on the data)",
+    )
+    if vertices is None:
+        vertices = [s["vertno"] for s in src]
+    vertices = [np.array(v, int) for v in vertices]  # in case any are empty lists
+    if len(vertices) != len(src) or not all(
+        np.array_equal(v, np.intersect1d(v, s["vertno"])) for v, s in zip(vertices, src)
+    ):
+        raise ValueError(
+            "vertices must have one array per source space in src, each with sorted, "
+            "unique vertices that are in use in that source space"
+        )
+    labels, n_cortex, n_extra = _prepare_nonvolume_labels(labels, src, kind)
+    with _temporary_vertices(src, vertices):
+        vertidx, flips = _prepare_label_extraction(
+            None, labels, src, mode, allow_empty, use_sparse=False
+        )
+    vertidx = [np.array([], int) if idx is None else idx for idx in vertidx]
+    offsets = np.cumsum([0] + [len(v) for v in vertices])
+    if n_extra:
+        vertidx += np.split(np.arange(offsets[-1]), offsets[1:-1])[n_cortex:]
+        flips += _get_extra_flip(src, vertices, n_cortex, n_extra)
+    counts = [len(idx) for idx in vertidx]
+    weights = [
+        np.ones(count) if mode == "mean" or flip is None else flip[:, 0]
+        for count, flip in zip(counts, flips)
+    ]
+    weights = np.concatenate(weights).astype(float) / np.repeat(counts, counts)
+    return sparse.csr_array(
+        (weights, np.concatenate(vertidx), np.cumsum([0] + counts)),
+        shape=(len(vertidx), offsets[-1]),
+    )
 
 
 @verbose_static("trans", "subjects_dir", "picks_base")
