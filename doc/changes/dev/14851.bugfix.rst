@@ -1,0 +1,1 @@
+Fix bug where :func:`mne.io.read_raw_boxy` gave wrong annotation durations or raised an error when a trigger was still on at the end of the data or directly followed by another trigger, by :newcontrib:`Ritankar Mondal`.

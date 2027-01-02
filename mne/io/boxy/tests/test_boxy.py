@@ -217,3 +217,45 @@ def test_boxy_digaux(fname):
 def test_raw_properties(fname):
     """Test raw reader properties."""
     _test_raw_reader(read_raw_boxy, fname=fname, boundary_decimal=1)
+
+
+@pytest.mark.parametrize(
+    "markers, onset, duration, description",
+    [
+        ([0, 1, 1, 0, 2, 2, 2, 0], [0.1, 0.4], [0.2, 0.3], ["1.0", "2.0"]),
+        # last trigger still on when the data ends
+        ([0, 1, 1, 0, 2, 2, 2], [0.1, 0.4], [0.2, 0.3], ["1.0", "2.0"]),
+        # one trigger directly after another
+        ([1, 1, 2, 2, 2, 0], [0.0, 0.2], [0.2, 0.3], ["1.0", "2.0"]),
+        # only trigger is still on when the data ends
+        ([0, 1, 1], [0.1], [0.2], ["1.0"]),
+        # back-to-back triggers, then a separate one
+        (
+            [0, 1, 1, 2, 2, 0, 3, 3, 0],
+            [0.1, 0.3, 0.6],
+            [0.2] * 3,
+            ["1.0", "2.0", "3.0"],
+        ),
+        # no triggers
+        ([0, 0, 0], [], [], []),
+    ],
+)
+def test_boxy_marker_durations(tmp_path, markers, onset, duration, description):
+    """Test that each trigger gets its own duration."""
+    fname = tmp_path / "test.txt"
+    lines = [
+        "BOXY.EXE: 0.84",
+        "1 Detector Channels",
+        "1 External MUX Channels",
+        "10.0 Update Rate (Hz)",
+        "#DATA BEGINS",
+        "time\tA-DC1\tA-AC1\tA-Ph1\tdigaux",
+        "",
+        *(f"{ii / 10}\t1.0\t2.0\t3.0\t{mrk}" for ii, mrk in enumerate(markers)),
+        "#DATA ENDS",
+    ]
+    fname.write_text("\n".join(lines) + "\n")
+    annot = read_raw_boxy(fname).annotations
+    assert_allclose(annot.onset, onset)
+    assert_allclose(annot.duration, duration)
+    assert_array_equal(annot.description, description)
