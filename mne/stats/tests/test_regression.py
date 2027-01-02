@@ -5,6 +5,7 @@
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal, assert_equal
+from scipy import stats
 from scipy.signal.windows import hann
 
 import mne
@@ -89,6 +90,17 @@ def test_fit_lm_perfect_fit(sign):
     # a coefficient of exactly zero is not significant
     assert_array_equal(t_val["x1"], 0.0)
     assert_array_equal(p_val["x1"], 1.0)
+
+
+def test_fit_lm_small_p_values():
+    """Test that p-values of strong effects match a one-sample t-test."""
+    data = np.random.default_rng(0).normal([[0.0, 1.0, 2.0]], size=(200, 3))
+    _, _, t_val, p_val, mlog10_p_val = _fit_lm(data, np.ones((200, 1)), ["x0"])
+    want = stats.ttest_1samp(data, 0)
+    assert want.pvalue[-1] < 1e-20
+    assert_allclose(t_val["x0"], want.statistic)
+    assert_allclose(p_val["x0"], want.pvalue)
+    assert_allclose(mlog10_p_val["x0"], -np.log10(want.pvalue))
 
 
 @testing.requires_testing_data

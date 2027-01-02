@@ -1,0 +1,1 @@
+Fix bug with :func:`mne.stats.linear_regression` where p-values of strong effects were returned as ``2.2e-308`` instead of their actual value, by :newcontrib:`Deep Mehta`.
