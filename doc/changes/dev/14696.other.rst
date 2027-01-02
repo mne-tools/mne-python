@@ -1,0 +1,1 @@
+Skip redundant step-down permutation passes when all vertices are excluded during clustering (``step_down_p > 0``), by `Ishaan Maheshwari`_.

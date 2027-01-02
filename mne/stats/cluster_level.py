@@ -1055,6 +1055,8 @@ def _permutation_cluster_test(
                 this_include = include
         else:
             this_include = step_down_include
+        if this_include is not None and not np.any(this_include):
+            break
 
         with ProgressBar(
             iterable=range(len(orders)), mesg=f"Permuting{extra}"

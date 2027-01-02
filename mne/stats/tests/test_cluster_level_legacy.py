@@ -191,6 +191,30 @@ def test_permutation_step_down_p(numba_conditional):
     p_next = p_new[(p_new > 0.004) & (p_new < 0.05)][0]
     assert_allclose(p_next, 0.015625, atol=1e-6)
 
+    # When step-down excludes every vertex (e.g. TFCE), skip the second pass
+    calls = []
+
+    def _counting_stat(*args):
+        calls.append(1)
+        return args[0].mean(axis=0)
+
+    kw = dict(
+        threshold=dict(start=0.0, step=0.5),
+        n_permutations=5,
+        tail=1,
+        stat_fun=_counting_stat,
+        rng=0,
+    )
+    permutation_cluster_1samp_test(np.ones((6, 4)), step_down_p=0.0, **kw)
+    n_base = len(calls)
+    calls.clear()
+    _, clusters_tfce, p_tfce, _ = permutation_cluster_1samp_test(
+        np.ones((6, 4)), step_down_p=1.0, **kw
+    )
+    assert len(clusters_tfce) == 4
+    assert np.all(p_tfce < 1.0)
+    assert len(calls) == n_base
+
 
 def test_cluster_permutation_test(numba_conditional, stat_conditions):
     """Test cluster level permutations tests."""
