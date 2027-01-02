@@ -1,0 +1,28 @@
+{
+  "merge_commit_sha": "0406cb7ffb4a2a7b2ec34944cec8ea7eaf340af9",
+  "authors": [
+    {
+      "n": "dependabot[bot]",
+      "e": "49699333+dependabot[bot]@users.noreply.github.com",
+      "l": "dependabot[bot]"
+    }
+  ],
+  "changes": {
+    ".github/workflows/autofix.yml": {
+      "a": 1,
+      "d": 1
+    },
+    ".github/workflows/scheduled_updates.yml": {
+      "a": 1,
+      "d": 1
+    },
+    ".github/workflows/sponsor_review.yml": {
+      "a": 1,
+      "d": 1
+    },
+    ".github/workflows/tests.yml": {
+      "a": 1,
+      "d": 1
+    }
+  }
+}

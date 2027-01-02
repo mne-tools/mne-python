@@ -1,0 +1,20 @@
+{
+  "merge_commit_sha": "f43d2c76e8ee31f0009f375b7bc00423a9f38d47",
+  "authors": [
+    {
+      "n": "Carina",
+      "e": "carinaforster0611@gmail.com",
+      "l": "CarinaFo"
+    }
+  ],
+  "changes": {
+    "mne/preprocessing/interpolate.py": {
+      "a": 6,
+      "d": 0
+    },
+    "mne/preprocessing/tests/test_interpolate.py": {
+      "a": 72,
+      "d": 99
+    }
+  }
+}

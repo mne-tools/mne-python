@@ -410,6 +410,7 @@
 .. _Robin Tibor Schirrmeister: https://github.com/robintibor
 .. _Rodrigo Hübner: https://github.com/rodrigohubner
 .. _Roeland Hancock: https://github.com/rhancockn
+.. _Rohith Mohandas: https://github.com/rohithmohandas5-max
 .. _Romain Derollepot: https://github.com/rderollepot
 .. _Romain Trachel: https://fr.linkedin.com/in/trachelr
 .. _Roman Goj: https://romanmne.blogspot.co.uk

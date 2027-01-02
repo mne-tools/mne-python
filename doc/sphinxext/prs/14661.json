@@ -1,0 +1,32 @@
+{
+  "merge_commit_sha": "38fa842f1e85cd7bed43e16788b7626c2bd8a4c6",
+  "authors": [
+    {
+      "n": "Aniruddh Vijayvargia",
+      "e": "139992394+ANIRUDDH-001@users.noreply.github.com",
+      "l": "ANIRUDDH-001"
+    },
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14661.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/names.inc": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/annotations.py": {
+      "a": 4,
+      "d": 3
+    },
+    "mne/tests/test_annotations.py": {
+      "a": 9,
+      "d": 0
+    }
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "merge_commit_sha": "21a643d27e88fa20438ec05766441ad096a0d692",
+  "authors": [
+    {
+      "n": "Ishaan Maheshwari",
+      "e": "145560898+ishaaaan17@users.noreply.github.com",
+      "l": "ishaaaan17"
+    },
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14689.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/dev/14689.newfeature.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "examples/datasets/spm_faces_dataset.py": {
+      "a": 1,
+      "d": 1
+    },
+    "examples/preprocessing/muscle_ica.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/io/base.py": {
+      "a": 11,
+      "d": 0
+    },
+    "mne/preprocessing/ica.py": {
+      "a": 19,
+      "d": 4
+    },
+    "mne/report/report.py": {
+      "a": 4,
+      "d": 1
+    },
+    "mne/viz/_figure.py": {
+      "a": 25,
+      "d": 0
+    },
+    "mne/viz/_mpl_figure.py": {
+      "a": 99,
+      "d": 24
+    },
+    "mne/viz/_scraper.py": {
+      "a": 4,
+      "d": 1
+    },
+    "mne/viz/ica.py": {
+      "a": 50,
+      "d": 5
+    },
+    "mne/viz/raw.py": {
+      "a": 40,
+      "d": 3
+    },
+    "mne/viz/tests/test_ica.py": {
+      "a": 49,
+      "d": 1
+    },
+    "mne/viz/tests/test_raw.py": {
+      "a": 147,
+      "d": 0
+    },
+    "tools/circleci_bash_env.sh": {
+      "a": 3,
+      "d": 0
+    },
+    "tutorials/preprocessing/40_artifact_correction_ica.py": {
+      "a": 9,
+      "d": 8
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "merge_commit_sha": "bda1b9a4e9c57f6c1d92f46242550c48e415b0f4",
+  "authors": [
+    {
+      "n": "Vivin Anitha Thambidurai",
+      "e": "268003027+VivinAT04@users.noreply.github.com",
+      "l": "VivinAT04"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14614.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/names.inc": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/filter.py": {
+      "a": 27,
+      "d": 3
+    },
+    "mne/tests/test_filter.py": {
+      "a": 5,
+      "d": 2
+    }
+  }
+}
