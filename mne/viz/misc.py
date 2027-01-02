@@ -987,6 +987,73 @@ def plot_events(
     return fig
 
 
+def plot_annotations(annotations, *, axes=None, show=True):
+    """Plot the timing of annotations, with one row per description.
+
+    Annotations with a duration are drawn as bars, those without as dots.
+
+    Parameters
+    ----------
+    annotations : instance of Annotations
+        The annotations to plot.
+    axes : instance of Axes | None
+        The axes to plot to. If ``None``, a new figure is created.
+    show : bool
+        Show figure if True.
+
+    Returns
+    -------
+    fig : matplotlib.figure.Figure
+        The figure object containing the plot.
+
+    See Also
+    --------
+    mne.viz.plot_events
+
+    Notes
+    -----
+    Times are the annotation onsets, i.e., they are relative to
+    :attr:`annotations.orig_time <mne.Annotations.orig_time>`.
+
+    .. versionadded:: 1.14
+    """
+    import matplotlib.pyplot as plt
+
+    if len(annotations) == 0:
+        raise ValueError("No annotations to plot.")
+    if axes is None:
+        _, axes = plt.subplots(layout="constrained")
+
+    descriptions, rows, counts = np.unique(
+        annotations.description, return_inverse=True, return_counts=True
+    )
+    for row in range(len(descriptions)):
+        mask = rows == row
+        onset, duration = annotations.onset[mask], annotations.duration[mask]
+        color = f"C{row}"
+        is_point = duration == 0
+        # The edge keeps bars visible when they are narrower than a pixel
+        axes.broken_barh(
+            np.column_stack([onset, duration])[~is_point],
+            (row - 0.3, 0.6),
+            facecolor=color,
+            edgecolor=color,
+        )
+        axes.plot(onset[is_point], np.full(is_point.sum(), row), ".", color=color)
+
+    axes.set(
+        xlabel="Time (s)",
+        ylim=(len(descriptions) - 0.5, -0.5),  # first description at the top
+        yticks=range(len(descriptions)),
+        yticklabels=[
+            f"{desc} (N={count})" for desc, count in zip(descriptions, counts)
+        ],
+    )
+    axes.grid(True, axis="x")
+    plt_show(show)
+    return axes.figure
+
+
 def _get_presser(fig):
     """Get our press callback."""
     callbacks = fig.canvas.callbacks.callbacks["button_press_event"]

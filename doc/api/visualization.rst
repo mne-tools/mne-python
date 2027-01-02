@@ -24,6 +24,7 @@ Visualization
    circular_layout
    iter_topography
    mne_analyze_colormap
+   plot_annotations
    plot_bem
    plot_brain_colorbar
    plot_bridged_electrodes

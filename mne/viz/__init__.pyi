@@ -28,6 +28,7 @@ __all__ = [
     "link_brains",
     "mne_analyze_colormap",
     "plot_alignment",
+    "plot_annotations",
     "plot_arrowmap",
     "plot_bem",
     "plot_brain_colorbar",
@@ -142,6 +143,7 @@ from .ica import (
 from .misc import (
     _get_presser,
     adjust_axes,
+    plot_annotations,
     plot_bem,
     plot_chpi_snr,
     plot_cov,

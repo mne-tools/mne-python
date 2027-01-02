@@ -48,6 +48,7 @@ from .utils import (
     _stamp_to_dt,
     _validate_type,
     check_fname,
+    copy_function_doc_to_method_doc_static,
     fill_doc_static,
     int_like,
     logger,
@@ -890,6 +891,39 @@ class Annotations:
             counts as values.
         """
         return count_annotations(self)
+
+    @copy_function_doc_to_method_doc_static("func:mne.viz.plot_annotations")
+    def plot(self, *, axes=None, show=True):
+        """Plot the timing of annotations, with one row per description.
+
+        Annotations with a duration are drawn as bars, those without as dots.
+
+        Parameters
+        ----------
+        axes : instance of Axes | None
+            The axes to plot to. If ``None``, a new figure is created.
+        show : bool
+            Show figure if True.
+
+        Returns
+        -------
+        fig : matplotlib.figure.Figure
+            The figure object containing the plot.
+
+        See Also
+        --------
+        mne.viz.plot_events
+
+        Notes
+        -----
+        Times are the annotation onsets, i.e., they are relative to
+        :attr:`annotations.orig_time <mne.Annotations.orig_time>`.
+
+        .. versionadded:: 1.14
+        """
+        from .viz import plot_annotations
+
+        return plot_annotations(self, axes=axes, show=show)
 
     def _any_ch_names(self):
         return any(len(ch) for ch in self.ch_names)

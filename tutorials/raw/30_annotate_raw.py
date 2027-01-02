@@ -132,7 +132,12 @@ fig = raw.plot(start=2, duration=6)
 # where in a `~mne.io.Raw` object the annotations are so you can easily
 # browse through the data to find and examine them.
 #
-#
+# For an overview of the annotations without the data, use
+# :meth:`mne.Annotations.plot`:
+
+raw.annotations.plot()
+
+# %%
 # Annotating Raw objects interactively
 # ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 #

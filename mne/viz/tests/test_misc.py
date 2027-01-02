@@ -7,9 +7,10 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
-from numpy.testing import assert_array_equal
+from numpy.testing import assert_allclose, assert_array_equal
 
 from mne import (
+    Annotations,
     SourceEstimate,
     create_info,
     make_ad_hoc_cov,
@@ -28,6 +29,7 @@ from mne.minimum_norm import read_inverse_operator
 from mne.time_frequency import CrossSpectralDensity
 from mne.utils import _record_warnings
 from mne.viz import (
+    plot_annotations,
     plot_bem,
     plot_chpi_snr,
     plot_csd,
@@ -288,6 +290,27 @@ def test_plot_events():
     )
     with pytest.raises(ValueError, match="No events"):
         plot_events(np.empty((0, 3)))
+
+
+def test_plot_annotations():
+    """Test plotting annotations."""
+    annot = Annotations([1, 3, 5, 8], [0, 0.5, 2, 0], ["b", "a", "a", "a"])
+    fig = annot.plot()
+    (ax,) = fig.axes
+    assert [t.get_text() for t in ax.get_yticklabels()] == ["a (N=3)", "b (N=1)"]
+    bars_a, bars_b = ax.collections
+    extents = [path.get_extents() for path in bars_a.get_paths()]
+    assert_allclose([(e.x0, e.x1) for e in extents], [(3, 3.5), (5, 7)])
+    assert len(bars_b.get_paths()) == 0
+    dots_a, dots_b = ax.lines
+    assert_allclose(dots_a.get_xydata(), [[8, 0]])
+    assert_allclose(dots_b.get_xydata(), [[1, 1]])
+    # existing axes
+    fig, ax = plt.subplots()
+    assert plot_annotations(annot, axes=ax) is fig
+    assert len(ax.lines) == 2
+    with pytest.raises(ValueError, match="No annotations"):
+        plot_annotations(annot[:0])
 
 
 @testing.requires_testing_data
