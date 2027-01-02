@@ -574,13 +574,16 @@ class TimeMixin:
         index : ndarray
             Indices corresponding to the times supplied.
         """
+        from ..io import BaseRaw
         from ..source_estimate import _BaseSourceEstimate
 
         if isinstance(self, _BaseSourceEstimate):
             sfreq = 1.0 / self.tstep
         else:
             sfreq = self.info["sfreq"]
-        index = (np.atleast_1d(times) - self.times[0]) * sfreq
+        # Raw times always start at zero, so avoid allocating the full array.
+        start = np.float64(0) if isinstance(self, BaseRaw) else self.times[0]
+        index = (np.atleast_1d(times) - start) * sfreq
         if use_rounding:
             index = np.round(index)
         return index.astype(int)

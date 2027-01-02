@@ -1,0 +1,1 @@
+Reduced memory usage and improved performance of :meth:`mne.io.Raw.time_as_index` for long recordings by avoiding allocation of the full time vector, by `Vivin Anitha Thambidurai`_.
