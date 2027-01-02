@@ -417,6 +417,7 @@ def f_mway_rm(data, factor_levels, effects="all", correction=False, return_pvals
         if correction:
             # sample covariances, leave off "/ (y.shape[1] - 1)" norm because
             # it falls out.
+            y = y - b
             v = np.array([np.dot(y_.T, y_) for y_ in y])
             v = np.array([np.trace(vv) for vv in v]) ** 2 / (
                 df1 * np.sum(np.sum(v * v, axis=2), axis=1)

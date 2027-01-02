@@ -132,6 +132,20 @@ def test_f_twoway_rm():
     assert_array_almost_equal(fvals, test_external["r_fvals_1way"], 5)
 
 
+def test_f_mway_rm_correction():
+    """Test Greenhouse-Geisser correction when condition means differ (gh-14709)."""
+    n_subjects, n_conditions = 15, 4
+    rng = np.random.default_rng(0)
+    data = rng.normal(size=(n_subjects, n_conditions)) + [0, 2, 0, -2]
+    fvals, pvals = f_mway_rm(data, [n_conditions], "A", correction=True)
+    # epsilon from the double-centered sample covariance of the conditions
+    cov = np.cov(data - data.mean(axis=1, keepdims=True), rowvar=False)
+    df1 = n_conditions - 1
+    eps = np.trace(cov) ** 2 / (df1 * np.sum(cov**2))
+    expected = scipy.stats.f.sf(fvals, eps * df1, eps * df1 * (n_subjects - 1))
+    assert_allclose(pvals, expected)
+
+
 @pytest.mark.parametrize(
     "kind, kwargs",
     [
