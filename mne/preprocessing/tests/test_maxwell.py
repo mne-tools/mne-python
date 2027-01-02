@@ -2173,6 +2173,8 @@ def test_find_bads_maxwell_head_pos():
     scores_crop = find_bad_channels_maxwell(raw_crop, head_pos=pos_crop, **kwargs)[2]
     assert scores_crop["bins"].shape == (1, 2)
     assert_allclose(scores_crop["scores_noisy"][:, 0], scores["scores_noisy"][:, 1])
+    with pytest.raises(ValueError, match="interp must be one of"):
+        find_bad_channels_maxwell(raw, head_pos=head_pos, mc_interp="foo", **kwargs)
 
 
 @pytest.mark.parametrize(

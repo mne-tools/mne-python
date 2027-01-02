@@ -1,0 +1,1 @@
+Fix :func:`mne.preprocessing.find_bad_channels_maxwell` ignoring the ``mc_interp`` parameter, by `Aniket Underiya`_.

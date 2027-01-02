@@ -3079,10 +3079,11 @@ def find_bad_channels_maxwell(
         mag_scale=mag_scale,
         extended_proj=extended_proj,
         reconstruct="orig",
+        mc_interp=mc_interp,
     )
     assert params["st_correlation"] is None
     del origin, int_order, ext_order, calibration, cross_talk, coord_frame
-    del regularize, ignore_ref, bad_condition, head_pos, mag_scale
+    del regularize, ignore_ref, bad_condition, head_pos, mag_scale, mc_interp
     good_meg_picks = params["meg_picks"][params["good_mask"]]
     assert len(params["meg_picks"]) == len(params["coil_scale"])
     assert len(params["good_mask"]) == len(params["meg_picks"])
