@@ -135,7 +135,73 @@ def find_blinks(
     logger.info("Found %d blink(s).", len(annot))
     return annot
 
+def reject_excess_blink_trials(inst, trial_onset_marker=None, trial_offset_marker=None, blink_annots=['blink'], blink_cutoff=0.5, verbose=False):
+    """Reject trials where more than a given proportion of trial length is missing eye movement data.
 
+    Parameters
+    ----------
+    inst : instance of Raw or Epochs
+        Raw or epoched eyetracking data
+    trial_onset_marker : str
+        Annotations marking start of each trial, not needed for Epoched data
+    trial_offset_marker : str
+        Annotations marking end of each trial, not needed for Epoched data
+    blink_annots : list(str)
+        Annotations that identify periods of missing data
+    blink_cutoff : float
+        Trial rejection criterion, trials with this much proportion of data marked as blink or NAN will be dropped
+    verbose : bool
+        Whether to output a summary of rejected trials. Summary should include total number of rejected trials and their indices for manual checks
+
+    Returns
+    -------
+    inst : same type as the input data
+    """
+    assert (('ypos_left' | 'ypos_right') & ('pupil_left' | 'pupil_right')) in inst.ch_names, r'Eye tracking channels not found in file!'
+    assert not any(np.isin('BAD_blink', inst.annotations.description)), r'WARNING: Interpolate blinks first to prevent overlapping BAD_blink and BAD_NAN sections'
+
+    # If instance is unepoched raw file, find onset and offset marker for each trial, iterate through trials and calculate proportion of missing data
+    if isinstance(inst, mne.io.Raw):
+        # This part may come out as computationally inefficient, it's designed more to accomodate later customised Epoching with variable length trials
+        # Feel free to critique and change this, or get rid of it if running this function on Epoched data makes more sense - Cathaway 20261210
+        
+        assert (isinstance(trial_onset_marker, str) & isinstance(trial_offset_marker, str))
+        
+        blinks_all = inst.annotations[np.isin(inst.annotations.description,blink_annots)]
+        start_mask, end_mask = (inst.annotations.description == trial_onset_marker), (inst.annotations.description == trial_offset_marker)
+        trial_onsets, trial_ends = inst.annotations.onset[start_mask], inst.annotations.onset[end_mask]
+        
+        exclusion_annotation = []
+        for i, (t_start, t_end) in enumerate(zip(trial_onsets, trial_ends)): 
+            # Iterate through each trial window, search for blinks
+            # Note some BAD_blink windows may extend beyond trial boundary, need to exclude them
+            blink_duration = sum(max(0, (min(t_end, (blink['onset']+blink['duration'])) - max(t_start, blink['onset']))) for blink in blinks_all)
+            blink_percentage = blink_duration/(t_end - t_start)
+            if (blink_percentage > blink_cutoff):
+                # Add annotation to mark trial for exclusion during Epoching, since 'BAD_' prefix for blinks are stripped after interpolation
+                exclusion_annot = mne.Annotations(onset=trial_onsets, duration=(trial_ends - trial_onsets), 
+                                                    description='BAD_missing_data',
+                                                    orig_time=inst.annotations.orig_time)
+                exclusion_annotation.append(exclusion_annot)
+        inst.annotations.append(exclusion_annotation)
+
+    elif isinstance(inst, mne.Epochs):
+        # Iterate through each trial and calculate missing data percentage
+        all_annotations = inst.get_annotations_per_epoch(with_extras=False) # All trials in the same file
+        # I'm not 100% sure if with_extras = False - some blinks/NANs may extend beyond epochs but we still need to count the portion within trial - Cathaway 20261210
+		exclusion_annotation = []
+		blinks_per_epoch = [[t for t in annots if t[2] in blink_annots] for annots in epoch_annotations]
+		for trial_idx, (onset, duration, _) in enumerate(blinks_per_epoch):
+			blink_duration += max(0, on + dur - max(on, end))
+			blink_percentage = blink_duration/(inst[trial_idx].tmax - inst[trial_idx].tmin)
+			if blink_percentage > blink_cutoff:
+				inst.drop(inst[trial_idx])
+				exclusion_annotation.append(trial_idx)
+	if verbose:
+		print(f'Found {len(exclusion_annotation)} trials with >{blink_cutoff*100}% missing data')
+		del exclusion_annotation
+	return inst
+    
 # specific function to set eyetrack channels
 def set_channel_types_eyetrack(inst, mapping):
     """Define sensor type for eyetrack channels.
