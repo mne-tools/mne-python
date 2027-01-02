@@ -126,9 +126,11 @@ UI Events
    unlink
    disable_ui_events
    UIEvent
+   ChannelsSelect
    ColormapRange
    Contours
    FigureClosing
    PlaybackSpeed
+   TimeBrowse
    TimeChange
    VertexSelect

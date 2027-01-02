@@ -105,9 +105,53 @@ class TimeChange(UIEvent):
         The figure that published the event.
     time : float
         The new time in seconds.
+
+    Notes
+    -----
+    The time is relative to the ``.times`` of the plotted object. For the
+    :meth:`~mne.io.Raw.plot` browser it is thus in seconds since the first sample
+    (``first_samp`` is not included, regardless of ``show_first_samp``), and for the
+    :meth:`~mne.Epochs.plot` browser it is the latency within each epoch.
     """
 
     time: float
+
+
+@dataclass
+@fill_doc_static("ui_event_name_source")
+class TimeBrowse(UIEvent):
+    """Indicates that the user has browsed to a new time range.
+
+    Parameters
+    ----------
+    time_start : float
+        The new start time in seconds.
+    time_end : float
+        The new end time in seconds.
+
+    Attributes
+    ----------
+    name : str
+        The name of the event (same as its class name but in snake_case).
+    source : matplotlib.figure.Figure | Figure3D
+        The figure that published the event.
+    time_start : float
+        The new start time in seconds.
+    time_end : float
+        The new end time in seconds.
+
+    Notes
+    -----
+    Times are in seconds since the start of the acquisition, i.e., including
+    ``first_samp`` (like event sample numbers divided by the sampling frequency).
+    This lets the :meth:`~mne.io.Raw.plot` and :meth:`~mne.Epochs.plot` browsers of
+    the same recording follow each other, the latter showing whole epochs only.
+
+    .. versionadded:: 1.14
+    """
+
+    time_start: float
+    time_end: float
 
 
 @dataclass
@@ -288,6 +332,13 @@ class ChannelsSelect(UIEvent):
         The figure that published the event.
     ch_names : list of str
         The names of the channels that were selected.
+
+    Notes
+    -----
+    The :meth:`~mne.io.Raw.plot` and :meth:`~mne.Epochs.plot` browsers publish the
+    channels they show, and on receipt scroll to show the span of the given channels.
+    They ignore the event if they do not show all of the given channels, or if in
+    butterfly mode or grouping channels by selection or position.
     """
 
     ch_names: list[str]
@@ -315,7 +366,7 @@ class _OverlayAdded(UIEvent):
 def _delete_event_channel(event=None, *, weakfig):
     """Delete the event channel (callback function)."""
     fig = weakfig()
-    if fig is None:
+    if fig is None or fig not in _event_channels:  # already deleted
         return
     publish(fig, event=FigureClosing())  # Notify subscribers of imminent close
     logger.debug(f"unlink(({fig})")
@@ -349,6 +400,7 @@ def _get_event_channel(fig):
     import matplotlib.figure
 
     from ._brain import Brain
+    from ._figure import BrowserBase
     from .evoked_field import EvokedField
 
     # Create the event channel if it doesn't exist yet
@@ -365,10 +417,14 @@ def _get_event_channel(fig):
         # Hook up the above callback function to the close event of the figure
         # window. How this is done exactly depends on the various figure types
         # MNE-Python has. (On Agg, plt.close does not trigger this: see _cleanup_agg.)
-        _validate_type(fig, (matplotlib.figure.FigureBase, Brain, EvokedField), "fig")
+        _validate_type(
+            fig, (matplotlib.figure.FigureBase, Brain, EvokedField, BrowserBase), "fig"
+        )
         this_delete_event_channel = partial(_delete_event_channel, weakfig=weakfig)
-        if isinstance(fig, matplotlib.figure.FigureBase):
+        if isinstance(fig, matplotlib.figure.FigureBase):  # includes mpl browser
             fig.canvas.mpl_connect("close_event", this_delete_event_channel)
+        elif isinstance(fig, BrowserBase):
+            pass  # other browser backends call it in BrowserBase._close
         else:
             assert hasattr(fig, "_renderer")  # figures like Brain, EvokedField, etc.
             fig._renderer._window_close_connect(this_delete_event_channel, after=False)
@@ -418,6 +474,10 @@ def publish(fig, event, *, verbose=None):
         if event.name not in channel:
             channel[event.name] = dict()
         for callback in channel[event.name]:
+            if isinstance(callback, weakref.WeakMethod):
+                callback = callback()
+                if callback is None:  # figure is gone
+                    continue
             callback(event=event)
 
 
@@ -449,7 +509,15 @@ def subscribe(fig, event_name, callback, *, verbose=None):
     if event_name not in channel:
         channel[event_name] = dict()
     # use a dict as an ordered set: subscribers are called in subscription order
-    channel[event_name][callback] = None
+    channel[event_name][_weak_callback(fig, callback)] = None
+
+
+def _weak_callback(fig, callback):
+    # A figure's own methods are stored weakly, so that subscribing to its own event
+    # channel does not keep it alive (on Agg, plt.close does not delete the channel).
+    if getattr(callback, "__self__", None) is fig:
+        callback = weakref.WeakMethod(callback)
+    return callback
 
 
 @verbose_static()
@@ -476,6 +544,7 @@ def unsubscribe(fig, event_names, callback=None, *, verbose=None):
     """
     channel = _get_event_channel(fig)
 
+    callback = _weak_callback(fig, callback)
     # Determine which events to unsubscribe for.
     if event_names == "all":
         if callback is None:
@@ -540,6 +609,11 @@ def link(
         :func:`mne.verbose` for details. Should only be passed as a keyword
         argument.
     """
+    # TODO: Linking does not synchronize the figures, they only start following each
+    # other at the next interaction. We could add a ``sync=False`` parameter that makes
+    # the first figure publish its current state (via a private per-figure hook) for
+    # the events being linked. This needs to be supported by all linkable figure types
+    # (browsers, Brain, topomaps, ...), not just some of them.
     if include_events is not None:
         include_events = set(include_events)
     if exclude_events is not None:

@@ -10,8 +10,8 @@ scroll through time. The event system allows you to link figures together so tha
 interacting with one figure will simultaneously update another figure.
 
 In this example, we'll be looking at linking a topomap plot with a source estimate plot,
-such that selecting the time in one will also update the time in the other, as well as
-hooking our own custom plot into MNE-Python's event system.
+such that selecting the time in one will also update the time in the other, hooking our
+own custom plot into MNE-Python's event system, and linking data browsers.
 
 Since the figures on our website don't have any interaction capabilities, this example
 will only work properly when run in an interactive environment.
@@ -143,3 +143,24 @@ link(fig3, fig4, fig5)
 
 # Method calls like this also emit the appropriate UI event.
 fig4.set_time(0.1)
+
+########################################################################################
+# Linking data browsers
+# =====================
+# The data browsers of :meth:`mne.io.Raw.plot`, :meth:`mne.Epochs.plot`, and
+# :meth:`mne.preprocessing.ICA.plot_sources` take part in the event system too: they
+# publish and follow the time range they show (:class:`~mne.viz.ui_events.TimeBrowse`),
+# the channels they show (:class:`~mne.viz.ui_events.ChannelsSelect`), and the time
+# cursor (:class:`~mne.viz.ui_events.TimeChange`). Below, we link a raw browser to a
+# browser of epochs from the same recording. Scroll through the epochs, and the raw
+# browser jumps to the stretch of the recording they were cut from; scroll the raw
+# browser, and the epochs browser shows the epochs that fit in its time range. The time
+# cursor of an epochs browser marks a latency within each epoch, which means something
+# else in a raw browser, so we exclude ``"time_change"`` events from this link.
+raw_fname = data_path / "MEG" / "sample" / "sample_audvis_filt-0-40_raw.fif"
+raw = mne.io.read_raw_fif(raw_fname)
+events = mne.find_events(raw)
+epochs = mne.Epochs(raw, events, tmin=-0.2, tmax=0.5)
+fig_raw = raw.plot(events=events)
+fig_epochs = epochs.plot(events=True)
+link(fig_raw, fig_epochs, exclude_events=["time_change"])

@@ -7,6 +7,7 @@
 import importlib
 import inspect
 import re
+import weakref
 from abc import ABC, abstractmethod
 from collections import OrderedDict
 from contextlib import contextmanager
@@ -30,6 +31,7 @@ from ..utils import (
     verbose_static,
 )
 from .backends._utils import VALID_BROWSE_BACKENDS
+from .ui_events import ChannelsSelect, TimeBrowse, _delete_event_channel, publish
 from .utils import _get_color_list, _setup_plot_projector, _show_browser
 
 MNE_BROWSER_BACKEND = None
@@ -135,6 +137,8 @@ class BrowserBase(ABC):
         self.mne.event_lines = list()
         self.mne.event_texts = list()
         self.mne.vline_visible = False
+        # last view published as UI events (time range, channel names)
+        self.mne.ui_view = (None, None)
         # overlay
         if not hasattr(self.mne, "overlay"):
             self.mne.overlay = None
@@ -564,6 +568,96 @@ class BrowserBase(ABC):
             fig = self.mne.child_figs[-1]
             close(fig)
             self._close_event(fig)
+        # Delete the UI event channel (for matplotlib this also happens on
+        # close_event, whichever comes first wins)
+        _delete_event_channel(weakfig=weakref.ref(self))
+
+    # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
+    # UI EVENTS
+    # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
+    # "Plot" times below are in the coordinates of self.mne.t_start (data time
+    # plus self.mne.first_time), i.e., the matplotlib x-axis. The mne-qt-browser
+    # x-axis is offset from this by -self.mne.first_time. See the TimeChange and
+    # TimeBrowse docstrings for the event coordinates.
+
+    def _ui_inst(self):
+        return self.mne.ica_inst if self.mne.instance_type == "ica" else self.mne.inst
+
+    def _ui_time_change_from_plot(self, t):
+        """Convert a plot time to TimeChange.time (on the instance's .times)."""
+        inst = self._ui_inst()
+        t = t - self.mne.first_time
+        if self.mne.is_epochs:
+            t = t % np.diff(self.mne.boundary_times[:2])[0] + inst.times[0]
+        return float(t)
+
+    def _ui_time_change_to_plot(self, time):
+        """Convert TimeChange.time to a plot time (within the first epoch)."""
+        inst = self._ui_inst()
+        time = np.clip(time, inst.times[0], inst.times[-1])
+        if self.mne.is_epochs:
+            return float(time - inst.times[0])
+        return float(time + self.mne.first_time)
+
+    def _ui_time_browse_from_plot(self, t_start, t_end):
+        """Convert a plotted time range to TimeBrowse.time_start/time_end."""
+        inst = self._ui_inst()
+        if self.mne.is_epochs:
+            ix_start, ix_end = np.searchsorted(self.mne.midpoints, (t_start, t_end))
+            ix_start = min(ix_start, len(inst.events) - 1)
+            ix_end = max(ix_end, ix_start + 1) - 1
+            onsets = inst.events[[ix_start, ix_end], 0] / self.mne.info["sfreq"]
+            return float(onsets[0] + inst.tmin), float(onsets[1] + inst.tmax)
+        offset = inst.first_time - self.mne.first_time
+        return float(t_start + offset), float(t_end + offset)
+
+    def _ui_time_browse_to_plot(self, time_start, time_end):
+        """Convert TimeBrowse times to a valid plotted time range."""
+        inst = self._ui_inst()
+        sfreq = self.mne.info["sfreq"]
+        if not time_start <= time_end:  # invalid (or NaN): keep the current view
+            return self.mne.t_start, self.mne.t_start + self.mne.duration
+        if self.mne.is_epochs:  # whole epochs only, at least one
+            onsets = inst.events[:, 0] / sfreq
+            ix_start = np.searchsorted(onsets + inst.tmin, time_start - 0.5 / sfreq)
+            ix_start = min(ix_start, len(onsets) - 1)
+            ix_end = np.searchsorted(onsets + inst.tmax, time_end + 0.5 / sfreq)
+            ix_end = max(ix_end, ix_start + 1)
+            t_start, t_end = self.mne.boundary_times[[ix_start, ix_end]]
+            return float(t_start), float(t_end)
+        # never show fewer than 3 samples
+        last_time = inst.times[-1]
+        duration = np.clip(time_end - time_start, 3 / sfreq, last_time)
+        t_start = np.clip(time_start - inst.first_time, 0, last_time - duration)
+        t_start += self.mne.first_time
+        return float(t_start), float(t_start + duration)
+
+    def _ui_channels_select_to_range(self, ch_names):
+        """Convert ChannelsSelect.ch_names to (ch_start, n_channels) or None."""
+        if self.mne.butterfly or getattr(self.mne, "ch_selections", None) is not None:
+            return None
+        names = self.mne.ch_names[self.mne.ch_order]
+        # ignore an empty list (clear selection), or any unknown names (the publisher
+        # shows other channels, e.g., ICA sources vs. sensors)
+        if not len(ch_names) or not np.isin(ch_names, names).all():
+            return None
+        ixs = np.flatnonzero(np.isin(names, ch_names))
+        return int(ixs[0]), int(ixs[-1] - ixs[0] + 1)
+
+    def _ui_publish_view(self):
+        """Publish TimeBrowse and ChannelsSelect if the view has changed."""
+        time_range = self._ui_time_browse_from_plot(
+            self.mne.t_start, self.mne.t_start + self.mne.duration
+        )
+        ch_names = None
+        if not self.mne.butterfly and getattr(self.mne, "ch_selections", None) is None:
+            ch_names = self.mne.ch_names[self.mne.picks].tolist()
+        last_time_range, last_ch_names = self.mne.ui_view
+        self.mne.ui_view = (time_range, ch_names)
+        if time_range != last_time_range:
+            publish(self, TimeBrowse(*time_range))
+        if ch_names is not None and ch_names != last_ch_names:
+            publish(self, ChannelsSelect(ch_names=ch_names))
 
     # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
     # CHILD FIGURES

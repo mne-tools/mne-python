@@ -11,8 +11,8 @@ import pytest
 from mne import Epochs, EpochsArray, create_info
 from mne.datasets import testing
 from mne.event import make_fixed_length_events
-from mne.utils import _record_warnings
-from mne.viz import plot_drop_log
+from mne.utils import _record_warnings, check_version
+from mne.viz import plot_drop_log, ui_events
 
 
 def test_plot_epochs_not_preloaded(epochs_unloaded, browser_backend):
@@ -162,7 +162,7 @@ def test_plot_epochs_clicks(epochs, epochs_full, capsys, browser_backend):
     fig._fake_scroll(0.5, 0.5, 0.5)  # scroll up
 
 
-def test_plot_epochs_keypresses(epochs_full, browser_backend):
+def test_plot_epochs_keypresses(epochs_full, raw, browser_backend):
     """Test plot_epochs keypress interaction."""
     # we need more than 1 epoch
     epochs_full.drop_bad(dict(mag=4e-12))  # for histogram plot coverage
@@ -205,6 +205,28 @@ def test_plot_epochs_keypresses(epochs_full, browser_backend):
     for key in keys * 2:  # test twice → once in normal, once in butterfly view
         fig._fake_keypress(key)
     fig._fake_click([x, y], xform="data", button=3)  # remove vlines
+    # a linked raw browser shows the same stretch of the recording
+    if browser_backend.name == "qt" and not check_version("mne_qt_browser", "0.8"):
+        return
+    assert len(epochs_full) < len(epochs_full.drop_log)  # some epochs were dropped
+    fig = epochs_full.plot(n_epochs=3)
+    fig_raw = raw.plot(duration=1, show_first_samp=True)
+    ui_events.link(fig, fig_raw)
+    fig._fake_keypress("right")  # epochs 1 to 3
+    start, stop = epochs_full.events[[1, 3], 0] / raw.info["sfreq"]
+    start, stop = start + epochs_full.tmin, stop + epochs_full.tmax
+    assert fig_raw.mne.t_start == pytest.approx(start)  # show_first_samp=True
+    assert fig_raw.mne.duration == pytest.approx(stop - start)
+    # snapped to the whole epochs in the range, at least one
+    for t_start, t_end, ix, n_epochs in (
+        (start + 0.01, stop, 2, 2),
+        (stop, stop, 4, 1),
+    ):
+        ui_events.publish(fig_raw, ui_events.TimeBrowse(t_start, t_end))
+        assert fig.mne.t_start == pytest.approx(fig.mne.boundary_times[ix])
+        assert fig.mne.n_epochs == n_epochs
+    ui_events.publish(fig_raw, ui_events.TimeChange(time=0.1))
+    assert fig.mne.vline_visible
 
 
 def _get_event_lines_and_texts(fig):

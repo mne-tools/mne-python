@@ -2,6 +2,7 @@
 # License: BSD-3-Clause
 # Copyright the MNE-Python contributors.
 
+import gc
 from functools import partial
 
 import matplotlib.pyplot as plt
@@ -70,6 +71,13 @@ def test_get_event_channel(event_channels):
     ui_events._cleanup_agg(fig)
     assert list(event_channels) == [other_fig]
     ui_events._cleanup_agg()
+    assert len(event_channels) == 0
+    # ... but subscribing to its own event channel must not keep a figure alive
+    fig = plt.figure()
+    ui_events.subscribe(fig, "time_change", fig.draw_without_rendering)
+    plt.close(fig)
+    del fig
+    gc.collect()
     assert len(event_channels) == 0
 
 

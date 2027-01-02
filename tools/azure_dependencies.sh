@@ -9,7 +9,7 @@ python -m pip install --progress-bar off --upgrade "uv>=0.9"
 # for direct-URL source archives too, so both need an explicit exemption
 STD_ARGS="--upgrade --only-binary=:all: --no-binary=mne --no-binary=mne-qt-browser"
 if [ "${TEST_MODE}" == "pip" ]; then
-	uv pip install $STD_ARGS -e .[full-pyside6] --group=test_extra "mne-qt-browser @ https://github.com/mne-tools/mne-qt-browser/archive/refs/heads/main.zip"
+	uv pip install $STD_ARGS -e .[full-pyside6] --group=test_extra "mne-qt-browser @ https://github.com/larsoner/mne-qt-browser/archive/refs/heads/ENH-ui-event-link.zip"
 elif [ "${TEST_MODE}" == "pip-pre" ]; then
 	${SCRIPT_DIR}/install_pre_requirements.sh
 	uv pip install $STD_ARGS --prerelease=allow -e . --group=test_extra

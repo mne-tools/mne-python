@@ -1,0 +1,1 @@
+Link the time range, channels, and time cursor of :meth:`mne.io.Raw.plot`, :meth:`mne.Epochs.plot`, and :meth:`mne.preprocessing.ICA.plot_sources` browsers to other figures via :func:`mne.viz.ui_events.link`, using the new :class:`mne.viz.ui_events.TimeBrowse` event, by `Noah Markowitz`_ and `Marijn van Vliet`_.

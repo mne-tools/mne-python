@@ -40,11 +40,15 @@ events = mne.find_events(raw)
 raw.set_eeg_reference(projection=True).apply_proj()
 
 # %%
-# Plot the raw data and CSD-transformed raw data:
+# Plot the raw data and CSD-transformed raw data. We link the two browsers with
+# :func:`mne.viz.ui_events.link`, so that when run interactively, scrolling through
+# time or channels in one browser (or clicking an empty spot to place the time cursor)
+# does the same in the other:
 
 raw_csd = mne.preprocessing.compute_current_source_density(raw)
-raw.plot()
-raw_csd.plot()
+fig_raw = raw.plot()
+fig_csd = raw_csd.plot()
+mne.viz.ui_events.link(fig_raw, fig_csd)
 
 # %%
 # Also look at the power spectral densities:
