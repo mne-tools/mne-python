@@ -1170,8 +1170,8 @@ class Brain(_SceneMixin, _MovieMixin, _TimeViewerMixin):
         self._renderer._update()
 
         # Stop listening to events
-        if "time_change" in _get_event_channel(self):
-            unsubscribe(self, "time_change")
+        if self._on_time_change in _get_event_channel(self).get("time_change", ()):
+            unsubscribe(self, "time_change", self._on_time_change)
 
     def _iter_views(self, hemi):
         """Iterate over rows and columns that need to be added to."""

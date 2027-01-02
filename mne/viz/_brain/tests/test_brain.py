@@ -6,6 +6,7 @@
 import os
 import platform
 from contextlib import nullcontext
+from functools import partial
 from pathlib import Path
 from shutil import copyfile
 
@@ -494,7 +495,9 @@ def test_brain_init(renderer_pyvistaqt, tmp_path, pixel_ratio, brain_gc):
     assert brain._all_data["overlay3"].colorbar_fmt == "%.1f"
     brain.remove_data()
     assert "data" not in brain._actors
-    assert "time_change" not in ui_events._get_event_channel(brain)
+    assert brain._on_time_change not in ui_events._get_event_channel(brain).get(
+        "time_change", {}
+    )
 
     # add label
     label = read_label(fname_label)
@@ -2391,6 +2394,10 @@ def test_auto_scalar_bar_fmt():
     assert _auto_scalar_bar_fmt([-1e6, 1e6]) == "%.2e"
 
 
+def _record_ui_event(event, events):
+    events.append(event)
+
+
 def test_brain_ui_events(renderer_interactive_pyvistaqt, brain_gc):
     """Test responding to Brain related UI events."""
     brain = _create_testing_brain(hemi="lh", show_traces="vertex")
@@ -2455,6 +2462,18 @@ def test_brain_ui_events(renderer_interactive_pyvistaqt, brain_gc):
         else:
             assert row.sum() == 0
             assert event.source_id is None
+
+    # Removing data should unsubscribe only Brain._on_time_change, leaving
+    # other time_change subscribers (such as the time slider) intact.
+    time_events = list()
+    time_cb = partial(_record_ui_event, events=time_events)
+    ui_events.subscribe(brain, "time_change", time_cb)
+    brain.remove_data()
+    subscribers = ui_events._get_event_channel(brain).get("time_change", {})
+    assert brain._on_time_change not in subscribers
+    assert time_cb in subscribers
+    ui_events.publish(brain, ui_events.TimeChange(time=brain._times[0]))
+    assert len(time_events) == 1
 
     brain.close()
 
