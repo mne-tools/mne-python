@@ -4,6 +4,9 @@
 # License: BSD-3-Clause
 # Copyright the MNE-Python contributors.
 
+from itertools import combinations
+
+import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
@@ -33,8 +36,8 @@ pytest.importorskip("defusedxml")
 
 
 @pytest.mark.parametrize("nacc", (0, 3))
-def test_nedf_header_parser(nacc):
-    """Test NEDF header parsing and dtype extraction."""
+def test_nedf_header_parser(nacc, tmp_path):
+    """Test NEDF header parsing, dtype extraction, and reading of segments."""
     with pytest.warns(RuntimeWarning, match="stim channels.*ignored"):
         info, dt, dt_last, n_samples, n_full = _parse_nedf_header(stimhdr % nacc)
     assert n_samples == 11
@@ -53,6 +56,22 @@ def test_nedf_header_parser(nacc):
     assert eegsampledt.names == ("eeg", "stim", "trig")
     assert eegsampledt["eeg"].shape == (nchan, 3)
     assert eegsampledt["stim"].shape == (2, nchan, 3)
+
+    # Write data that starts at the most negative 24-bit integer, and read every segment
+    want = np.arange(n_samples) - (1 << 23)
+    want_bytes = want.astype(">i4").view("B").reshape(n_samples, 4)[:, 1:]
+    blocks, last = np.zeros(n_full, dt), np.zeros(1, dt_last)
+    blocks["data"]["eeg"][:, :, 0] = want_bytes[:-1].reshape(n_full, 5, 3)
+    last["data"]["eeg"][:, :, 0] = want_bytes[-1]
+    fname = tmp_path / "test.nedf"
+    fname.write_bytes(
+        (stimhdr % nacc).ljust(10240, b"\x00") + blocks.tobytes() + last.tobytes()
+    )
+    with pytest.warns(RuntimeWarning, match="stim channels.*ignored"):
+        raw = read_raw_nedf(fname)
+    for start, stop in combinations(range(n_samples + 1), 2):
+        data = raw.get_data(0, start, stop)[0]
+        assert_allclose(data, want[start:stop] * raw.info["chs"][0]["cal"])
 
 
 def test_invalid_headers():
