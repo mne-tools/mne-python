@@ -1,0 +1,1 @@
+Fix the handling of single-source and single-detector coordinates stored as vectors or columns in :func:`mne.io.read_raw_snirf`, by `Vivin Anitha Thambidurai`_.
