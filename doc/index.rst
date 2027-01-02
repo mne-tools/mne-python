@@ -1,3 +1,4 @@
+:html_theme.sidebar_primary.remove:
 :html_theme.sidebar_secondary.remove:
 
 .. title:: MNE
@@ -12,18 +13,6 @@
 MNE-Python Homepage
 ===================
 
-.. LOGO
-
-.. image:: _static/mne_logo.svg
-   :alt: MNE-Python
-   :class: logo, mainlogo, only-light
-   :align: center
-
-.. image:: _static/mne_logo_dark.svg
-   :alt: MNE-Python
-   :class: logo, mainlogo, only-dark
-   :align: center
-
 .. rst-class:: h4 text-center font-weight-light my-4
 
    Open-source Python package for exploring, visualizing, and analyzing
@@ -31,12 +20,17 @@ MNE-Python Homepage
 
 .. frontpage gallery is added by a conditional in _templates/layout.html
 
+.. Entries after the first 4 go into the navbar's "More" dropdown
+   (see header_links_before_dropdown in conf.py).
+
 .. toctree::
    :hidden:
 
    Install <install/index>
-   Documentation <documentation/index>
+   User Guide <documentation/index>
    API Reference <api/python_reference>
    Get Help <help/index>
-   Development <development/index>
+   Contribute <development/index>
+   Changelog <development/whats_new>
+   How to Cite <documentation/cite>
    Credits <credits/index>

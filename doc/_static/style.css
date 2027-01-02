@@ -301,34 +301,6 @@ aside.footnote:last-child {
     color: var(--pst-color-secondary);
 }
 
-/* *********************************************************** homepage logo */
-img.logo {
-    max-width: 360px;
-    width: 100%;
-}
-
-/* **************************************************** homepage quick links */
-ul.quicklinks a {
-    font-weight: var(--mne-font-weight-semibold);
-    color: var(--pst-color-text-base);
-    text-decoration: none;
-}
-ul.quicklinks a svg,
-ul.quicklinks a i {
-    color: var(--pst-color-text-muted);
-}
-ul.quicklinks a:hover {
-    text-decoration: none;
-}
-h5.card-header {
-    margin-top: 0px;
-    margin-bottom: 0px;
-    color: var(--pst-color-text-base);
-}
-h5.card-header::before {
-    height: 0px;
-    margin-top: 0px;
-}
 /* ******************************************************* homepage carousel */
 div.frontpage-gallery {
     overflow: hidden;
@@ -358,8 +330,13 @@ div.frontpage-gallery:hover .fadeout {
     opacity: 0.0;
     transition: 200ms linear;
 }
-/* affects the homepage gallery tiles and the homepage sidebar quicklinks card;
-   needed for dark mode. */
+@media (prefers-reduced-motion: reduce) {
+    div.frontpage-gallery img.card-img,
+    div.frontpage-gallery .fadeout {
+        transition: none;
+    }
+}
+/* affects the homepage gallery tiles; needed for dark mode. */
 div.card {
     border: 1px solid var(--pst-color-border);
     background-color: var(--pst-color-background);
