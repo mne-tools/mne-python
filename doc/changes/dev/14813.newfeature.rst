@@ -1,0 +1,1 @@
+Add support for time-frequency data to :meth:`mne.stats.ClusterResult.to_data_frame` with the new ``freqs`` argument, by `Hamza Abdelhedi`_.
