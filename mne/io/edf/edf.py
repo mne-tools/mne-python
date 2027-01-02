@@ -280,6 +280,19 @@ class RawEDF(BaseRaw):
                 ch_names=info["ch_names"],
                 encoding=encoding,
             )
+            if "record_starts" in edf_info:
+                starts = edf_info["record_starts"]
+                stops = starts + edf_info["max_samp"]
+                gaps = starts[1:] - stops[:-1]
+                mask = gaps > 0
+                sfreq = info["sfreq"]
+
+                annotations.append(
+                    stops[:-1][mask] / sfreq,
+                    gaps[mask] / sfreq,
+                    ["BAD_ACQ_SKIP"] * int(mask.sum()),
+                )
+
             self.set_annotations(annotations, on_missing="warn")
 
     def _read_segment_file(self, data, idx, fi, start, stop, cals, mult):
@@ -738,8 +751,152 @@ def _read_ch(fid, subtype, samp, dtype_byte, dtype=None):
 _EDF_CHUNK_BYTES = 10 * 1024 * 1024  # read roughly this much per chunk
 
 
+def _set_edf_record_map(fname, edf_info, sfreq):
+    """Construct a logical sample timeline for EDF+D records."""
+    n_samps = edf_info["n_samps"]
+    tal_idx = edf_info["tal_idx"]
+    buf_len = int(edf_info["max_samp"])
+
+    if not len(tal_idx):
+        raise ValueError("EDF+D requires an annotation channel.")
+
+    if not np.isclose(
+        buf_len,
+        sfreq * edf_info["record_length"][0] / edf_info["record_length"][1],
+    ):
+        raise ValueError("Inconsistent EDF+D sampling parameters.")
+
+    record_bytes = int(n_samps.sum()) * 2
+    tal_offset = int(n_samps[: tal_idx[0]].sum()) * 2
+    tal_size = int(n_samps[tal_idx[0]]) * 2
+
+    onsets = []
+
+    with _gdf_edf_get_fid(fname, buffering=0) as fid:
+        for record in range(edf_info["n_records"]):
+            fid.seek(edf_info["data_offset"] + record * record_bytes + tal_offset)
+            tal = fid.read(tal_size)
+
+            first = tal.split(b"\x00", 1)[0]
+            fields = first.split(b"\x14")
+
+            if len(fields) != 3 or fields[1:] != [b"", b""]:
+                raise ValueError(
+                    f"Invalid EDF+D record timestamp in record {record + 1}: {first!r}"
+                )
+
+            onsets.append(float(fields[0]))
+
+    onsets = np.asarray(onsets)
+
+    if not len(onsets) or not np.isfinite(onsets).all():
+        raise ValueError("Invalid EDF+D timestamps.")
+
+    positions = (onsets - onsets[0]) * sfreq
+    rounded = np.rint(positions)
+
+    if not np.allclose(positions, rounded, rtol=0, atol=1e-7):
+        raise ValueError("EDF+D timestamps do not align with the sampling grid.")
+
+    starts = rounded.astype(np.int64)
+    stops = starts + buf_len
+
+    if np.any(starts[1:] < stops[:-1]):
+        raise ValueError("Overlapping EDF+D records.")
+
+    edf_info["record_starts"] = starts
+    edf_info["nsamples"] = int(stops[-1])
+
+
+def _read_discontinuous_edf(
+    data, idx, fi, start, stop, raw_extras, filenames, cals, mult
+):
+    """Read EDF+D data while preserving acquisition gaps."""
+    starts = raw_extras["record_starts"]
+    stops = starts + raw_extras["max_samp"]
+    buf_len = int(raw_extras["max_samp"])
+
+    physical = dict(raw_extras)
+    physical.pop("record_starts")
+    physical["nsamples"] = len(starts) * buf_len
+
+    # Annotation-only reads must cover the physical records,
+    # not the padded logical timeline.
+    if data.shape[0] == 0 and mult is None:
+        return _read_segment_file(
+            np.empty((0, physical["nsamples"])),
+            idx,
+            fi,
+            0,
+            physical["nsamples"],
+            physical,
+            filenames,
+            cals,
+            mult,
+        )
+
+    data.fill(np.nan)
+    if start >= stop:
+        return []
+
+    first = np.searchsorted(stops, start, side="right")
+    last = np.searchsorted(starts, stop, side="left")
+
+    # Group adjacent records into continuous runs.
+    record = first
+
+    while record < last:
+        end = record + 1
+
+        while end < last and starts[end] == stops[end - 1]:
+            end += 1
+
+        left = max(start, starts[record])
+        right = min(stop, stops[end - 1])
+
+        p0 = record * buf_len + left - starts[record]
+        p1 = p0 + right - left
+
+        complete_run = (
+            left == starts[record]
+            and right == stops[end - 1]
+            and (record == 0 or starts[record] != stops[record - 1])
+            and (end == len(starts) or starts[end] != stops[end - 1])
+        )
+        physical["complete_run"] = complete_run
+
+        _read_segment_file(
+            data[:, left - start : right - start],
+            idx,
+            fi,
+            int(p0),
+            int(p1),
+            physical,
+            filenames,
+            cals,
+            mult,
+        )
+
+        record = end
+
+    return []
+
+
 def _read_segment_file(data, idx, fi, start, stop, raw_extras, filenames, cals, mult):
     """Read a chunk of raw data."""
+    if "record_starts" in raw_extras:
+        return _read_discontinuous_edf(
+            data,
+            idx,
+            fi,
+            start,
+            stop,
+            raw_extras,
+            filenames,
+            cals,
+            mult,
+        )
+
     n_samps = raw_extras["n_samps"]
     buf_len = int(raw_extras["max_samp"])
     dtype = raw_extras["dtype_np"]
@@ -883,7 +1040,11 @@ def _read_segment_file(data, idx, fi, start, stop, raw_extras, filenames, cals, 
                     resampled = True
 
             # give warning if we resampled a subselection
-            if resampled and raw_extras["nsamples"] != (stop - start):
+            if (
+                resampled
+                and not raw_extras.get("complete_run", False)
+                and raw_extras["nsamples"] != (stop - start)
+            ):
                 warn(
                     "Loading an EDF with mixed sampling frequencies and "
                     "preload=False will result in edge artifacts. "
@@ -1165,6 +1326,9 @@ def _get_info(
     info["description"] = None
     edf_info["nsamples"] = int(edf_info["n_records"] * max_samp)
 
+    if edf_info.get("discontinuous"):
+        _set_edf_record_map(fname, edf_info, sfreq)
+
     info._unlocked = False
     info._update_redundant()
 
@@ -1332,7 +1496,10 @@ def _read_edf_header(
         # to determine the subtype (EDF or BDF, which differ in the
         # number of bytes they use for the data records; EDF uses 2 bytes
         # whereas BDF uses 3 bytes).
-        fid.read(44)
+        reserved = fid.read(44).strip()
+        edf_info["discontinuous"] = file_type == FileType.EDF and reserved.startswith(
+            b"EDF+D"
+        )
         subtype = file_type
 
         n_records = int(_edf_str(fid.read(8)))
@@ -2175,6 +2342,11 @@ def read_raw_edf(
 
     Notes
     -----
+    Discontinuous EDF+ (EDF+D) recordings are represented on a continuous
+    sample grid. Acquisition gaps are filled with NaN values and marked
+    with ``BAD_ACQ_SKIP`` annotations. Record timestamps that cannot be
+    represented on the sample grid are not supported.
+
     :class:`mne.io.Raw` only stores signals with matching sampling frequencies.
     Therefore, if mixed sampling frequency signals are requested, all signals
     are upsampled to the highest loaded sampling frequency. In this case, using
