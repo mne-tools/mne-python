@@ -297,6 +297,10 @@ class Evoked(
 
         Notes
         -----
+        If the sample index for ``tmin`` or ``tmax`` falls outside the available
+        slice boundaries, it is clipped to the nearest boundary and an INFO
+        message is logged. The stop index is exclusive.
+
         .. versionadded:: 0.24
         """
         # Avoid circular import

@@ -585,7 +585,7 @@ class TimeMixin:
             index = np.round(index)
         return index.astype(int)
 
-    def _handle_tmin_tmax(self, tmin, tmax):
+    def _handle_tmin_tmax(self, tmin, tmax, *, start=0, stop=None):
         """Convert seconds to index into data.
 
         Parameters
@@ -594,6 +594,10 @@ class TimeMixin:
             Start time of data to get in seconds.
         tmax : int | float | None
             End time of data to get in seconds.
+        start : int
+            Start index. A nonzero value overrides tmin.
+        stop : int | None
+            Stop index. A value other than None overrides tmax.
 
         Returns
         -------
@@ -623,14 +627,32 @@ class TimeMixin:
         n_times = getattr(self, "n_times", None)
         if n_times is None:
             n_times = self.times.size
-        start = 0 if tmin is None else self.time_as_index(tmin)[0]
-        stop = n_times if tmax is None else self.time_as_index(tmax)[0]
+        use_tmin = start == 0 and tmin is not None
+        use_tmax = stop is None and tmax is not None
+        if use_tmin:
+            start = self.time_as_index(tmin)[0]
+        if use_tmax:
+            stop = self.time_as_index(tmax)[0]
+        elif stop is None:
+            stop = n_times
 
-        # truncate start/stop to the open interval [0, n_times]
-        start = min(max(0, start), n_times)
-        stop = min(max(0, stop), n_times)
+        # Clip slice boundaries to [0, n_times]. The stop index is exclusive.
+        clipped_start = min(max(0, start), n_times)
+        clipped_stop = min(max(0, stop), n_times)
+        if use_tmin and start != clipped_start:
+            logger.info(
+                "tmin (%s s) is outside the data range. Clipping start index to %s.",
+                tmin,
+                clipped_start,
+            )
+        if use_tmax and stop != clipped_stop:
+            logger.info(
+                "tmax (%s s) is outside the data range. Clipping stop index to %s.",
+                tmax,
+                clipped_stop,
+            )
 
-        return start, stop
+        return clipped_start, clipped_stop
 
     @property
     def times(self):

@@ -3022,6 +3022,12 @@ class BaseEpochs(
         data : array of shape (n_epochs, n_channels, n_times)
             The epochs data. Will be a copy when ``copy=True`` and will be a view
             when possible when ``copy=False``.
+
+        Notes
+        -----
+        If the sample index for ``tmin`` or ``tmax`` falls outside the available
+        slice boundaries, it is clipped to the nearest boundary and an INFO
+        message is logged. The stop index is exclusive.
         """
         return self._get_data(
             picks=picks,

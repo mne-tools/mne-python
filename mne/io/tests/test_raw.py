@@ -1148,30 +1148,71 @@ def test_repr_dig_point():
     assert "voxel" in repr(dp)
 
 
-def test_get_data_tmin_tmax():
+def test_get_data_slice_boundaries():
+    """An exclusive stop at n_times and a sub-sample offset need no clipping."""
+    raw = RawArray(np.zeros((1, 100)), create_info(1, 100.0))
+    with catch_logging("info") as log:
+        data = raw.get_data(tmin=-0.001, tmax=1.0)
+    assert data.shape == (1, 100)
+    assert log.getvalue() == ""
+
+
+@pytest.mark.parametrize("preload", (False, True))
+def test_get_data_tmin_tmax(preload):
     """Test tmin and tmax parameters of get_data method."""
     fname = Path(__file__).parent / "data" / "test_raw.fif"
-    raw = read_raw_fif(fname)
+    raw = read_raw_fif(fname, preload=preload)
 
     # tmin and tmax just use time_as_index under the hood
     tmin, tmax = (1, 9)
-    d1 = raw.get_data()
-    d2 = raw.get_data(tmin=tmin, tmax=tmax)
+    with catch_logging("info") as log:
+        d1 = raw.get_data()
+        d2 = raw.get_data(tmin=tmin, tmax=tmax)
+    assert log.getvalue() == ""
 
     idxs = raw.time_as_index([tmin, tmax])
     assert_allclose(d1[:, idxs[0] : idxs[1]], d2)
 
     # specifying a too low tmin truncates to idx 0
-    d3 = raw.get_data(tmin=-5)
+    with catch_logging("info") as log:
+        d3 = raw.get_data(tmin=-5)
+    assert "tmin (-5 s) is outside the data range" in log.getvalue()
     assert_allclose(d3, d1)
 
     # specifying a too high tmax truncates to idx n_times
-    d4 = raw.get_data(tmax=1e6)
+    with catch_logging("info") as log:
+        d4 = raw.get_data(tmax=1e6)
+    assert "tmax (1000000.0 s) is outside the data range" in log.getvalue()
     assert_allclose(d4, d1)
 
     # when start/stop are passed, tmin/tmax are ignored
     d5 = raw.get_data(start=1, stop=2, tmin=tmin, tmax=tmax)
     assert d5.shape[1] == 1
+    with catch_logging("info") as log:
+        d6 = raw.get_data(start=1, stop=2, tmin=-5, tmax=1e6)
+    assert_array_equal(d5, d6)
+    assert log.getvalue() == ""
+
+    # Each explicit sample bound overrides only its own time argument.
+    with catch_logging("info") as log:
+        data = raw.get_data(start=1, tmin=-5, tmax=1e6)
+    assert_array_equal(data, d1[:, 1:])
+    message = log.getvalue()
+    assert "tmin" not in message and "tmax" in message
+    with catch_logging("info") as log:
+        data = raw.get_data(stop=2, tmin=-5, tmax=1e6)
+    assert_array_equal(data, d1[:, :2])
+    message = log.getvalue()
+    assert "tmin" in message and "tmax" not in message
+
+    for name, value in (("tmin", 1e6), ("tmax", -5)):
+        with catch_logging("info") as log:
+            if preload:
+                assert raw.get_data(**{name: value}).size == 0
+            else:
+                with pytest.raises(ValueError, match="No data in this range"):
+                    raw.get_data(**{name: value})
+        assert f"{name} ({value} s) is outside the data range" in log.getvalue()
 
     # validate inputs are properly raised
     with pytest.raises(TypeError, match="start must be .* int"):

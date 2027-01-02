@@ -1,0 +1,1 @@
+Log an informational message when :meth:`mne.io.Raw.get_data`, :meth:`mne.Epochs.get_data`, or :meth:`mne.Evoked.get_data` clips a time-based slice to the available samples, by :newcontrib:`Caoyi Shen`.

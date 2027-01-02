@@ -319,6 +319,15 @@ def test_get_data_copy():
 
     assert epochs.get_data(tmin=0, tmax=0).size == 0
 
+    for name, value in (("tmin", -1e6), ("tmax", 1e6)):
+        with catch_logging("info") as log:
+            assert_array_equal(epochs.get_data(**{name: value}), epochs._data)
+        assert f"{name} ({value} s) is outside the data range" in log.getvalue()
+
+    with catch_logging("info") as log:
+        epochs.get_data(tmin=epochs.tmin, tmax=epochs.tmax)
+    assert log.getvalue() == ""
+
     with pytest.raises(TypeError, match="tmin .* float, None"):
         epochs.get_data(tmin=[1], tmax=1)
 
