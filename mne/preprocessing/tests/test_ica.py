@@ -5,6 +5,7 @@
 import os
 import shutil
 import sys
+import warnings
 from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -80,6 +81,14 @@ pymatreader_mark = pytest.mark.skipif(
 pytest.importorskip("sklearn")
 
 _baseline_corrected = pytest.warns(RuntimeWarning, match="were baseline-corrected")
+
+
+# These tests deliberately fit ICAs with very few components, where the default
+# z-score threshold is unreachable; the warning is covered by
+# test_find_bads_warns_when_zscore_threshold_is_unreachable below.
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:The z-score threshold .* cannot be exceeded.*"
+)
 
 
 def ICA(*args, **kwargs):
@@ -2017,3 +2026,26 @@ def test_ica_converged_reset():
     assert hasattr(ica, "converged_")
     ica._reset()
     assert not hasattr(ica, "converged_")
+
+
+def test_find_bads_warns_when_zscore_threshold_is_unreachable(short_raw_epochs):
+    """A threshold no component can reach should not fail silently."""
+    raw, _, _ = short_raw_epochs
+    ica = ICA(n_components=3, max_iter=1, random_state=0)
+    with pytest.warns(Warning, match="converge"):
+        ica.fit(raw, np.arange(1, 6))
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        found, _ = ica.find_bads_eog(raw, threshold=3.0)
+    messages = [str(warning.message) for warning in caught]
+    assert found == []
+    assert any("cannot be exceeded" in message for message in messages), messages
+    # The message must name the setting that cannot work.
+    assert any(str(ica.n_components_) in message for message in messages), messages
+
+    # A reachable threshold must stay quiet about it.
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        ica.find_bads_eog(raw, threshold=0.5)
+    assert not any("cannot be exceeded" in str(w.message) for w in caught)
