@@ -18,6 +18,7 @@ from mne.preprocessing import (
 )
 from mne.tests.test_annotations import _assert_annotations_equal
 from mne.transforms import angle_distance_between_rigid, quat_to_rot, rot_to_quat
+from mne.utils import catch_logging
 
 data_path = testing.data_path(download=False)
 sss_path = data_path / "SSS"
@@ -386,3 +387,46 @@ def test_annotate_breaks(meas_date):
     raw.set_annotations(None)
     with pytest.raises(ValueError, match="Could not find.*annotations"):
         annotate_break(raw=raw)
+
+
+@pytest.mark.parametrize("start_after", (3, -20))
+def test_annotate_breaks_logging(start_after):
+    """Test reporting of detected and annotated break periods."""
+    raw = RawArray(
+        np.zeros((1, 5201)),
+        create_info(1, 100.0, "eeg"),
+    )
+    raw.set_annotations(Annotations([16, 34], [1, 1], ["stimulus"]))
+
+    with catch_logging() as log:
+        breaks = annotate_break(
+            raw,
+            min_break_duration=15,
+            t_start_after_previous=start_after,
+            t_stop_before_next=5,
+            verbose=True,
+        )
+
+    if start_after == 3:
+        assert_allclose(breaks.onset, [0, 20, 38])
+        assert_allclose(breaks.duration, [11, 9, 14])
+    else:
+        assert_allclose(breaks.onset, [-3, 0, 15])
+        assert_allclose(breaks.duration, [32, 11, 37])
+
+    output = log.getvalue()
+    assert "Detected 3 break periods" in output
+
+    expected = (
+        "0.0 – 16.0 s [16.0 s] --> Annotating range: 0.0 – 11.0 s [11.0 s]",
+        "17.0 – 34.0 s [17.0 s] --> Annotating range: 20.0 – 29.0 s [9.0 s]",
+        "35.0 – 52.0 s [17.0 s] --> Annotating range: 38.0 – 52.0 s [14.0 s]",
+    )
+    if start_after == -20:
+        expected = (
+            expected[0],
+            "17.0 – 34.0 s [17.0 s] --> Annotating range: -3.0 – 29.0 s [32.0 s]",
+            "35.0 – 52.0 s [17.0 s] --> Annotating range: 15.0 – 52.0 s [37.0 s]",
+        )
+    for line in expected:
+        assert line in output

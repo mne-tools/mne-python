@@ -1,0 +1,1 @@
+Fix misleading break-duration logging in :func:`mne.preprocessing.annotate_break` by reporting detected break intervals separately from generated annotation intervals, by `Vivin Anitha Thambidurai`_.
