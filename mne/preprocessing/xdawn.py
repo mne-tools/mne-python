@@ -16,15 +16,10 @@ from ..io import BaseRaw
 from ..utils import _check_option, fill_doc_static, logger, pinv, warn
 
 
-def _construct_signal_from_epochs(epochs, events, sfreq, tmin):
+def _construct_signal_from_epochs(epochs, events):
     """Reconstruct pseudo continuous signal from epochs."""
     n_epochs, n_channels, n_times = epochs.shape
-    tmax = tmin + n_times / float(sfreq)
-    start = np.min(events[:, 0]) + int(tmin * sfreq)
-    stop = np.max(events[:, 0]) + int(tmax * sfreq) + 1
-
-    n_samples = stop - start
-    n_epochs, n_channels, n_times = epochs.shape
+    n_samples = np.max(events[:, 0]) - np.min(events[:, 0]) + n_times
     events_pos = events[:, 0] - events[0, 0]
 
     raw = np.zeros((n_channels, n_samples))
@@ -60,19 +55,18 @@ def _least_square_evoked(epochs_data, events, tmin, sfreq):
         An concatenated array of toeplitz matrix for each event type.
     """
     n_epochs, n_channels, n_times = epochs_data.shape
-    tmax = tmin + n_times / float(sfreq)
 
     # Deal with shuffled epochs
     events = events.copy()
-    events[:, 0] -= events[0, 0] + int(tmin * sfreq)
+    n_min = int(tmin * sfreq)
+    events[:, 0] -= events[0, 0] + n_min
 
     # Construct raw signal
-    raw = _construct_signal_from_epochs(epochs_data, events, sfreq, tmin)
+    raw = _construct_signal_from_epochs(epochs_data, events)
 
     # Compute the independent evoked responses per condition, while correcting
     # for event overlaps.
-    n_min, n_max = int(tmin * sfreq), int(tmax * sfreq)
-    window = n_max - n_min
+    window = n_times
     n_samples = raw.shape[1]
     toeplitz = list()
     classes = np.unique(events[:, 2])
