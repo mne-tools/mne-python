@@ -168,7 +168,7 @@ class RawNedf(BaseRaw):
         dt = self._raw_extras[fi]["dt"]
         dt_last = self._raw_extras[fi]["dt_last"]
         n_full = self._raw_extras[fi]["n_full"]
-        n_eeg = dt[1].subdtype[0][0].shape[0]
+        n_eeg = dt["data"].base["eeg"].shape[0]
         # data is stored in 5-sample chunks (except maybe the last one!)
         # so we have to do some gymnastics to pick the correct parts to
         # read
@@ -177,7 +177,7 @@ class RawNedf(BaseRaw):
         n_samples = stop - start
         n_samples_full = min(stop, n_full * 5) - start
         last = None
-        n_chunks = (n_samples_full - 1) // 5 + 1
+        n_chunks = (start_sl + n_samples_full - 1) // 5 + 1
         n_tot = n_chunks * 5
         with open(self.filenames[fi], "rb") as fid:
             fid.seek(offset, 0)
@@ -202,7 +202,7 @@ def _convert_eeg(chunks, n_eeg, n_tot):
     # convert uint8-triplet -> int32
     eeg = chunks["data"]["eeg"] @ np.array([1 << 16, 1 << 8, 1])
     # convert sign if necessary
-    eeg[eeg > (1 << 23)] -= 1 << 24
+    eeg[eeg >= (1 << 23)] -= 1 << 24
     eeg = eeg.reshape((n_tot, n_eeg)).T
     return eeg
 
