@@ -1,0 +1,1 @@
+Fix bugs in :func:`mne.io.read_raw_nedf` where files without an accelerometer and some segments starting in the middle of a block could not be read, and the most negative value was read as positive, by :newcontrib:`Ritankar Mondal`.
