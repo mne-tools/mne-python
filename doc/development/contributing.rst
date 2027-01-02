@@ -730,11 +730,8 @@ Therefore, *do not rely on the CIs to catch bugs and style errors for you*;
 instead before opening a new PR and before each time you push additional
 changes to an already-open PR.
 
-MNE-Python uses the following CI services:
-
-- `GitHub Actions`_ and `Azure`_ for testing code across platforms
-- `CodeCov`_ checks how much of the code is tested
-- `CircleCI`_ for building the documentation
+See the :ref:`CI page <ci-overview>` for details on the CI services used by
+MNE-Python.
 
 If you are contributing for the first time, you may notice that `Github Actions`_
 jobs do not start automatically, or appear as "pending".
@@ -749,11 +746,6 @@ As a result:
 
 Once you have at least one PR merged into the MNE-Python repository, future
 contributions will not require manual approval.
-
-`CircleCI`_ will not build the documentation unless the GitHub account of the PR's most recent commit
-is associated with a CircleCI account. Creating one is easy and free,
-choose "login with GitHub" on `CircleCI`_ to get started.
-If you do not do this, it will show up as a failing CI job.
 
 Before opening or updating a PR, check locally:
 
@@ -1168,7 +1160,7 @@ down the road. Here are the guidelines:
   changelog entry (see :ref:`the changelog section <changelog-guide>` above
   for instructions).
 
-- Our community uses the following commit tags and conventions:
+- Our community uses the following conventions:
 
   - Work-in-progress PRs should be created as `draft PRs`_ and the PR title
     should begin with ``WIP``.
@@ -1184,26 +1176,8 @@ down the road. Here are the guidelines:
     (i.e., improving docstring consistency or formatting without changing its
     content).
 
-  - the following commit tags are used to interact with our
-    `continuous integration`_ (CI) providers. Use them judiciously; *do not
-    skip tests simply because they are failing*:
-
-    - ``[skip circle]`` Skip `CircleCI`_, which tests successful building of
-      our documentation.
-
-    - ``[skip actions]`` Skip our `GitHub Actions`_, which test installation
-      and execution on Linux and macOS systems.
-
-    - ``[skip azp]`` Skip `azure`_ which tests installation and execution on
-      Windows systems.
-
-    - ``[ci skip]`` is an alias for ``[skip actions][skip azp][skip circle]``.
-      Notice that ``[skip ci]`` is not a valid tag.
-
-    - ``[circle full]`` triggers a "full" documentation build, i.e., all code
-      in tutorials and how-to examples will be *executed* (instead of just
-      nicely formatted) and the resulting output and figures will be rendered
-      as part of the tutorial/example.
+  - CI behaviour can be modified using tags in commit messages, and PR labels. See the
+    :ref:`CI page <ci-overrides>` for details.
 
 - Examples and tutorials should execute as quickly and with as low memory usage as
   possible while still conveying necessary information. To see current execution
@@ -1280,9 +1254,6 @@ it can serve as a useful example of what to expect from the PR review process.
 
 .. _continuous integration: https://about.gitlab.com/topics/ci-cd/
 .. _github actions: https://docs.github.com/en/free-pro-team@latest/actions/learn-github-actions
-.. _azure: https://dev.azure.com/mne-tools/mne-python/_build/latest?definitionId=1&branchName=main
-.. _CircleCI: https://circleci.com/gh/mne-tools/mne-python
-.. _CodeCov: https://about.codecov.io/
 
 .. optipng
 

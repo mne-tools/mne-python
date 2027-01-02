@@ -1,0 +1,1 @@
+Update information about overriding CI behaviour in the development section documentation, by `Thomas Binns`_.
