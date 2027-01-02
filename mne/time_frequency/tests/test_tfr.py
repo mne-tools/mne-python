@@ -19,13 +19,7 @@ from numpy.testing import (
 )
 
 import mne
-from mne import (
-    Epochs,
-    EpochsArray,
-    create_info,
-    pick_types,
-    read_events,
-)
+from mne import Epochs, EpochsArray, create_info, pick_types, read_events
 from mne.epochs import equalize_epoch_counts
 from mne.io import read_raw_fif
 from mne.time_frequency import (
@@ -587,7 +581,7 @@ def test_tfr_multitaper():
         pytest.param("stockwell", freqs_linspace[[0, -1]], id="stockwell"),
     ),
 )
-@pytest.mark.parametrize("decim", (4, slice(0, 200), slice(1, 200, 3)))
+@pytest.mark.parametrize("decim", (10, slice(0, 200), slice(1, 200, 10)))
 def test_tfr_decim_and_shift_time(epochs, method, freqs, decim):
     """Test TFR decimation; slices must be long-ish to be longer than the wavelets."""
     tfr = epochs.compute_tfr(method, freqs=freqs, decim=decim)
@@ -598,6 +592,8 @@ def test_tfr_decim_and_shift_time(epochs, method, freqs, decim):
     assert tfr.shape[-1] == want
     # Check that decim changes sfreq
     assert tfr.sfreq == epochs.info["sfreq"] / (decim.step or 1)
+    # Check that decim doesn't prevent instantiation from state dict (gh #14618)
+    tfr.__setstate__(tfr.__getstate__())
     # check after-the-fact decimation. The mixin .decimate method doesn't allow slices
     if isinstance(decim, int):
         tfr2 = epochs.compute_tfr(method, freqs=freqs, decim=1)
@@ -668,7 +664,7 @@ def test_tfr_io(inst, average_tfr, request, tmp_path):
         minute=0,
         second=sec_microsec_tuple[0],
         microsecond=sec_microsec_tuple[1],
-        tzinfo=datetime.timezone.utc,
+        tzinfo=datetime.UTC,
     )
     assert tfr_loaded.info["meas_date"] == want
     with tfr.info._unlock():
@@ -789,6 +785,11 @@ def test_tfr_init_errors(inst, request, average_tfr):
         TFR(inst=state | dict(times=inst.times[:-1]))
     with pytest.raises(ValueError, match="Frequency axis of.*doesn't match freqs attr"):
         TFR(inst=state | dict(freqs=inst.freqs[:-1]))
+    with pytest.raises(ValueError, match="Frequencies must be non-negative"):
+        TFR(
+            inst=state
+            | dict(freqs=np.linspace(-1, inst.info["sfreq"] / 2, len(inst.freqs)))
+        )
 
 
 @pytest.mark.parametrize(
@@ -1334,6 +1335,14 @@ def test_epochstfr_getitem(epochs_full, n_drop, as_tfr_array):
     subset_ints = tfr[[0, 1, 2]]
     subset_slice = tfr[:3]
     assert subset_ints == subset_slice
+    # gh-14260: selections own C-ordered data, they don't alias or inherit the
+    # (non-contiguous) layout of the parent
+    assert not tfr._data.flags["C_CONTIGUOUS"]
+    for sub in (subset_ints, subset_slice):
+        assert all(sub._data.flags[f] for f in ("C_CONTIGUOUS", "OWNDATA", "WRITEABLE"))
+        assert sub._data.dtype == tfr._data.dtype
+        assert not np.shares_memory(sub._data, tfr._data)
+    assert tfr[[]].shape == (0,) + tfr.shape[1:]
     # test iteration
     for ix, epo in enumerate(tfr):
         assert_array_equal(tfr[ix].data, epo.data.obj[np.newaxis])
@@ -1723,7 +1732,8 @@ def test_tfr_copy(average_tfr):
 
 
 @pytest.mark.parametrize(
-    "mode", ("mean", "ratio", "logratio", "percent", "zscore", "zlogratio")
+    "mode",
+    ("mean", "ratio", "logratio", "meanlogratio", "percent", "zscore", "zlogratio"),
 )
 def test_tfr_apply_baseline(average_tfr, mode):
     """Test TFR baselining."""
@@ -1936,3 +1946,29 @@ def test_combine_tfr_error_catch(average_tfr):
         match="Aggregating multitaper tapers across TFR datasets is not supported.",
     ):
         combine_tfr([average_tfr_taper, average_tfr_taper])
+
+
+def test_tfr_get_data(average_tfr, epochs_tfr):
+    """Test get_data indexing and copy semantics for AverageTFR and EpochsTFR."""
+    for inst in (average_tfr, epochs_tfr):
+        data = inst.get_data()
+        assert not np.shares_memory(data, inst._data)
+        picks = [0, 1]
+        fmin, fmax = inst.freqs[1], inst.freqs[2]
+        tmin, tmax = inst.times[2], inst.times[5]
+        sub_data, sub_times, sub_freqs = inst.get_data(
+            picks=picks,
+            fmin=fmin,
+            fmax=fmax,
+            tmin=tmin,
+            tmax=tmax,
+            return_times=True,
+            return_freqs=True,
+        )
+        assert not np.shares_memory(sub_data, inst._data)
+        assert_allclose(sub_freqs, inst.freqs[1:3])
+        assert_allclose(sub_times, inst.times[2:6])
+        if inst is average_tfr:
+            assert_array_equal(sub_data, inst._data[picks, 1:3, 2:6])
+        else:
+            assert_array_equal(sub_data, inst._data[:, picks, 1:3, 2:6])

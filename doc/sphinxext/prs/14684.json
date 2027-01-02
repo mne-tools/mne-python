@@ -1,0 +1,32 @@
+{
+  "merge_commit_sha": "bff2bc68c67c0941c8822da4be0e2b647bea7f1e",
+  "authors": [
+    {
+      "n": "Vivin Anitha Thambidurai",
+      "e": "268003027+VivinAT04@users.noreply.github.com",
+      "l": "VivinAT04"
+    },
+    {
+      "n": "autofix-ci[bot]",
+      "e": "114827586+autofix-ci[bot]@users.noreply.github.com"
+    },
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14684.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/channels/channels.py": {
+      "a": 4,
+      "d": 2
+    },
+    "mne/channels/tests/test_channels.py": {
+      "a": 5,
+      "d": 0
+    }
+  }
+}

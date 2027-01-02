@@ -1,0 +1,24 @@
+{
+  "merge_commit_sha": "acf660067c1ea0f54e1ac65dc7e8d65e69521a54",
+  "authors": [
+    {
+      "n": "Payam",
+      "e": "payam.sadeghi74@gmail.com",
+      "l": "payamsash"
+    },
+    {
+      "n": "Erica R Peterson",
+      "e": "38704848+nordme@users.noreply.github.com"
+    },
+    {
+      "n": "autofix-ci[bot]",
+      "e": "114827586+autofix-ci[bot]@users.noreply.github.com"
+    }
+  ],
+  "changes": {
+    "examples/inverse/subcortical_source_space_inverse.py": {
+      "a": 176,
+      "d": 0
+    }
+  }
+}

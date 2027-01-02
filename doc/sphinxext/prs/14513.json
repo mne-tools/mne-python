@@ -1,0 +1,32 @@
+{
+  "merge_commit_sha": "048c2695abc69677a828599f8745a6e40fc6e05f",
+  "authors": [
+    {
+      "n": "Clemens Brunner",
+      "e": "4377312+cbrnr@users.noreply.github.com",
+      "l": "cbrnr"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14513.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/install/index.rst": {
+      "a": 27,
+      "d": 24
+    },
+    "mne/io/brainvision/brainvision.py": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/io/brainvision/tests/test_brainvision.py": {
+      "a": 11,
+      "d": 0
+    },
+    "pyproject.toml": {
+      "a": 1,
+      "d": 1
+    }
+  }
+}

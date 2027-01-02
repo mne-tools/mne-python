@@ -1,0 +1,52 @@
+{
+  "merge_commit_sha": "6e7041a6b22ce9f28dcc7c3b27d2301d2e5cfb50",
+  "authors": [
+    {
+      "n": "Tanveer",
+      "e": "241608206+tanveer-arch@users.noreply.github.com",
+      "l": "tanveer-arch"
+    },
+    {
+      "n": "autofix-ci[bot]",
+      "e": "114827586+autofix-ci[bot]@users.noreply.github.com"
+    },
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com"
+    }
+  ],
+  "changes": {
+    ".mailmap": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/dev/14635.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/names.inc": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/epochs.py": {
+      "a": 50,
+      "d": 2
+    },
+    "mne/event.py": {
+      "a": 16,
+      "d": 0
+    },
+    "mne/tests/test_epochs.py": {
+      "a": 43,
+      "d": 1
+    },
+    "mne/utils/mixin.py": {
+      "a": 31,
+      "d": 0
+    },
+    "tools/github_actions_download.sh": {
+      "a": 1,
+      "d": 1
+    }
+  }
+}

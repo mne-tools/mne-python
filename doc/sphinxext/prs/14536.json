@@ -1,0 +1,44 @@
+{
+  "merge_commit_sha": "c16291377bc3a6ddd33c8748e2996631763bde53",
+  "authors": [
+    {
+      "n": "mne[bot]",
+      "e": "50266005+mne-bot@users.noreply.github.com",
+      "l": "mne-bot"
+    },
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com"
+    }
+  ],
+  "changes": {
+    ".pre-commit-config.yaml": {
+      "a": 4,
+      "d": 4
+    },
+    "mne/_fiff/_digitization.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/annotations.py": {
+      "a": 6,
+      "d": 8
+    },
+    "mne/io/_preload_cache.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/io/brainvision/brainvision.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/io/curry/curry.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/io/nirx/nirx.py": {
+      "a": 1,
+      "d": 1
+    }
+  }
+}

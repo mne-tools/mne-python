@@ -116,7 +116,7 @@ def _session_date_2_meas_date(session_date, date_format):
 def _compute_robust_sizes(*, fid, data_format, recompute_n_samples):
     """Compute n_channels, n_samples, n_bytes, and event_table_position.
 
-    When recording event_table_position is computed (as accomulation). If the
+    When recording event_table_position is computed (as accumulation). If the
     file recording is large then this value overflows and ends up pointing
     somewhere else. (SEE #gh-6535)
 

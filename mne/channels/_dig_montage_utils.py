@@ -19,7 +19,9 @@ def _read_dig_montage_egi(
             "hsp, hpi, elp, point_names, fif must all be None if egi is not None"
         )
     _check_fname(fname, overwrite="read", must_exist=True)
-    defusedxml = _soft_import("defusedxml", "reading EGI montages")
+    _soft_import("defusedxml", "reading EGI montages")
+    import defusedxml.ElementTree
+
     root = defusedxml.ElementTree.parse(fname).getroot()
     ns = root.tag[root.tag.index("{") : root.tag.index("}") + 1]
     sensors = root.find(f"{ns}sensorLayout/{ns}sensors")
@@ -57,9 +59,9 @@ def _read_dig_montage_egi(
 
     return Bunch(
         # EGI stuff
-        nasion=fids["nasion"],
-        lpa=fids["lpa"],
-        rpa=fids["rpa"],
+        nasion=fids.get("nasion"),
+        lpa=fids.get("lpa"),
+        rpa=fids.get("rpa"),
         ch_pos=dig_ch_pos,
         coord_frame="unknown",
     )
@@ -67,7 +69,9 @@ def _read_dig_montage_egi(
 
 def _parse_brainvision_dig_montage(fname, scale):
     FID_NAME_MAP = {"Nasion": "nasion", "RPA": "rpa", "LPA": "lpa"}
-    defusedxml = _soft_import("defusedxml", "reading BrainVision montages")
+    _soft_import("defusedxml", "reading BrainVision montages")
+    import defusedxml.ElementTree
+
     root = defusedxml.ElementTree.parse(fname).getroot()
     sensors = root.find("CapTrakElectrodeList")
 
@@ -90,9 +94,9 @@ def _parse_brainvision_dig_montage(fname, scale):
 
     return dict(
         # BVCT stuff
-        nasion=fids["nasion"],
-        lpa=fids["lpa"],
-        rpa=fids["rpa"],
+        nasion=fids.get("nasion"),
+        lpa=fids.get("lpa"),
+        rpa=fids.get("rpa"),
         ch_pos=dig_ch_pos,
         coord_frame="unknown",
     )

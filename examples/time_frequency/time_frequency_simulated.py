@@ -43,7 +43,7 @@ info = create_info(ch_names=ch_names, sfreq=sfreq, ch_types=ch_types)
 
 n_times = 1024  # Just over 1 second epochs
 n_epochs = 40
-seed = 42
+seed = 181
 rng = np.random.default_rng(seed)
 data = rng.standard_normal((len(ch_names), n_times * n_epochs + 200))  # buffer
 
@@ -130,7 +130,7 @@ for n_cycles, time_bandwidth, ax, title in zip(
 #
 # Stockwell uses a Gaussian window to balance temporal and spectral resolution.
 # Importantly, frequency bands are phase-normalized, hence strictly comparable
-# with regard to timing, and, the input signal can be recoverd from the
+# with regard to timing, and, the input signal can be recovered from the
 # transform in a lossless way if we disregard numerical errors. In this case,
 # we control the spectral / temporal resolution by specifying different widths
 # of the gaussian window using the ``width`` parameter.

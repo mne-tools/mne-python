@@ -1,0 +1,32 @@
+{
+  "merge_commit_sha": "c2f97507924e111d0cd86f9527fdf9814f385ff7",
+  "authors": [
+    {
+      "n": "Aditya Kumar Singh",
+      "e": "176074916+ADITYASINGH1206@users.noreply.github.com",
+      "l": "ADITYASINGH1206"
+    },
+    {
+      "n": "Clemens Brunner",
+      "e": "clemens.brunner@gmail.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14580.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/names.inc": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/filter.py": {
+      "a": 36,
+      "d": 0
+    },
+    "mne/tests/test_filter.py": {
+      "a": 12,
+      "d": 0
+    }
+  }
+}

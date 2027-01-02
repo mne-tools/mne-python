@@ -36,7 +36,7 @@ raw = io.read_raw_ctf(raw_fname, preload=True)  # Take first run
 raw.resample(100)
 raw.filter(1.0, None)  # high-pass
 reject = dict(mag=5e-12)
-ica = ICA(n_components=0.95, max_iter="auto", random_state=0)
+ica = ICA(n_components=0.95, max_iter="auto", rng=97)
 ica.fit(raw, reject=reject)
 # compute correlation scores, get bad indices sorted by score
 eog_epochs = create_eog_epochs(raw, ch_name="MRT31-2908", reject=reject)
@@ -44,7 +44,7 @@ eog_inds, eog_scores = ica.find_bads_eog(eog_epochs, ch_name="MRT31-2908")
 ica.plot_scores(eog_scores, eog_inds)  # see scores the selection is based on
 ica.plot_components(eog_inds)  # view topographic sensitivity of components
 ica.exclude += eog_inds[:1]  # we saw the 2nd ECG component looked too dipolar
-ica.plot_overlay(eog_epochs.average())  # inspect artifact removal
+ica.plot_overlay(eog_epochs.average())  # inspect artifact removal on the average
 
 # %%
 # Epoch data and apply ICA.

@@ -146,6 +146,9 @@ def test_snirf_gowerlabs():
 
     assert raw._data.shape == (216, 274)
     assert raw.info["dig"][0]["coord_frame"] == FIFF.FIFFV_COORD_HEAD
+    # File stores landmark in mm, which should be converted to m
+    nasion = raw.get_montage().get_positions()["nasion"]
+    assert_allclose(nasion, [0.0888, 0.2144, 0.0218], atol=1e-4)
     assert len(raw.ch_names) == 216
     assert_allclose(raw.info["sfreq"], 10.0)
     # we don't force them to be sorted according to a naive split
@@ -247,7 +250,11 @@ def test_snirf_against_nirx():
     raw_orig = read_raw_nirx(sfnirs_homer_103_wShort_original, preload=True)
 
     # Check annotations are the same
-    assert_allclose(raw_homer.annotations.onset, raw_orig.annotations.onset)
+    # Homer file starts at 1 / sfreq instead of 0 like the original
+    assert_allclose(
+        raw_homer.annotations.onset + 1 / raw_homer.info["sfreq"],
+        raw_orig.annotations.onset,
+    )
     assert_allclose(
         [float(d) for d in raw_homer.annotations.description],
         [float(d) for d in raw_orig.annotations.description],
@@ -306,6 +313,18 @@ def test_snirf_nonstandard(tmp_path):
 
     with h5py.File(fname, "r+") as f:
         f.create_dataset("nirs/metaDataTags/MNE_coordFrame", data=[1])
+        # UTC offset
+        del f["nirs/metaDataTags/MeasurementDate"]
+        del f["nirs/metaDataTags/MeasurementTime"]
+        f["nirs/metaDataTags/MeasurementDate"] = [b"2023-11-22"]
+        f["nirs/metaDataTags/MeasurementTime"] = [b"14:19:51.0+01:00"]
+    raw = read_raw_snirf(fname)
+    want = datetime.datetime(2023, 11, 22, 13, 19, 51, tzinfo=datetime.UTC)
+    assert raw.info["meas_date"] == want
+    # UTC offset without fractional seconds
+    with h5py.File(fname, "r+") as f:
+        f["nirs/metaDataTags/MeasurementTime"][0] = b"14:19:51+01:00"
+    assert read_raw_snirf(fname).info["meas_date"] == want
 
 
 @requires_testing_data
@@ -534,8 +553,8 @@ def test_snirf_kernel_basic(kind, shape, fname):
     assert np.sum(bad_nans) == 0
 
     assert len(raw.annotations.description) == 8
-    assert raw.annotations.onset[0] == 4.988107
-    assert raw.annotations.onset[1] == 5.988107
+    assert raw.annotations.onset[0] == 4.988107204437256
+    assert raw.annotations.onset[1] == 5.988107204437256
     assert raw.annotations.description[0] == "StartBlock"
     assert raw.annotations.description[1] == "StartTrial"
 
@@ -707,11 +726,88 @@ def test_get_dataunit_scaling():
     # Non-standard lowercase liter
     assert _get_dataunit_scaling("mol/l") == 1.0
     assert _get_dataunit_scaling("mmol/l") == 1e-3
-    # Empty string default
+    # Missing or arbitrary units leave the data unscaled.
     assert _get_dataunit_scaling("") == 1.0
+    assert _get_dataunit_scaling("A.U.") == 1.0
+    assert _get_dataunit_scaling("a.u.") == 1.0
     # Unsupported unit
     with pytest.raises(RuntimeError, match="not supported"):
         _get_dataunit_scaling("bad_unit")
+
+
+@pytest.mark.parametrize(
+    "labels, ch_names, ch_types",
+    [
+        (["HbO", "HbR"], ["S1_D1 hbo", "S1_D1 hbr"], ["hbo", "hbr"]),
+        (
+            ["HbO", "HbR", "HbT"],
+            ["S1_D1 hbo", "S1_D1 hbr", "S1_D1 HbT"],
+            ["hbo", "hbr", "misc"],
+        ),
+        (["StO2"], ["S1_D1 StO2"], ["misc"]),
+    ],
+)
+def test_snirf_processed_labels(tmp_path, labels, ch_names, ch_types):
+    """Test reading processed data without wavelengths or an MNE channel type."""
+    fname = tmp_path / "processed.snirf"
+    data = np.arange(10.0 * len(labels)).reshape(10, -1)
+    with h5py.File(fname, "w") as f:
+        for key, val in dict(SubjectID=b"0", TimeUnit=b"s", LengthUnit=b"m").items():
+            f[f"nirs/metaDataTags/{key}"] = val
+        f["nirs/probe/sourcePos3D"] = np.zeros((1, 3))
+        f["nirs/probe/detectorPos3D"] = np.full((1, 3), 0.03)
+        f["nirs/data1/dataTimeSeries"] = data
+        f["nirs/data1/time"] = np.arange(10) / 10.0
+        for ii, label in enumerate(labels, 1):
+            ml = f.create_group(f"nirs/data1/measurementList{ii}")
+            ml["sourceIndex"] = 1
+            ml["detectorIndex"] = 1
+            ml["dataType"] = 99999
+            ml["dataTypeLabel"] = label.encode()
+    ctx = nullcontext()
+    if "misc" in ch_types:
+        ctx = pytest.warns(RuntimeWarning, match="will be read as misc")
+    with ctx:
+        raw = read_raw_snirf(fname, preload=True)
+    assert raw.ch_names == ch_names
+    assert raw.get_channel_types() == ch_types
+    assert_allclose(raw.get_data(), data.T)
+    # optical density still needs its wavelengths
+    with h5py.File(fname, "r+") as f:
+        del f["nirs/data1/measurementList1/dataTypeLabel"]
+        f["nirs/data1/measurementList1/dataTypeLabel"] = b"dOD"
+    with pytest.raises(RuntimeError, match="at least two wavelengths"):
+        read_raw_snirf(fname)
+
+
+def test_snirf_processed_mixed_dataunits(tmp_path):
+    """Test that dataUnit scaling is per channel for processed SNIRF data."""
+    fname = tmp_path / "mixed_units.snirf"
+    labels = ["StO2", "HbO", "HbR", "HbT"]  # StO2 first on purpose
+    units = ["%", "uM", "uM", "uM"]
+    data = np.arange(10.0 * len(labels)).reshape(10, -1) + 10.0
+    with h5py.File(fname, "w") as f:
+        for key, val in dict(SubjectID=b"0", TimeUnit=b"ms", LengthUnit=b"m").items():
+            f[f"nirs/metaDataTags/{key}"] = val
+        f["nirs/probe/sourcePos3D"] = np.zeros((1, 3))
+        f["nirs/probe/detectorPos3D"] = np.full((1, 3), 0.03)
+        f["nirs/data1/dataTimeSeries"] = data
+        f["nirs/data1/time"] = [5000.0, 100.0]  # start and spacing (ms)
+        f["nirs/stim1/name"] = "A"
+        f["nirs/stim1/data"] = [[5.3, 1.0, 1.0]]  # onset in s, from the time origin
+        for ii, (label, unit) in enumerate(zip(labels, units), 1):
+            ml = f.create_group(f"nirs/data1/measurementList{ii}")
+            ml["sourceIndex"] = 1
+            ml["detectorIndex"] = 1
+            ml["dataType"] = 99999
+            ml["dataTypeLabel"] = label.encode()
+            ml["dataUnit"] = unit.encode()
+    with pytest.warns(RuntimeWarning, match="will be read as misc"):
+        raw = read_raw_snirf(fname, preload=True)
+    assert raw.get_channel_types() == ["misc", "hbo", "hbr", "misc"]
+    want = data.T * np.array([1.0, 1e-6, 1e-6, 1e-6])[:, np.newaxis]
+    assert_allclose(raw.get_data(), want)
+    assert_allclose(raw.annotations.onset, [0.3])  # relative to the first sample
 
 
 @requires_testing_data

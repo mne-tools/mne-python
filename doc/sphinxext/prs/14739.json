@@ -1,0 +1,24 @@
+{
+  "merge_commit_sha": "e44cd2812b907d3a4b708c32f14c8018bba10d30",
+  "authors": [
+    {
+      "n": "Vivin Anitha Thambidurai",
+      "e": "268003027+VivinAT04@users.noreply.github.com",
+      "l": "VivinAT04"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14739.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/viz/tests/test_topo.py": {
+      "a": 26,
+      "d": 2
+    },
+    "mne/viz/topo.py": {
+      "a": 13,
+      "d": 9
+    }
+  }
+}

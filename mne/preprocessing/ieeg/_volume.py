@@ -6,11 +6,22 @@ import numpy as np
 
 from ...channels import DigMontage, make_dig_montage
 from ...surface import _voxel_neighbors
-from ...transforms import Transform, _frame_to_str, apply_trans
-from ...utils import _check_option, _pl, _require_version, _validate_type, verbose, warn
+from ...transforms import (
+    _apply_volume_registration_to_points,
+    _frame_to_str,
+    apply_trans,
+)
+from ...utils import (
+    _check_option,
+    _pl,
+    _require_version,
+    _validate_type,
+    verbose_static,
+    warn,
+)
 
 
-@verbose
+@verbose_static("moving", "static", "reg_affine", "sdr_morph")
 def warp_montage(montage, moving, static, reg_affine, sdr_morph, verbose=None):
     """Warp a montage to a template with image volumes using SDR.
 
@@ -21,19 +32,28 @@ def warp_montage(montage, moving, static, reg_affine, sdr_morph, verbose=None):
     ----------
     montage : instance of mne.channels.DigMontage
         The montage object containing the channels.
-    %(moving)s
-    %(static)s
-    %(reg_affine)s
-    %(sdr_morph)s
-    %(verbose)s
+    moving : instance of SpatialImage
+        The image to morph ("from" volume).
+    static : instance of SpatialImage
+        The image to align with ("to" volume).
+    reg_affine : ndarray of float, shape (4, 4)
+        The affine that registers one volume to another.
+    sdr_morph : instance of dipy.align.DiffeomorphicMap
+        The class that applies the symmetric diffeomorphic registration
+        (SDR) morph.
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
     montage_warped : mne.channels.DigMontage
         The modified montage object containing the channels.
     """
-    _require_version("nibabel", "warp montage", "2.1.0")
-    _require_version("dipy", "warping points using SDR", "1.6.0")
+    _require_version("nibabel", "warp montage")
+    _require_version("dipy", "warping points using SDR")
 
     from dipy.align.imwarp import DiffeomorphicMap
     from nibabel import MGHImage
@@ -46,8 +66,8 @@ def warp_montage(montage, moving, static, reg_affine, sdr_morph, verbose=None):
     _validate_type(sdr_morph, (DiffeomorphicMap, None), "sdr_morph")
     _validate_type(montage, DigMontage, "montage")
 
-    moving_mgh = MGHImage(np.array(moving.dataobj).astype(np.float32), moving.affine)
-    static_mgh = MGHImage(np.array(static.dataobj).astype(np.float32), static.affine)
+    moving_mgh = MGHImage(np.asarray(moving.dataobj).astype(np.float32), moving.affine)
+    static_mgh = MGHImage(np.asarray(static.dataobj).astype(np.float32), static.affine)
     del moving, static
 
     # get montage channel coordinates
@@ -66,33 +86,9 @@ def warp_montage(montage, moving, static, reg_affine, sdr_morph, verbose=None):
     ch_names = list(ch_dict["ch_pos"].keys())
     ch_coords = np.array([ch_dict["ch_pos"][name] for name in ch_names])
 
-    ch_coords = apply_trans(  # convert to moving voxel space
-        np.linalg.inv(moving_mgh.header.get_vox2ras_tkr()), ch_coords * 1000
+    ch_coords = _apply_volume_registration_to_points(
+        ch_coords, moving_mgh, static_mgh, reg_affine, sdr_morph
     )
-    # next, to moving scanner RAS
-    ch_coords = apply_trans(moving_mgh.header.get_vox2ras(), ch_coords)
-
-    # now, apply reg_affine
-    ch_coords = apply_trans(
-        Transform(  # to static ras
-            fro="ras", to="ras", trans=np.linalg.inv(reg_affine)
-        ),
-        ch_coords,
-    )
-
-    # now, apply SDR morph
-    if sdr_morph is not None:
-        ch_coords = sdr_morph.transform_points(
-            ch_coords,
-            coord2world=sdr_morph.domain_grid2world,
-            world2coord=sdr_morph.domain_world2grid,
-        )
-
-    # back to voxels but now for the static image
-    ch_coords = apply_trans(np.linalg.inv(static_mgh.header.get_vox2ras()), ch_coords)
-
-    # finally, back to surface RAS
-    ch_coords = apply_trans(static_mgh.header.get_vox2ras_tkr(), ch_coords) / 1000
 
     # make warped montage
     montage_warped = make_dig_montage(dict(zip(ch_names, ch_coords)), coord_frame="mri")
@@ -103,7 +99,7 @@ def _warn_missing_chs(info, dig_image, after_warp=False):
     """Warn that channels are missing."""
     # ensure that each electrode contact was marked in at least one voxel
     missing = set(np.arange(1, len(info.ch_names) + 1)).difference(
-        set(np.unique(np.array(dig_image.dataobj)))
+        set(np.unique(np.asarray(dig_image.dataobj)))
     )
     missing_ch = [info.ch_names[idx - 1] for idx in missing]
     if missing_ch:
@@ -114,7 +110,7 @@ def _warn_missing_chs(info, dig_image, after_warp=False):
         )
 
 
-@verbose
+@verbose_static()
 def make_montage_volume(
     montage,
     base_image,
@@ -152,7 +148,11 @@ def make_montage_volume(
     use_min : bool
         Whether to hypointensities in the volume as channel locations.
         Default False uses hyperintensities.
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -161,7 +161,7 @@ def make_montage_volume(
         corresponding to the index of the channel. The background
         is 0s and this index starts at 1.
     """
-    _require_version("nibabel", "montage volume", "2.1.0")
+    _require_version("nibabel", "montage volume")
     import nibabel as nib
 
     _validate_type(montage, DigMontage, "montage")
@@ -178,7 +178,7 @@ def make_montage_volume(
         base_image = nib.load(base_image)
 
     base_image_mgh = nib.MGHImage(
-        np.array(base_image.dataobj).astype(np.float32), base_image.affine
+        np.asarray(base_image.dataobj).astype(np.float32), base_image.affine
     )
     del base_image
 

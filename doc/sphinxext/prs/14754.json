@@ -1,0 +1,32 @@
+{
+  "merge_commit_sha": "72c66ddb07a82c7f44c2811ce09e4adae09216fe",
+  "authors": [
+    {
+      "n": "Stefan Appelhoff",
+      "e": "stefan.appelhoff@mailbox.org",
+      "l": "sappelhoff"
+    },
+    {
+      "n": "autofix-ci[bot]",
+      "e": "114827586+autofix-ci[bot]@users.noreply.github.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14754.newfeature.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/evoked.py": {
+      "a": 2,
+      "d": 4
+    },
+    "mne/viz/evoked.py": {
+      "a": 4,
+      "d": 3
+    },
+    "mne/viz/tests/test_evoked.py": {
+      "a": 2,
+      "d": 0
+    }
+  }
+}

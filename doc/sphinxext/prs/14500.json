@@ -1,0 +1,24 @@
+{
+  "merge_commit_sha": "eff9c94b9d9749340f81dea298993c7437d15bf7",
+  "authors": [
+    {
+      "n": "Ishaan Maheshwari",
+      "e": "145560898+ishaaaan17@users.noreply.github.com",
+      "l": "ishaaaan17"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14500.bugfix.rst": {
+      "a": 2,
+      "d": 0
+    },
+    "mne/io/base.py": {
+      "a": 11,
+      "d": 0
+    },
+    "mne/tests/test_annotations.py": {
+      "a": 14,
+      "d": 0
+    }
+  }
+}

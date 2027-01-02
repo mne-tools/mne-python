@@ -11,12 +11,15 @@ https://www.sphinx-doc.org/en/master/usage/configuration.html
 
 import faulthandler
 import os
+import re
 import subprocess
 import sys
-from datetime import datetime, timezone
+import tomllib
+from datetime import UTC, datetime
 from importlib.metadata import metadata
 from pathlib import Path
 
+import jinja2
 import matplotlib
 import sphinx
 from intersphinx_registry import get_intersphinx_mapping
@@ -53,12 +56,17 @@ curpath = Path(__file__).parent.resolve(strict=True)
 sys.path.append(str(curpath / "sphinxext"))
 
 from credit_tools import generate_credit_rst  # noqa: E402
-from mne_doc_utils import report_scraper, reset_warnings, sphinx_logger  # noqa: E402
+from mne_doc_utils import (  # noqa: E402
+    check_links,
+    report_scraper,
+    reset_warnings,
+    sphinx_logger,
+)
 
 # -- Project information -----------------------------------------------------
 
 project = "MNE"
-td = datetime.now(tz=timezone.utc)
+td = datetime.now(tz=UTC)
 
 # We need to triage which date type we use so that incremental builds work
 # (Sphinx looks at variable changes and rewrites all files if some change)
@@ -106,6 +114,7 @@ extensions = [
     "sphinx.ext.coverage",
     "sphinx.ext.doctest",
     "sphinx.ext.graphviz",
+    "sphinx.ext.imgconverter",  # SVG -> PNG for builders that need it (latex)
     "sphinx.ext.intersphinx",
     "sphinx.ext.linkcode",
     "sphinx.ext.mathjax",
@@ -129,6 +138,7 @@ extensions = [
     "unit_role",
     "related_software",
     "directive_formatting",
+    "ci_overview",
 ]
 
 # Add any paths that contain templates here, relative to this directory.
@@ -139,7 +149,13 @@ templates_path = ["_templates"]
 # This pattern also affects html_static_path and html_extra_path.
 
 # NB: changes here should also be made to the linkcheck target in the Makefile
-exclude_patterns = ["_includes", "changes/dev"]
+exclude_patterns = [
+    "_includes",
+    "changes/dev",
+    "jupyterlite_contents",
+    "_contents",  # where jupyterlite-sphinx stages what it mounts
+    "pypi",
+]
 
 # The suffix of source filenames.
 source_suffix = ".rst"
@@ -214,6 +230,7 @@ numpydoc_xref_aliases = {
     "path-like": ":term:`path-like`",
     "array-like": ":term:`array_like <numpy:array_like>`",
     "Path": ":class:`python:pathlib.Path`",
+    "Sequence": ":class:`python:collections.abc.Sequence`",
     "bool": ":ref:`bool <python:typebool>`",
     # Matplotlib
     "colormap": ":ref:`colormap <matplotlib:colormaps>`",
@@ -240,6 +257,7 @@ numpydoc_xref_aliases = {
     "SourceSpaces": "mne.SourceSpaces",
     "Epochs": "mne.Epochs",
     "Layout": "mne.channels.Layout",
+    "InterpolationData": "mne.channels.InterpolationData",
     "EvokedArray": "mne.EvokedArray",
     "BiHemiLabel": "mne.BiHemiLabel",
     "AverageTFR": "mne.time_frequency.AverageTFR",
@@ -315,11 +333,13 @@ numpydoc_xref_aliases = {
     "RawNicolet": "mne.io.Raw",
     "RawNihon": "mne.io.Raw",
     "RawNSX": "mne.io.Raw",
+    "RawNWB": "mne.io.Raw",
     "RawMEF": "mne.io.Raw",
     "RawNIRX": "mne.io.Raw",
     "RawPersyst": "mne.io.Raw",
     "RawSNIRF": "mne.io.Raw",
     "Calibration": "mne.preprocessing.eyetracking.Calibration",
+    "ClusterResult": "mne.stats.ClusterResult",
     # dipy
     "dipy.align.AffineMap": "dipy.align.imaffine.AffineMap",
     "dipy.align.DiffeomorphicMap": "dipy.align.imwarp.DiffeomorphicMap",
@@ -342,7 +362,8 @@ numpydoc_xref_ignore = {
     "the",
     "with",
     "length",
-    "pair",
+    "key-value",
+    "pairs",
     "matplotlib",
     "optional",
     "kwargs",
@@ -436,6 +457,7 @@ numpydoc_xref_ignore = {
     "_Renderer",
     "n_triangles",
     "CoregistrationUI",
+    "DipoleFitUI",
     "mne_qt_browser.figure.MNEQtBrowser",
     # pooch, since its website is unreliable and users will rarely need the links
     "pooch.Unzip",
@@ -443,17 +465,11 @@ numpydoc_xref_ignore = {
     "pooch.HTTPDownloader",
 }
 numpydoc_validate = True
-try:
-    import tomllib
-    # TODO VERSION: Can be removed once Python 3.11 is required
-except Exception:
-    pass
-else:
-    pyproject_path = Path(__file__).parent.parent / "pyproject.toml"
-    pyproject = tomllib.loads(pyproject_path.read_text("utf-8"))
-    pyproject_nv = pyproject["tool"]["numpydoc_validation"]
-    numpydoc_validation_checks = set(pyproject_nv["checks"])
-    numpydoc_validation_exclude = set(pyproject_nv["exclude"])
+pyproject_path = Path(__file__).parent.parent / "pyproject.toml"
+pyproject = tomllib.loads(pyproject_path.read_text("utf-8"))
+pyproject_nv = pyproject["tool"]["numpydoc_validation"]
+numpydoc_validation_checks = set(pyproject_nv["checks"])
+numpydoc_validation_exclude = set(pyproject_nv["exclude"])
 
 
 # -- Sphinx-gallery configuration --------------------------------------------
@@ -481,6 +497,23 @@ if sys.platform.startswith("win"):
         compress_images = ()
 
 sphinx_gallery_parallel = int(os.getenv("MNE_DOC_BUILD_N_JOBS", "1"))
+# `make html` turns the JupyterLite site on, as do [circle front] and
+# [circle lite] on CircleCI; other pattern and noplot builds leave it off.
+build_jupyterlite = os.getenv("MNE_DOC_BUILD_JUPYTERLITE", "0") == "1"
+if build_jupyterlite:
+    from build_lite_wheel import build_wheel, find_wheels  # noqa: E402
+
+    extensions.append("jupyterlite_sphinx")
+    # the two gallery folders rather than their parent: jupyterlite-sphinx
+    # mounts each folder listed here under its own name, and the badges
+    # sphinx-gallery writes link to auto_*/... at the root
+    jupyterlite_contents = ["jupyterlite_contents/auto_*"]
+    jupyterlite_bind_ipynb_suffix = False
+    # bakes the browser's extra packages into the Pyodide lock at build time
+    jupyterlite_config = "jupyter_lite_config.py"
+    # `make html` builds the wheel first; this is for a bare sphinx-build
+    find_wheels() or build_wheel()
+
 sphinx_gallery_conf = {
     "doc_module": ("mne",),
     "reference_url": dict(mne=None),
@@ -566,8 +599,8 @@ sphinx_gallery_conf = {
         ".*plot_sensors()|.*rename_channels()|"
         ".*reorder_channels()|.*savgol_filter()|"
         ".*set_eeg_reference()|.*set_channel_types()|"
-        ".*set_meas_date()|.*set_montage()|.*shift_time()|"
-        ".*time_as_index()|.*to_data_frame()|"
+        ".*set_head_sphere()|.*set_meas_date()|.*set_montage()|"
+        ".*shift_time()|.*time_as_index()|.*to_data_frame()|"
         # dictionary inherited
         ".*clear()|.*fromkeys()|.*get()|.*items()|"
         ".*keys()|.*pop()|.*popitem()|.*setdefault()|"
@@ -582,7 +615,201 @@ sphinx_gallery_conf = {
     "copyfile_regex": r".*index\.rst",  # allow custom index.rst files
     "parallel": sphinx_gallery_parallel,
 }
+if build_jupyterlite:
+    sphinx_gallery_conf["jupyterlite"] = {
+        "use_jupyter_lab": True,
+        "jupyterlite_contents": "jupyterlite_contents",
+        # a dotted path rather than the function: sphinx_gallery_conf has to
+        # stay JSON-serializable, so sphinx-gallery imports it itself
+        "notebook_modification_function": (
+            "jupyterlite_cell_notes.note_unrunnable_cells"
+        ),
+    }
 assert is_serializable(sphinx_gallery_conf)
+
+# ---------------------------------------------------------------------------
+# Drop the "Open in JupyterLite" launch badge from gallery pages whose
+# notebooks cannot run in the browser kernel at all: they need the R runtime
+# (rpy2), a compiled package Pyodide does not ship (antio), or multi-GB
+# datasets that cannot be bundled/slimmed. sphinx-gallery adds the badge to
+# every example unconditionally, so strip_lite_badge below removes it from
+# these pages' reST as Sphinx reads it. This only removes the badge/link; the
+# notebook source is untouched (no in-code guard). Files that merely need data
+# bundled, a pure-Python package installed, or pyvista 3D are NOT listed here
+# (they are fixable, not impossible).
+JUPYTERLITE_EXCLUDE = (
+    # Tier 1, impossible: R runtime / compiled package / huge single dataset
+    "examples/stats/r_interop.py",  # rpy2 -> needs the R runtime
+    "examples/io/read_impedances.py",  # antio (compiled, not in Pyodide)
+    "examples/decoding/decoding_rsa.py",  # visual_92_categories ~6 GB
+    "examples/decoding/decoding_spoc_CMC.py",  # fieldtrip_cmc ~700 MB
+    "examples/decoding/ssd_spatial_filters.py",  # fieldtrip_cmc ~700 MB
+    # Tier 2: multi-GB datasets (brainstorm / spm_face / opm / hf_sef)
+    "examples/datasets/brainstorm_data.py",
+    "examples/datasets/hf_sef_data.py",
+    "examples/datasets/opm_data.py",
+    "examples/datasets/spm_faces_dataset.py",
+    "examples/preprocessing/movement_detection.py",
+    "examples/preprocessing/muscle_detection.py",
+    "examples/preprocessing/otp.py",
+    "examples/time_frequency/source_power_spectrum_opm.py",
+    "examples/visualization/evoked_arrowmap.py",
+    "examples/visualization/meg_sensors.py",
+    "tutorials/inverse/80_brainstorm_phantom_elekta.py",
+    "tutorials/inverse/85_brainstorm_phantom_ctf.py",
+    "tutorials/io/60_ctf_bst_auditory.py",
+    "tutorials/preprocessing/80_opm_processing.py",
+    # Tier 3: several blockers each, none of them worth clearing on its own
+    # the volume inverse is ~178 MB and volume source estimates are not
+    # rendered in the browser
+    "examples/inverse/compute_mne_inverse_volume.py",
+    # needs aseg.mgz and the mixed source space, and calls src.plot(), which
+    # is the 3D SourceSpaces view
+    "examples/inverse/mixed_source_space_inverse.py",
+    # nilearn.datasets.load_mni152_template() downloads a template at runtime,
+    # which the browser blocks (CORS)
+    "tutorials/inverse/20_dipole_fit.py",
+    # make_field_map(upsampling=2) subdivides the helmet mesh through VTK, and
+    # plot_field needs the interactive viewer that the browser renderer skips
+    "examples/visualization/mne_helmet.py",
+    # Tier 4: mne.viz.Brain features the browser renderer lacks (see the TODOs
+    # in mne/viz/_brain/_brain.py). Brain itself draws (one view, with the time
+    # viewer), and the fNIRS tutorials and 50_background_freesurfer_mne run
+    # in full, but these lean on add_annotation's hover callback,
+    # brain.screenshot, legends, silhouettes or the flatmap, so most of their
+    # cells fail.
+    "examples/visualization/brain.py",
+    "examples/visualization/parcellation.py",
+    "tutorials/clinical/20_seeg.py",
+    "tutorials/forward/10_background_freesurfer.py",
+    "tutorials/inverse/60_visualize_stc.py",
+    # hemi="split" or several views, which are subplots
+    "examples/inverse/source_space_snr.py",
+    "examples/simulation/simulated_raw_data_using_subject_anatomy.py",
+    "tutorials/intro/10_overview.py",
+    "tutorials/machine-learning/50_decoding.py",
+    "tutorials/simulation/70_point_spread.py",
+    # vector source estimates draw glyphs through a VTK mapper
+    "examples/inverse/vector_mne_solution.py",
+    "tutorials/inverse/35_dipole_orientations.py",
+    # volume source estimates need volume rendering
+    "examples/inverse/psf_volume.py",
+    # the time label is updated through the VTK text actor
+    "tutorials/stats-source-space/20_cluster_1samp_spatiotemporal.py",
+    "tutorials/stats-source-space/30_cluster_ftest_spatiotemporal.py",
+    # brain.screenshot
+    "tutorials/stats-source-space/60_cluster_rmANOVA_spatiotemporal.py",
+    # plot_evoked_field draws contours
+    "tutorials/visualization/20_ui_events.py",
+    # Tier 5: one-off blockers with no browser path
+    # plot_field needs the interactive viewer
+    "tutorials/evoked/20_visualize_evoked.py",
+    # the three-layer BEM solution alone is 237 MB
+    "examples/inverse/multi_dipole_model.py",
+    # openneuro fetches the recording at runtime, which the browser blocks
+    "examples/preprocessing/esg_rm_heart_artefact_pcaobs.py",
+    # physionet.org is not CORS-enabled and the dataset is not on the CI box
+    "tutorials/clinical/60_sleep.py",
+    # the 4D/BTi phantom dataset is not among the ones CI downloads
+    "tutorials/inverse/90_phantom_4DBTi.py",
+    # needs mne_bids as well as the epilepsy_ecog dataset and 3D sensor views
+    "tutorials/clinical/30_ecog.py",
+    # Tier 6: fetch_fsaverage. _manifest_check_download only skips the
+    # download when every one of its ~190 manifest entries is already present,
+    # so fsaverage cannot be part-bundled, and MNE-sample-data ships no
+    # fsaverage/bem at all. The volume forward and inverse these two want are
+    # 187 MB and 360 MB on top of that.
+    "examples/inverse/morph_volume_stc.py",
+    "tutorials/inverse/50_beamformer_lcmv.py",
+    "examples/visualization/montage.py",
+    # same, plus fetch_infant_template downloads a second template
+    "tutorials/forward/35_eeg_no_mri.py",
+    # snapshot_brain_montage needs a real 3D window to read pixels back from
+    "examples/visualization/3d_to_2d.py",
+    # the three-layer BEM solution is 237 MB, and T1_electrodes.mgz would pull
+    # in the misc dataset's MRI as well
+    "tutorials/inverse/70_eeg_mri_coords.py",
+    # mne_bids is not installable in the browser kernel
+    "tutorials/inverse/95_phantom_KIT.py",
+    # Tier 7: served size. The mne-data Pages site is capped at 1 GB, so a
+    # dataset that only one or two pages read has to earn its place; these
+    # did not. Restoring a page means adding what it reads to mne-data's
+    # gh-pages branch (under lite/).
+    # somato: 404 MB (the raw alone is 344 MB) for six pages
+    "examples/inverse/dics_epochs.py",
+    "examples/inverse/dics_source_power.py",
+    "examples/inverse/evoked_ers_source_power.py",
+    "examples/inverse/multidict_reweighted_tfmxne.py",
+    "examples/time_frequency/time_frequency_global_field_power.py",
+    "tutorials/time-freq/20_sensors_time_frequency.py",
+    # the .mff EEG recording is a 133 MB folder, for one page
+    "tutorials/preprocessing/90_eyetracking_data.py",
+    # ERP-CORE: 118 MB for two pages
+    "examples/preprocessing/epochs_metadata.py",
+    "tutorials/epochs/40_autogenerate_metadata.py",
+    # refmeg_noise: 93 MB for one page
+    "examples/preprocessing/find_ref_artifacts.py",
+    # testing: the SSS movement recording (38 MB) and EEGLAB folder (34 MB),
+    # two pages each
+    "tutorials/preprocessing/59_head_positions.py",
+    "tutorials/preprocessing/60_maxwell_filtering_sss.py",
+    "tutorials/intro/20_events_from_raw.py",
+    "examples/visualization/roi_erpimage_by_rt.py",
+    # single recordings of 379 MB and 251 MB, too big to serve from mne-data
+    "examples/datasets/kernel_phantom.py",
+    "examples/io/elekta_epochs.py",
+    # These want EEGBCI runs 1 and 2, which tools/circleci_download.sh never
+    # fetches (it takes subject 1 runs 3/6/10/14 and run 3 for subjects 2-4),
+    # so the data is not on the machine that builds the docs. eeg_bridging
+    # alone would need run 1 for ten subjects.
+    "examples/visualization/onionskin.py",
+    "examples/preprocessing/muscle_ica.py",
+    "examples/preprocessing/eeg_bridging.py",
+    # These read a 3D scene back as pixels, and vtk.js cannot hand a
+    # framebuffer back to Python. Both Report tutorials build their figures by
+    # screenshotting (Report._itv calls backend._take_3d_screenshot), and
+    # 70_report additionally round-trips a report through HDF5.
+    "tutorials/intro/70_report.py",
+    "tutorials/preprocessing/14_quality_control_report.py",
+    # 10_publication_figure is about cropping the white margins off
+    # brain.screenshot(), so without a real screenshot there is no tutorial
+    # left; browser brain.screenshot() raises rather than return a blank image.
+    "tutorials/visualization/10_publication_figure.py",
+    # The whole page drives mne.gui.dipolefit and narrates one GUI window as
+    # its state evolves. The vtk.js renderer draws without a picker, so there
+    # is nothing for those clicks to hit; that is also why 20_source_alignment
+    # carries a cell note for mne.gui.coregistration. Here it is the entire
+    # tutorial rather than one cell, so it is excluded instead.
+    "tutorials/inverse/21_interactive_dipole_fit.py",
+)
+
+_LITE_EXCLUDED_DOCS = {f"auto_{_ex.removesuffix('.py')}" for _ex in JUPYTERLITE_EXCLUDE}
+# the badge container and its indented body, inside the gallery footer
+_LITE_BADGE_RE = re.compile(r"\n {4}\.\. container:: lite-badge\n(?:\n| {6}[^\n]*\n)*")
+
+
+def strip_lite_badge(app, docname, source):
+    """Remove the JupyterLite badge from the pages in JUPYTERLITE_EXCLUDE.
+
+    Done at source-read rather than by wrapping sphinx-gallery's badge
+    generator: a parallel gallery build runs that in worker processes, which
+    never see a patch made here.
+    """
+    if docname in _LITE_EXCLUDED_DOCS:
+        source[0] = _LITE_BADGE_RE.sub("\n", source[0])
+
+
+def lite_contents_at_root(app, config):
+    """Drop the jupyterlite_contents folder sphinx-gallery appends at config-inited.
+
+    Mounted as a folder it would put the notebooks at
+    jupyterlite_contents/auto_*/... while the badges link to auto_*/...; the
+    jupyterlite_contents/auto_* entry set above lists the gallery folders
+    themselves, which land at the root.
+    """
+    config.jupyterlite_contents = ["jupyterlite_contents/auto_*"]
+
+
 # Files were renamed from plot_* with:
 # find . -type f -name 'plot_*.py' -exec sh -c 'x="{}"; xn=`basename "${x}"`; git mv "$x" `dirname "${x}"`/${xn:5}' \;  # noqa
 
@@ -632,6 +859,18 @@ def fix_sklearn_inherited_docstrings(app, what, name, obj, options, lines):
         lines.insert(loc, "")
         lines.insert(loc, ".. default-role:: autolink")
         lines.insert(loc, "")
+
+
+def link_base_class_attrs(app, what, name, obj, options, lines):
+    """Point numpydoc attribute links of member-less base classes to a subclass."""
+    subclasses = {"mne.io.BaseRaw": "mne.io.Raw", "mne.BaseEpochs": "mne.Epochs"}
+    if what != "class" or name not in subclasses:
+        return
+    # numpydoc>=1.11 emits `.attr`, which fuzzy-matches every class with that attr
+    lines[:] = [
+        re.sub(r":obj:`(\w+) <\.?\1>`", rf":obj:`\1 <{subclasses[name]}.\1>`", line)
+        for line in lines
+    ]
 
 
 # -- Other extension configuration -------------------------------------------
@@ -684,9 +923,10 @@ linkcheck_ignore = [  # will be compiled to regex
     "https://www.mq.edu.au/",
     "https://www.biorxiv.org/content/10.1101/",  # biorxiv.org
     "https://www.researchgate.net/profile/",
+    "https://scholar.google.com/citations",
+    "https://www.anaconda.com/blog/",
     "https://www.intel.com/content/www/us/en/developer/tools/oneapi/onemkl.html",
-    r"https://scholar.google.com/scholar\?cites=12188330066413208874&as_ylo=2014",
-    r"https://scholar.google.com/scholar\?cites=1521584321377182930&as_ylo=2013",
+    r"https://openalex.org/works\?filter=cites:",  # doc/documentation/cited.rst
     "https://www.research.chop.edu/imaging",
     "http://prdownloads.sourceforge.net/optipng",
     "https://sourceforge.net/projects/aespa/files/",
@@ -696,6 +936,10 @@ linkcheck_ignore = [  # will be compiled to regex
     "https://www.mathworks.com/products/compiler/matlab-runtime.html",
     "https://medicine.umich.edu/dept/khri/ross-maddox-phd",
     "http://blog.kaggle.com/2015/08/12/july-2015-scripts-of-the-week",
+    "https://research.aalto.fi/",  # Cloudflare challenge
+    "https://orcid.org/",  # Cloudflare challenge
+    # 455 Client Error from CI only
+    "https://milanrybar.cz",
     # 500 server error
     "https://openwetware.org/wiki/Beauchamp:FreeSurfer",
     # 503 Server error
@@ -705,12 +949,14 @@ linkcheck_ignore = [  # will be compiled to regex
     "https://www.cea.fr",
     "http://www.humanconnectome.org/data",
     "https://www.mail-archive.com/freesurfer@nmr.mgh.harvard.edu",
-    "https://surfer.nmr.mgh.harvard.edu/fswiki/mri_normalize",
+    "https://surfer.nmr.mgh.harvard.edu/fswiki/",
     "https://launchpad.net",
+    "https://labeling.ucsd.edu/",
     # Max retries exceeded
     "https://doi.org/10.7488/ds/1556",
     "https://datashare.is.ed.ac.uk/handle/10283",
     "https://imaging.mrc-cbu.cam.ac.uk/imaging/MniTalairach",
+    "https://mailman.science.ru.nl/",
     "https://www.nyu.edu/",
     # Too slow
     "https://speakerdeck.com/dengemann/",
@@ -727,13 +973,13 @@ linkcheck_ignore = [  # will be compiled to regex
     "https://megcore.nih.gov/index.php/Staff",
     # Not rendered by linkcheck builder
     r"ides\.html",
-    # Sponsors not rendered properly by linkcheck builder
-    "{{inst.url}}",
+    # GitHub rate-limits linkcheck (~2200 links, mostly our own issues and PRs)
+    "https://github.com/",
 ]
 linkcheck_anchors = False  # saves a bit of time
 linkcheck_timeout = 15  # some can be quite slow
 linkcheck_retries = 3
-linkcheck_report_timeouts_as_broken = False
+linkcheck_report_timeouts_as_broken = True  # only "broken" links get retried
 
 # autodoc / autosummary
 autosummary_generate = True
@@ -775,12 +1021,6 @@ nitpick_ignore_regex = [
     ("py:.*", r"mne\.io\..*\.Raw.*"),  # RawEDF etc.
     ("py:.*", r"mne\.epochs\.EpochsFIF.*"),
     ("py:.*", r"mne\.io\..*\.Epochs.*"),  # EpochsKIT etc.
-    (  # BaseRaw attributes are documented in Raw
-        "py:obj",
-        "(filename|metadata|proj|times|tmax|tmin|annotations|ch_names"
-        "|compensation_grade|duration|filenames|first_samp|first_time"
-        "|last_samp|n_times|proj|times|tmax|tmin)",
-    ),
 ]
 suppress_warnings = [
     "image.nonlocal_uri",  # we intentionally link outside
@@ -852,9 +1092,10 @@ html_theme_options = {
     "secondary_sidebar_items": ["page-toc", "edit-this-page"],
     "analytics": dict(google_analytics_id="G-5TBCPCRB6X"),
     "switcher": {
-        "json_url": "https://mne.tools/dev/_static/versions.json",
+        "json_url": "https://mne.tools/versions.json",
         "version_match": switcher_version_match,
     },
+    "show_version_warning_banner": True,
     "back_to_top_button": False,
 }
 
@@ -1039,15 +1280,25 @@ plot_rcparams = {
 # Grouping the document tree into LaTeX files. List of tuples
 # (source start file, target name, title, author, documentclass
 # [howto/manual]).
-latex_documents = []
+latex_documents = [
+    (
+        "index",
+        "MNE-Python.tex",
+        "MNE-Python Documentation",
+        "MNE-Python developers",
+        "manual",
+    ),
+]
 
 # The name of an image file (relative to this directory) to place at the top of
 # the title page.
-latex_logo = "_static/logo.png"
+latex_logo = "../mne/icons/mne_splash.png"
 
 # For "manual" documents, if this is true, then toplevel headings are parts,
 # not chapters.
 latex_toplevel_sectioning = "part"
+
+latex_engine = "xelatex"
 
 # -- Warnings management -----------------------------------------------------
 reset_warnings(None, None)
@@ -1101,11 +1352,14 @@ for icon, classes in icon_class.items():
 rst_prolog += """
 .. |ensp| unicode:: U+2002 .. EN SPACE
 
-.. include:: /links.inc
-.. include:: /changes/names.inc
-
 .. currentmodule:: mne
 """
+# NB: names.inc (~400 contributor-name targets) and links.inc are deliberately
+# NOT part of rst_prolog. Parsing them into every document is wasteful (and
+# Sphinx's ReorderConsecutiveTargetAndIndexNodes transform is quadratic in the
+# length of a consecutive run of targets, so names.inc alone cost over a minute
+# of build time this way). The pages that use these link targets include the
+# files explicitly instead.
 
 # -- Dependency info ----------------------------------------------------------
 
@@ -1365,6 +1619,7 @@ custom_redirects = {
     f"{ex}/{co}/sensor_connectivity": f"{mne_conn}/{ex}/sensor_connectivity",
     f"{ex}/{vi}/publication_figure": f"{tu}/{vi}/10_publication_figure",
     f"{ex}/{vi}/sensor_noise_level": f"{tu}/{pr}/50_artifact_correction_ssp",
+    f"{ex}/{vi}/montage_sgskip": f"{ex}/{vi}/montage",
 }
 
 # Adapted from sphinxcontrib/redirects (BSD-2-Clause)
@@ -1504,13 +1759,29 @@ def make_version(app, exception):
 
 def rstjinja(app, docname, source):
     """Use Jinja to process the sponsors page."""
-    # Make sure we're outputting HTML
-    if app.builder.format != "html":
-        return
+    # Plain Jinja rather than app.builder.templates so that non-HTML builders
+    # (e.g., linkcheck) also get rendered RST
     if docname == "credits/sponsors":
-        src = source[0]
-        rendered = app.builder.templates.render_string(src, app.config.html_context)
-        source[0] = rendered
+        source[0] = jinja2.Template(source[0]).render(app.config.html_context)
+
+
+def check_footcites(app, doctree):
+    """Warn if a page has a :footcite: with no footbibliography after it."""
+    # sphinxcontrib-bibtex queues footnotes here until a footbibliography directive
+    # inserts them. The HTML builder does not complain about any that are left over.
+    keys = app.env.temp_data.get("bibtex_foot_new_refs")
+    if keys:
+        sphinx_logger.warning(
+            "footcite without a subsequent footbibliography directive: %s",
+            ", ".join(sorted(keys)),
+            location=app.env.docname,
+        )
+
+
+def set_toc_level(app, pagename, templatename, context, doctree):
+    """Show the auto-generated related-software subsections in the right sidebar."""
+    if pagename == "install/mne_tools_suite":
+        context["theme_show_toc_level"] = 2
 
 
 # -- Connect our handlers to the main Sphinx app ---------------------------
@@ -1520,7 +1791,9 @@ def setup(app):
     """Set up the Sphinx app."""
     app.connect("autodoc-process-docstring", append_attr_meth_examples)
     app.connect("autodoc-process-docstring", fix_sklearn_inherited_docstrings)
+    app.connect("autodoc-process-docstring", link_base_class_attrs)
     # High prio, will happen before SG
+    app.connect("builder-inited", check_links, priority=5)
     app.connect("builder-inited", generate_credit_rst, priority=10)
     app.connect("builder-inited", report_scraper.set_dirs, priority=20)
     app.connect("build-finished", make_gallery_redirects)
@@ -1528,3 +1801,9 @@ def setup(app):
     app.connect("build-finished", make_custom_redirects)
     app.connect("build-finished", make_version)
     app.connect("source-read", rstjinja)
+    app.connect("doctree-read", check_footcites)
+    if build_jupyterlite:
+        app.connect("source-read", strip_lite_badge)
+        # after sphinx-gallery's own config-inited handler
+        app.connect("config-inited", lite_contents_at_root, priority=1000)
+    app.connect("html-page-context", set_toc_level)

@@ -1,0 +1,36 @@
+{
+  "merge_commit_sha": "418495ba20920ee68d918ebcb802f3bd53272dd2",
+  "authors": [
+    {
+      "n": "ATHISH M",
+      "e": "athishm2007@gmail.com",
+      "l": "athishio"
+    },
+    {
+      "n": "athishdresu",
+      "e": "athishdresu@gmail.com"
+    },
+    {
+      "n": "pre-commit-ci[bot]",
+      "e": "66853113+pre-commit-ci[bot]@users.noreply.github.com"
+    },
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/13774.other.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/stats/cluster_level.py": {
+      "a": 25,
+      "d": 0
+    },
+    "mne/utils/docs.py": {
+      "a": 15,
+      "d": 0
+    }
+  }
+}

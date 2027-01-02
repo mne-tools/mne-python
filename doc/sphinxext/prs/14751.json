@@ -1,0 +1,32 @@
+{
+  "merge_commit_sha": "dd838bea746342ea9bc2e8efd5382db3f0a13bf3",
+  "authors": [
+    {
+      "n": "mne[bot]",
+      "e": "50266005+mne-bot@users.noreply.github.com",
+      "l": "mne-bot"
+    },
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com"
+    }
+  ],
+  "changes": {
+    "mne/preprocessing/ieeg/_volume.py": {
+      "a": 3,
+      "d": 3
+    },
+    "mne/transforms.py": {
+      "a": 4,
+      "d": 4
+    },
+    "mne/viz/tests/test_raw.py": {
+      "a": 1,
+      "d": 5
+    },
+    "pyproject.toml": {
+      "a": 1,
+      "d": 1
+    }
+  }
+}

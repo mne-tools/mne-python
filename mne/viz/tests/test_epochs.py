@@ -30,6 +30,7 @@ def test_plot_epochs_basic(epochs, epochs_full, noise_cov_io, capsys, browser_ba
     with epochs.info._unlock():
         epochs.info["lowpass"] = 10.0  # allow heavy decim during plotting
     fig = epochs.plot(scalings=None, title="Epochs")
+    assert repr(fig).endswith(" | Epochs, browsing 19 channels, 1 epoch>")
     ticks = fig._get_ticklabels("x")
     assert ticks == ["2"]
     browser_backend._close_all()
@@ -243,14 +244,15 @@ def test_plot_overlapping_epochs_with_events(browser_backend, event_id, expected
     if browser_backend.name == "matplotlib":
         assert set(texts) == expected_texts
     # plot one epoch with its defining event plus events at its first & last sample
-    # (regression test for https://mne.discourse.group/t/6334)
-    events = np.vstack(([[0, 0, 4]], events[[0]], [[99, 0, 4]]))
+    # (regression test for https://mne.discourse.group/t/6334) and one event outside
+    # it, 30 samples after its last sample, which must not be drawn
+    events = np.vstack(([[0, 0, 4]], events[[0]], [[99, 0, 4]], [[130, 0, 5]]))
     fig = epochs[0].plot(events=events, picks="misc", event_id=event_id)
     expected_texts.add("4")
     for text in ("2", "3", "b", "c"):
         expected_texts.discard(text)
     lines, texts = _get_event_lines_and_texts(fig)
-    assert len(lines) == len(events)
+    assert len(lines) == len(events) - 1
     # TODO: Qt browser doesn't show event names, only integers
     if browser_backend.name == "matplotlib":
         assert set(texts) == expected_texts

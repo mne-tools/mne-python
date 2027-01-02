@@ -1,0 +1,24 @@
+{
+  "merge_commit_sha": "ec028abb6d7f5218436d14cde87a368959720be6",
+  "authors": [
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com",
+      "l": "larsoner"
+    }
+  ],
+  "changes": {
+    ".github/workflows/check_changelog.yml": {
+      "a": 54,
+      "d": 1
+    },
+    ".gitignore": {
+      "a": 1,
+      "d": 0
+    },
+    "tools/dev/finalize_changelog.py": {
+      "a": 108,
+      "d": 3
+    }
+  }
+}

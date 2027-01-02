@@ -39,7 +39,7 @@ def circular_layout(
         If True, the layout starts with the position between the nodes. This is
         the same as adding "180. / len(node_names)" to start_pos.
     group_boundaries : None | array-like
-        List of of boundaries between groups at which point a "group_sep" will
+        List of boundaries between groups at which point a "group_sep" will
         be inserted. E.g. "[0, len(node_names) / 2]" will create two groups.
     group_sep : float
         Group separation angle in degrees. See "group_boundaries".
@@ -268,7 +268,7 @@ def _plot_connectivity_circle(
         nodes_n_con[j] += 1
 
     # initialize random number generator so plot is reproducible
-    rng = np.random.mtrand.RandomState(0)
+    rng = np.random.default_rng(0)
 
     n_con = len(indices[0])
     noise_max = 0.25 * node_width
@@ -408,7 +408,7 @@ def plot_channel_labels_circle(labels, colors=None, picks=None, **kwargs):
         The color (value) for each label (key).
     picks : list | tuple
         The channels to consider.
-    **kwargs : kwargs
+    **kwargs : dict
         Keyword arguments for
         :func:`mne_connectivity.viz.plot_connectivity_circle`.
 

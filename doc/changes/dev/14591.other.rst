@@ -1,0 +1,1 @@
+Fix incorrect ``git pull`` command in the contributing guide, by :newcontrib:`Syed Arzaan`.

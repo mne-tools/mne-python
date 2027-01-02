@@ -16,7 +16,7 @@ from mne.datasets import testing
 from mne.io import RawArray, read_raw_fif
 from mne.preprocessing import annotate_amplitude
 
-date = datetime.datetime(2021, 12, 10, 7, 52, 24, 405305, tzinfo=datetime.timezone.utc)
+date = datetime.datetime(2021, 12, 10, 7, 52, 24, 405305, tzinfo=datetime.UTC)
 data_path = Path(testing.data_path(download=False))
 skip_fname = data_path / "misc" / "intervalrecording_raw.fif"
 
@@ -35,7 +35,7 @@ def test_annotate_amplitude(meas_date, first_samp):
     raw.set_meas_date(meas_date)
 
     # -- test bad channels spatial marking --
-    for perc, dur in itertools.product((5, 99.9, 100.0), (0.005, 0.95, 0.99)):
+    for perc, dur in itertools.product((0, 5, 99.9, 100.0), (0.005, 0.95, 0.99)):
         kwargs = dict(bad_percent=perc, min_duration=dur)
 
         # test entire channel flat

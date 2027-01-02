@@ -82,7 +82,7 @@ raw.load_data()
 #     However, if you *do* want to reduce dimensionality, consider this
 #     example: if you have 300 sensor channels and you set ``n_components=50``
 #     during instantiation and pass ``n_pca_components=None`` to
-#     `~mne.preprocessing.ICA.apply`, then the the first 50
+#     `~mne.preprocessing.ICA.apply`, then the first 50
 #     PCs are sent to the ICA algorithm (yielding 50 ICs), and during
 #     reconstruction `~mne.preprocessing.ICA.apply` will use the 50 ICs
 #     plus PCs number 51-300 (the full PCA residual). If instead you specify
@@ -95,16 +95,22 @@ raw.load_data()
 #     dimensionality, set ``n_components=n`` during initialization and pass
 #     ``n_pca_components=n`` to `~mne.preprocessing.ICA.apply`.
 #
-# MNE-Python implements three different ICA algorithms: ``fastica`` (the
-# default), ``picard``, and ``infomax``. FastICA and Infomax are both in fairly
-# widespread use; Picard is a newer (2017) algorithm that is expected to
-# converge faster than FastICA and Infomax, and is more robust than other
-# algorithms in cases where the sources are not completely independent, which
-# typically happens with real EEG/MEG data. See
-# :footcite:`AblinEtAl2018` for more information.
+# MNE-Python implements four different ICA algorithms: ``fastica`` (the
+# default), ``picard``, ``infomax``, and ``jamica``. FastICA and Infomax are
+# both in fairly widespread use; Picard is a newer (2017) algorithm that is
+# expected to converge faster than FastICA and Infomax, and is more robust than
+# other algorithms in cases where the sources are not completely independent,
+# which typically happens with real EEG/MEG data. See
+# :footcite:`AblinEtAl2018` for more information. JAMICA is an optional Python
+# implementation of Adaptive Mixture ICA (AMICA). Within
+# `~mne.preprocessing.ICA`, ``method='jamica'`` fits one ICA model; use the
+# `jamica package <https://snesmaeili.github.io/jamica/>`__ directly for
+# multi-model decompositions and its other advanced functionality. See
+# :footcite:`PalmerEtAl2011` for the AMICA method.
 #
 # The ICA interface in MNE-Python is similar to the interface in
-# `scikit-learn`_: some general parameters are specified when creating an
+# `scikit-learn <https://scikit-learn.org/stable/>`__: some general parameters
+# are specified when creating an
 # `~mne.preprocessing.ICA` object, then the `~mne.preprocessing.ICA` object is
 # fit to the data using its `~mne.preprocessing.ICA.fit` method. The results of
 # the fitting are added to the `~mne.preprocessing.ICA` object as attributes
@@ -254,7 +260,7 @@ filt_raw = raw.copy().filter(l_freq=1.0, h_freq=None)
 #     **after** cleaning (and not before), should you require
 #     baseline correction.
 
-ica = ICA(n_components=15, max_iter="auto", random_state=97)
+ica = ICA(n_components=15, max_iter="auto", rng=97)
 ica.fit(filt_raw, reject=dict(eeg=200e-6))  # avoid a couple of big artifacts
 ica
 
@@ -308,7 +314,7 @@ ica.plot_sources(raw, show_scrollbars=False)
 
 # %%
 # Here we can pretty clearly see that the first component (``ICA000``) captures
-# the EOG signal quite well, and the second component (``ICA001``) looks a lot
+# the EOG signal quite well, and the third component (``ICA002``) looks a lot
 # like `a heartbeat <qrs_>`_ (for more info on visually identifying Independent
 # Components, `this EEGLAB tutorial`_ is a good resource). We can also
 # visualize the scalp field distribution of each component using
@@ -332,18 +338,19 @@ ica.plot_components()
 # ECG artifacts, but there are additional ways visualize them anyway just to
 # be sure. First, we can plot an overlay of the original signal against the
 # reconstructed signal with the artifactual ICs excluded, using
-# `~mne.preprocessing.ICA.plot_overlay`:
+# `~mne.preprocessing.ICA.plot_overlay` (the original is drawn in red underneath):
 
+# sphinx_gallery_multi_image_block = "single"
 # blinks
-ica.plot_overlay(raw, exclude=[0], picks="eeg")
+ica.plot_overlay(raw, exclude=[0], picks="eeg", stop=5.0, mode="browser")
 # heartbeats
-ica.plot_overlay(raw, exclude=[1], picks="mag")
+ica.plot_overlay(raw, exclude=[2], picks="mag", stop=5.0, mode="browser")
 
 # %%
 # We can also plot some diagnostics of each IC using
 # `~mne.preprocessing.ICA.plot_properties`:
 
-ica.plot_properties(raw, picks=[0, 1])
+ica.plot_properties(raw, picks=[0, 2])
 
 # %%
 # In the remaining sections, we'll look at different ways of choosing which ICs
@@ -363,7 +370,7 @@ ica.plot_properties(raw, picks=[0, 1])
 # components will be preserved when using `mne.preprocessing.ICA.save`
 # and `mne.preprocessing.read_ica`.
 
-ica.exclude = [0, 1]  # indices chosen based on various plots above
+ica.exclude = [0, 2]  # indices chosen based on various plots above
 
 # %%
 # Now that the exclusions have been set, we can reconstruct the sensor signals
@@ -438,8 +445,8 @@ ica.plot_sources(eog_evoked)
 # necessary to pass a specific channel name.
 # `~mne.preprocessing.ICA.find_bads_ecg` also has two options for its
 # ``method`` parameter: ``'ctps'`` (cross-trial phase statistics
-# :footcite:`DammersEtAl2008`) and
-# ``'correlation'`` (Pearson correlation between data and ECG channel).
+# :footcite:`DammersEtAl2008`) and ``'correlation'`` (Pearson correlation
+# between data and ECG channel).
 
 ica.exclude = []
 # find which ICs match the ECG pattern
@@ -463,13 +470,13 @@ ica.plot_sources(ecg_evoked)
 # artifact is coming through on *two* ICs, and we've only caught one of them.
 # In fact, if we look closely at the output of
 # `~mne.preprocessing.ICA.plot_sources` (online, you can right-click →
-# "view image" to zoom in), it looks like ``ICA014`` has a weak periodic
-# component that is in-phase with ``ICA001``. It might be worthwhile to re-run
+# "view image" to zoom in), it looks like ``ICA009`` has a weak periodic
+# component that is in-phase with ``ICA002``. It might be worthwhile to re-run
 # the ICA with more components to see if that second heartbeat artifact
 # resolves out a little better:
 
 # refit the ICA with 30 components this time
-new_ica = ICA(n_components=30, max_iter="auto", random_state=97)
+new_ica = ICA(n_components=30, max_iter="auto", rng=97)
 new_ica.fit(filt_raw)
 
 # find which ICs match the ECG pattern
@@ -541,7 +548,7 @@ for subj in range(1, 5):
     # high-pass filter
     raw_filt = raw.copy().load_data().filter(l_freq=1.0, h_freq=None)
     # fit ICA, using low max_iter for speed
-    ica = ICA(n_components=30, max_iter=100, random_state=97)
+    ica = ICA(n_components=30, max_iter=100, rng=97)
     ica.fit(raw_filt, verbose="error")
     raws.append(raw)
     icas.append(ica)
@@ -672,7 +679,7 @@ epochs = mne.Epochs(
 # Fit ICA model using the FastICA algorithm, detect and plot components
 # explaining ECG artifacts.
 
-ica = ICA(n_components=15, method="fastica", max_iter="auto", random_state=97)
+ica = ICA(n_components=15, method="fastica", max_iter="auto", rng=97)
 ica.fit(epochs)
 
 ecg_epochs = create_ecg_epochs(filt_raw, tmin=-0.5, tmax=0.5)

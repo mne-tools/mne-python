@@ -71,16 +71,17 @@ epochs = Epochs(
 )
 
 # Create classification pipeline
-kwargs = dict()
-if check_version("sklearn", "1.8"):  # TODO VERSION remove on sklearn 1.8+
-    kwargs["l1_ratio"] = 1
-else:
-    kwargs["penalty"] = "l1"
+# TODO VERSION simplify on sklearn 1.10+ (the default solver then handles L1)
+kwargs = dict(l1_ratio=1)
+if not check_version("sklearn", "1.10"):
+    kwargs["solver"] = "liblinear"
+    if not check_version("sklearn", "1.8"):
+        kwargs = dict(penalty="l1", solver="liblinear")
 clf = make_pipeline(
     XdawnTransformer(n_components=n_filter),
     Vectorizer(),
     MinMaxScaler(),
-    OneVsRestClassifier(LogisticRegression(solver="liblinear", **kwargs)),
+    OneVsRestClassifier(LogisticRegression(random_state=157, **kwargs)),
 )
 
 # Get the data and labels
@@ -89,7 +90,7 @@ X = epochs.get_data(copy=False)
 y = epochs.events[:, -1]
 
 # Cross validator
-cv = StratifiedKFold(n_splits=10, shuffle=True, random_state=42)
+cv = StratifiedKFold(n_splits=10, shuffle=True, random_state=163)
 
 # Do cross-validation
 preds = np.empty(len(y))

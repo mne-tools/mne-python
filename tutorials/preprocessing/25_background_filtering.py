@@ -57,7 +57,7 @@ filters have a transfer function that is given by:
 .. math::
 
     H(z) &= \frac{b_0 + b_1 z^{-1} + b_2 z^{-2} + \ldots + b_M z^{-M}}
-                 {1 + a_1 z^{-1} + a_2 z^{-2} + \ldots + a_N z^{-M}} \\
+                 {1 + a_1 z^{-1} + a_2 z^{-2} + \ldots + a_N z^{-N}} \\
          &= \frac{\sum_{k=0}^Mb_kz^{-k}}{1 + \sum_{k=1}^Na_kz^{-k}}
 
 In the time domain, the numerator coefficients :math:`b_k` and denominator
@@ -1135,5 +1135,5 @@ filter_length = fir_coefs.shape[0]
 # .. _autoregression: https://en.wikipedia.org/wiki/Autoregressive_model
 # .. _Remez: https://en.wikipedia.org/wiki/Remez_algorithm
 # .. _Butterworth filter: https://en.wikipedia.org/wiki/Butterworth_filter
-# .. _eeglab filtering faq: https://sccn.ucsd.edu/wiki/Firfilt_FAQ
+# .. _eeglab filtering faq: https://eeglab.org/others/Firfilt_FAQ.html
 # .. _ftbp: https://www.fieldtriptoolbox.org/reference/preproc/ft_preproc_bandpassfilter  # noqa

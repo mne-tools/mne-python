@@ -4,7 +4,7 @@
 # Copyright the MNE-Python contributors.
 
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -29,9 +29,10 @@ from ...transforms import (
 from ...utils import (
     _on_missing,
     _soft_import,
+    _verbose_control,
     catch_logging,
     logger,
-    verbose,
+    verbose_static,
     warn,
 )
 from ..base import BaseRaw
@@ -161,7 +162,7 @@ def _get_curry_meas_info(fname):
     try:
         year, month, day, hour, minute, second, millisec = meas_date
         meas_date = datetime(
-            year, month, day, hour, minute, second, millisec * 1000, timezone.utc
+            year, month, day, hour, minute, second, millisec * 1000, UTC
         )
     except Exception:
         meas_date = None
@@ -512,18 +513,15 @@ def _set_chanloc_curry(
     else:
         hsp_pos = None
 
-    has_cards = (
-        False
-        if (
-            isinstance(landmark_dict["Nas"], type(None))
-            and isinstance(landmark_dict["LPA"], type(None))
-            and isinstance(landmark_dict["RPA"], type(None))
-        )
-        else True
+    has_any_cards = any(
+        isinstance(landmark_dict[k], np.ndarray) for k in ("Nas", "LPA", "RPA")
     )
-    has_hpi = True if isinstance(hpi_pos, np.ndarray) else False
+    has_cards = all(
+        isinstance(landmark_dict[k], np.ndarray) for k in ("Nas", "LPA", "RPA")
+    )
+    has_hpi = isinstance(hpi_pos, np.ndarray)
 
-    add_missing_fiducials = not has_cards  # raises otherwise
+    add_missing_fiducials = not has_any_cards  # raises otherwise
     dig = _make_dig_points(
         nasion=landmark_dict["Nas"],
         lpa=landmark_dict["LPA"],
@@ -699,7 +697,7 @@ def _make_trans_dig(
         logger.info(no_msg)
 
 
-@verbose
+@verbose_static("preload", "on_bad_hpi_match")
 def read_raw_curry(
     fname: Path | str,
     preload: bool | str = False,
@@ -715,9 +713,29 @@ def read_raw_curry(
     ----------
     fname : path-like
         Path to a valid curry file.
-    %(preload)s
-    %(on_bad_hpi_match)s
-    %(verbose)s
+    preload : bool | str
+        Preload data into memory for data manipulation and faster indexing.
+        If True, the data will be preloaded into memory (fast, requires
+        large amount of memory). If preload is a string, it is the name of a
+        freshly created memory-mapped file used to store the data on the hard
+        drive (slower, requires less memory). An existing file is overwritten.
+        The caller owns the file and is responsible for removing it after the
+        Raw object is no longer in use. For supported Raw readers, the exact string
+        ``"auto"`` instead reuses decoded data below the directory configured by
+        :func:`mne.set_cache_dir`. Entries persist without a size limit and are mapped
+        copy-on-write. Use ``Path("auto")`` for a literal filename.
+
+        .. versionchanged:: 1.13
+           Support for the ``"auto"`` decoded-data cache was added.
+    on_bad_hpi_match : str
+        Can be ``'raise'`` to raise an error, ``'warn'`` (default) to emit a warning, or
+        ``'ignore'`` to ignore when there is poor matching of HPI coordinates (>10mm
+        difference) for device - head transform.
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
@@ -742,7 +760,7 @@ def read_raw_curry(
         inst = Epochs(inst, **curry_epoch_info)
         if rectype == "evoked":
             raise NotImplementedError  # not sure this is even supported format
-    return inst  # ty: ignore[invalid-return-type]  # epochs branch
+    return inst  # ty: ignore[invalid-explicit-return]  # epochs branch
 
 
 class RawCurry(BaseRaw):
@@ -762,7 +780,7 @@ class RawCurry(BaseRaw):
 
     """
 
-    @verbose
+    @_verbose_control
     def __init__(self, fname, preload=False, on_bad_hpi_match="warn", verbose=None):
         fname = _check_curry_filename(fname)
 
@@ -790,7 +808,11 @@ class RawCurry(BaseRaw):
 
         # create raw object
         last_samps = [n_samples - 1]
-        raw_extras = dict(is_ascii=is_ascii)
+        # Cache-sized blocks are 1.5x faster on a 107 MB file.
+        raw_extras = dict(
+            is_ascii=is_ascii,
+            max_block_samples=max(1, 16 * 1024**2 // 4 // info["nchan"]),
+        )
         super().__init__(
             info,
             preload=False,
@@ -807,8 +829,9 @@ class RawCurry(BaseRaw):
 
         # scale data to SI units
         self._cals = np.array(cals)
-        if isinstance(preload, bool | np.bool_) and preload:
-            self.load_data()
+        if not isinstance(preload, bool | np.bool_) or preload:
+            # preload can also be a memory-map path or the "auto" sentinel
+            self._preload_data(preload)
 
         # set events / annotations
         # format from curryreader: sample, etype, startsample, endsample
@@ -864,11 +887,20 @@ class RawCurry(BaseRaw):
 
         else:
             _read_segments_file(
-                self, data, idx, fi, start, stop, cals, mult, dtype="<f4"
+                self,
+                data,
+                idx,
+                fi,
+                start,
+                stop,
+                cals,
+                mult,
+                dtype="<f4",
+                max_block_samples=self._raw_extras[fi]["max_block_samples"],
             )
 
 
-@verbose
+@verbose_static()
 def read_impedances_curry(fname, verbose=None):
     """Read impedance measurements from Curry files.
 
@@ -876,7 +908,11 @@ def read_impedances_curry(fname, verbose=None):
     ----------
     fname : path-like
         Path to a valid curry file.
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------

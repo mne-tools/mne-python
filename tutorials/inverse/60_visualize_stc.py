@@ -88,17 +88,6 @@ brain.add_annotation("HCPMMP1_combined", borders=2)
 # %%
 # Note that here we used ``initial_time=0.1``, but we can also browse through
 # time using ``time_viewer=True``.
-#
-# In case ``PyVista`` is not available, we also offer a ``matplotlib``
-# backend. Here we use verbose='error' to ignore a warning that not all
-# vertices were used in plotting.
-mpl_fig = stc.plot(
-    subjects_dir=subjects_dir,
-    initial_time=initial_time,
-    backend="matplotlib",
-    verbose="error",
-    smoothing_steps=7,
-)
 
 # %%
 #
@@ -152,12 +141,13 @@ stc.plot(src, subject="sample", subjects_dir=subjects_dir)
 stc.plot(src, subject="sample", subjects_dir=subjects_dir, mode="glass_brain")
 
 # %%
-# You can also extract label time courses using volumetric atlases. Here we'll
-# use the built-in ``aparc+aseg.mgz``:
+# You can also extract label time courses using volumetric atlases, read as
+# :class:`mne.VolLabel` with :func:`mne.read_vol_labels`. Here we'll use the
+# built-in ``aparc+aseg.mgz``:
 
-fname_aseg = subjects_dir / "sample" / "mri" / "aparc+aseg.mgz"
-label_names = mne.get_volume_labels_from_aseg(fname_aseg)
-label_tc = stc.extract_label_time_course(fname_aseg, src=src)
+vol_labels = mne.read_vol_labels("sample", "aparc+aseg.mgz", subjects_dir=subjects_dir)
+label_names = [label.name for label in vol_labels]
+label_tc = stc.extract_label_time_course(vol_labels, src=src)
 
 lidx, tidx = np.unravel_index(np.argmax(label_tc), label_tc.shape)
 fig, ax = plt.subplots(1, layout="constrained")
@@ -192,7 +182,7 @@ brain.show_view(azimuth=250, elevation=40, distance=400)
 # And we can project these label time courses back to their original
 # locations and see how the plot has been smoothed:
 
-stc_back = mne.labels_to_stc(fname_aseg, label_tc, src=src)
+stc_back = mne.labels_to_stc(vol_labels, label_tc, src=src)
 stc_back.plot(src, subjects_dir=subjects_dir, mode="glass_brain")
 
 # %%

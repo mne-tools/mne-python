@@ -24,6 +24,7 @@ import mne.channels.montage
 from mne import (
     EpochsArray,
     create_info,
+    make_sphere_model,
     pick_types,
     read_evokeds,
 )
@@ -32,6 +33,7 @@ from mne import (
 )
 from mne._fiff._digitization import (
     _count_points_by_type,
+    _fiducial_coords,
     _format_dig_points,
     _get_dig_eeg,
     _get_fid_coords,
@@ -77,7 +79,6 @@ from mne.preprocessing import compute_current_source_density
 from mne.transforms import _ensure_trans, _get_trans, apply_trans, invert_transform
 from mne.utils import _record_warnings, assert_dig_allclose
 from mne.utils._testing import assert_object_equal
-from mne.viz._3d import _fiducial_coords
 
 data_path = testing.data_path(download=False)
 fif_dig_montage_fname = data_path / "montage" / "eeganes07.fif"
@@ -574,6 +575,41 @@ def test_documented():
             None,
             id="brainvision",
         ),
+        pytest.param(
+            read_dig_captrak,
+            (
+                '<?xml version="1.0"?>'
+                "<CapTrakCoordinateFile><CapTrakElectrodeList>"
+                "<CapTrakElectrode><Name>Nasion</Name><X>0</X><Y>100</Y><Z>0</Z>"
+                "</CapTrakElectrode>"
+                "<CapTrakElectrode><Name>Cz</Name><X>0</X><Y>0</Y><Z>100</Z>"
+                "</CapTrakElectrode>"
+                "</CapTrakElectrodeList></CapTrakCoordinateFile>"
+            ),
+            make_dig_montage(ch_pos={"Cz": [0.0, 0.0, 0.1]}, nasion=[0.0, 0.1, 0.0]),
+            "bvct",
+            None,
+            id="captrak_missing_fiducials",
+        ),
+        pytest.param(
+            read_dig_egi,
+            (
+                '<?xml version="1.0"?>'
+                '<mff xmlns="http://www.egi.com/coordinates_mff">'
+                "<sensorLayout><sensors>"
+                "<sensor><name>Nasion</name><number>0</number><type>2</type>"
+                "<x>0</x><y>10</y><z>0</z></sensor>"
+                "<sensor><name>E1</name><number>1</number><type>0</type>"
+                "<x>1</x><y>2</y><z>3</z></sensor>"
+                "</sensors></sensorLayout></mff>"
+            ),
+            make_dig_montage(
+                ch_pos={"EEG 001": [1.0, 2.0, 3.0]}, nasion=[0.0, 10.0, 0.0]
+            ),
+            "xml",
+            None,
+            id="egi_missing_fiducials",
+        ),
     ],
 )
 def test_montage_readers(reader, file_content, expected_dig, ext, warning, tmp_path):
@@ -1043,6 +1079,17 @@ def test_set_dig_montage():
             [6.0, 7.0, 8.0, 42.0, 42.0, 42.0],
         ],
     )
+
+    # EEG dig follows info["ch_names"] order, with the reference first as ident 0
+    montage_rev = make_dig_montage(
+        ch_pos=dict(**dict(reversed(ch_pos.items())), REF=np.full(3, 42)),
+        coord_frame="head",
+    )
+    info = create_info(ch_names, sfreq=1, ch_types="eeg")
+    info.set_montage(montage_rev)
+    eeg_dig = [d for d in info["dig"] if d["kind"] == FIFF.FIFFV_POINT_EEG]
+    assert [d["ident"] for d in eeg_dig] == [0, 1, 2, 3]
+    assert_allclose([d["r"] for d in eeg_dig], np.r_[[[42] * 3], list(ch_pos.values())])
 
 
 def test_set_dig_montage_with_nan_positions():
@@ -1708,7 +1755,7 @@ def test_set_montage_with_sub_super_set_of_ch_names():
 def test_set_montage_with_known_aliases():
     """Test matching unrecognized channel locations to known aliases."""
     # montage and info match
-    mock_montage_ch_names = ["POO7", "POO8"]
+    mock_montage_ch_names = ["POO7", "POO8", "P7", "P8"]
     n_channels = len(mock_montage_ch_names)
 
     montage = make_dig_montage(
@@ -1721,12 +1768,12 @@ def test_set_montage_with_known_aliases():
         coord_frame="head",
     )
 
-    mock_info_ch_names = ["Cb1", "Cb2"]
+    mock_info_ch_names = ["Cb1", "Cb2", "T5", "T6"]
     info = create_info(ch_names=mock_info_ch_names, sfreq=1, ch_types="eeg")
     info.set_montage(montage, match_alias=True)
 
     # work with match_case
-    mock_info_ch_names = ["cb1", "cb2"]
+    mock_info_ch_names = ["cb1", "cb2", "t5", "t6"]
     info = create_info(ch_names=mock_info_ch_names, sfreq=1, ch_types="eeg")
     info.set_montage(montage, match_case=False, match_alias=True)
 
@@ -2111,6 +2158,41 @@ def test_montage_add_fiducials():
     # test remove fiducials
     montage.remove_fiducials()
     assert all([d["kind"] != FIFF.FIFFV_POINT_CARDINAL for d in montage.dig])
+
+    # test projecting the channel positions onto the scalp (gh-13188)
+    trans = data_path / "MEG" / "sample" / "sample_audvis_trunc-trans.fif"
+    bem = subjects_dir / subject / "bem" / "sample-1280-1280-1280-bem.fif"
+    orig = transform_to_head(make_standard_montage("spherical_1020"))
+    proj = orig.copy().project_onto_scalp(trans, bem)
+    orig_pos, proj_pos = orig.get_positions(), proj.get_positions()
+    assert proj_pos["coord_frame"] == "head"
+    assert_array_equal(proj_pos["nasion"], orig_pos["nasion"])
+    dists = [
+        np.linalg.norm(proj_pos["ch_pos"][k] - v) for k, v in orig_pos["ch_pos"].items()
+    ]
+    assert np.max(dists) > 0.01  # some moved by more than 1 cm
+    # points already on the scalp barely move (the nearest-triangle search in
+    # _project_onto_surface is approximate, so this is not exact)
+    reproj = proj.copy().project_onto_scalp(trans, bem)
+    for key, val in proj_pos["ch_pos"].items():
+        assert_allclose(reproj.get_positions()["ch_pos"][key], val, atol=2e-3)
+    with pytest.raises(ValueError, match="sphere model"):
+        orig.copy().project_onto_scalp(trans, make_sphere_model())
+
+
+def test_dig_montage_drop_channels():
+    """Test dropping channels from DigMontage."""
+    mon = _make_toy_dig_montage(3, nasion=[0, 1, 0])
+    assert mon.drop_channels("a") is mon
+    assert mon.ch_names == ["b", "c"]
+    assert len(_get_dig_eeg(mon.dig)) == 2
+    assert len(mon.dig) == 3  # 1 fiducial + 2 EEG
+    mon.drop_channels(["b", "c"])
+    assert mon.ch_names == []
+    assert len(_get_dig_eeg(mon.dig)) == 0
+    with pytest.raises(ValueError, match="not found"):
+        mon.drop_channels("a")
+    mon.drop_channels("a", on_missing="ignore")
 
 
 def test_read_dig_localite(tmp_path):

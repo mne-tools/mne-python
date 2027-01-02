@@ -1,0 +1,1 @@
+Note in the template-MRI tutorial that cap montages do not line up with the fsaverage head, by `Pragnya Khandelwal`_.

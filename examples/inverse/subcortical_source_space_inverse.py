@@ -1,0 +1,162 @@
+"""
+.. _ex-subcortical-source-space-inverse:
+
+==========================================================
+Source estimation with subcortical surface source spaces
+==========================================================
+
+Model deep structures (here the hippocampus, amygdala and thalamus) as closed
+surfaces next to the cortex, estimate their activity with an MNE inverse, and
+morph the result to ``fsaverage``. Unlike the voxel grids of
+:ref:`ex-mixed-source-space-inverse`, each structure is a mesh whose vertices
+are the sources, with orientations normal to its surface.
+"""
+# Author: Payam Sadeghi-Shabestari
+#
+# License: BSD-3-Clause
+# Copyright the MNE-Python contributors.
+
+# %%
+
+import matplotlib.pyplot as plt
+
+import mne
+from mne.minimum_norm import apply_inverse, make_inverse_operator
+
+data_path = mne.datasets.sample.data_path()
+subjects_dir = data_path / "subjects"
+meg_dir = data_path / "MEG" / "sample"
+fname_evoked = meg_dir / "sample_audvis-ave.fif"
+fname_cov = meg_dir / "sample_audvis-shrunk-cov.fif"
+fname_bem = subjects_dir / "sample" / "bem" / "sample-5120-bem-sol.fif"
+trans = mne.read_trans(meg_dir / "sample_audvis_raw-trans.fif")
+
+# %%
+# Set up the source space
+# -----------------------
+# Each structure is extracted from the FreeSurfer segmentation (``aseg``) and
+# turned into a surface. ``spacing=5`` keeps a source about every 5 mm, which
+# is enough here and keeps the forward computation fast. The cortical source
+# spaces must come first, so the subcortical ones are added after them.
+
+structures = [
+    "Left-Hippocampus",
+    "Right-Hippocampus",
+    "Left-Amygdala",
+    "Right-Amygdala",
+    "Left-Thalamus-Proper",
+    "Right-Thalamus-Proper",
+]
+src = mne.read_source_spaces(subjects_dir / "sample" / "bem" / "sample-oct-6-src.fif")
+src += mne.setup_subcortical_source_space(
+    "sample", label=structures, spacing=5, subjects_dir=subjects_dir
+)
+print(src)
+
+# %%
+# Check the source orientations
+# -----------------------------
+# Each source points along the outward normal of its structure's surface.
+# Plotting the subcortical source spaces shows each structure in its FreeSurfer
+# color, with its sources drawn as arrows along these normals.
+
+fig = mne.viz.create_3d_figure(size=(600, 400), bgcolor="k")
+src[2:].plot(subjects_dir=subjects_dir, fig=fig, set_view=False)
+mne.viz.set_3d_view(fig, azimuth=120, elevation=60, distance=0.15, focalpoint="auto")
+
+# %%
+# Forward and inverse
+# -------------------
+# Subcortical surface sources are treated like cortical ones. Their orientations
+# follow the surface normals, and the default ``loose="auto"`` uses 0.2 for them
+# as for the cortex.
+# With the default ``pick_ori=None``, the estimate is the magnitude of the
+# activity at each source.
+
+evoked = mne.read_evokeds(fname_evoked, condition="Left Auditory", baseline=(None, 0))
+evoked.pick("meg")
+fwd = mne.make_forward_solution(evoked.info, trans, src, fname_bem, mindist=5.0)
+noise_cov = mne.read_cov(fname_cov)
+inverse_operator = make_inverse_operator(evoked.info, fwd, noise_cov)
+stc = apply_inverse(evoked, inverse_operator, lambda2=1.0 / 9.0, method="dSPM")
+print(stc)
+
+# %%
+# Plot the estimate
+# -----------------
+# The source space of the inverse is in head coordinates, so ``trans`` is
+# needed to place the structures in the MRI. Making the cortex transparent
+# shows the deep structures. In an interactive window, clicking a structure
+# shows the time course of the clicked vertex.
+
+brain = stc.plot(
+    src=inverse_operator["src"],
+    trans=trans,
+    subjects_dir=subjects_dir,
+    hemi="lh",
+    surface="white",
+    views="medial",
+    initial_time=0.09,
+    clim=dict(kind="value", lims=[3, 5, 8]),
+    brain_kwargs=dict(alpha=0.2),
+)
+
+# %%
+# Time courses per structure
+# --------------------------
+# A :class:`mne.SubcorticalSurfLabel` selects one structure, and
+# :func:`mne.extract_label_time_course` gives one time course per label. Such
+# labels can also be passed together with cortical ones. The estimate holds
+# magnitudes, which have no sign to flip, so we use ``mode="mean"``. The
+# structures peak around 80 to 100 ms, along with the auditory response. Deep
+# structures lie close to the temporal cortex and pick up some of its activity,
+# so such time courses need careful interpretation.
+
+labels = [mne.SubcorticalSurfLabel(name) for name in structures]
+label_tc = mne.extract_label_time_course(
+    stc, labels, inverse_operator["src"], mode="mean"
+)
+fig, ax = plt.subplots(layout="constrained")
+for label, tc in zip(labels, label_tc):
+    ax.plot(1e3 * stc.times, tc, label=label.name)
+ax.set(xlabel="Time (ms)", ylabel="dSPM value")
+ax.legend()
+
+# %%
+# Morph to fsaverage
+# ------------------
+# To morph, build the same structures on ``fsaverage`` and pass them to
+# :func:`mne.compute_source_morph` with ``src_to``. The cortex is morphed on
+# the sphere as usual. Each subcortical structure is warped with a volume
+# registration of the two MRIs and matched to the nearest ``fsaverage``
+# vertex. This uses the positions of the sources, and the source space of the
+# inverse is in head coordinates, so ``trans`` is needed here too.
+
+src_to = mne.read_source_spaces(
+    subjects_dir / "fsaverage" / "bem" / "fsaverage-ico-5-src.fif"
+)
+src_to += mne.setup_subcortical_source_space(
+    "fsaverage",
+    label=structures,
+    spacing=5,
+    subjects_dir=subjects_dir,
+)
+morph = mne.compute_source_morph(
+    inverse_operator["src"],
+    subject_from="sample",
+    subject_to="fsaverage",
+    src_to=src_to,
+    subjects_dir=subjects_dir,
+    trans=trans,
+)
+stc_fsaverage = morph.apply(stc)
+brain = stc_fsaverage.plot(
+    src=src_to,
+    subjects_dir=subjects_dir,
+    hemi="lh",
+    surface="white",
+    views="medial",
+    initial_time=0.09,
+    clim=dict(kind="value", lims=[3, 5, 8]),
+    brain_kwargs=dict(alpha=0.2),
+)

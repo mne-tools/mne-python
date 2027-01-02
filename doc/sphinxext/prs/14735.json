@@ -1,0 +1,20 @@
+{
+  "merge_commit_sha": "6c53b5c49f8debb4866be9d4d52fe406f0d6e533",
+  "authors": [
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com",
+      "l": "larsoner"
+    }
+  ],
+  "changes": {
+    "AGENTS.md": {
+      "a": 12,
+      "d": 8
+    },
+    "doc/development/contributing.rst": {
+      "a": 2,
+      "d": 2
+    }
+  }
+}

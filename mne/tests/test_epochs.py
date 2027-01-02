@@ -130,6 +130,8 @@ def test_event_repeated():
     epochs = mne.Epochs(raw, events, event_repeated="merge")
     assert epochs.drop_log == ((), ("MERGE DUPLICATE",))
     assert_array_equal(epochs.selection, [0])
+    # the original events use the merged code, too (gh-12953)
+    assert_array_equal(epochs._orig_events[0], epochs.events[0])
 
 
 def test_handle_event_repeated():
@@ -311,6 +313,9 @@ def test_get_data_copy():
     assert np.all(
         data.shape[-1] == epochs._data.shape[-1] - np.nonzero(epochs.times == 0)[0]
     )
+    t_idx = np.nonzero(epochs.times >= 0)[0][0]
+    data_sub = epochs.get_data(picks=[0, 2], item=[1, 2], tmin=0)
+    assert_allclose(data_sub, epochs._data[1:3, [0, 2], t_idx:])
 
     assert epochs.get_data(tmin=0, tmax=0).size == 0
 
@@ -328,6 +333,8 @@ def test_get_data_copy():
     assert np.shares_memory(data, epochs._data)
     assert data is epochs._data
     data_orig = data.copy()
+    data_view = epochs.get_data(tmin=0, copy=False)
+    assert np.shares_memory(data_view, epochs._data)
     # picks, item, and units must be None
     data = epochs.get_data(copy=False, picks=[1])
     assert not np.shares_memory(data, epochs._data)
@@ -337,6 +344,16 @@ def test_get_data_copy():
     assert not np.shares_memory(data, epochs._data)
     # Make sure we didn't mess up our values
     assert_allclose(data_orig, epochs._data)
+
+    # Test indexing combinations (arrays, slices)
+    item_arr = np.array([0, 2])
+    picks_arr = np.array([1, 3])
+    data_comb = epochs.get_data(item=item_arr, picks=picks_arr)
+    assert_array_equal(data_comb, epochs._data[item_arr[:, None], picks_arr])
+    data_slice_item = epochs.get_data(item=slice(0, 2), picks=picks_arr)
+    assert_array_equal(data_slice_item, epochs._data[0:2, picks_arr])
+    data_slice_picks = epochs.get_data(item=item_arr, picks=slice(1, 3))
+    assert_array_equal(data_slice_picks, epochs._data[item_arr, 1:3])
 
 
 def test_hierarchical():
@@ -486,6 +503,46 @@ def _assert_drop_log_types(drop_log):
     assert all(type(s) is str for log in drop_log for s in log), (
         "drop_log[ii][jj] should be built-in str"
     )
+
+
+def test_drop_log_ignored_on_subset(tmp_path):
+    """Test that dropped epochs are marked IGNORED only if excluded (gh-12953)."""
+    data = np.zeros((6, 1, 10))
+    data[[1, 2, 4], 0, 5] = 1.0  # both "stim/right" epochs and one "blank" are bad
+    events = np.array([[10 * ii, 0, code] for ii, code in enumerate([1, 2, 3] * 2)])
+    event_id = {"stim/left": 1, "stim/right": 2, "blank": 3}
+    info = create_info(["EEG044"], 100.0, "eeg")
+    epochs = EpochsArray(data, info, events, event_id=event_id)
+    epochs.drop_bad(reject=dict(eeg=0.5))
+    bad, ign = ("EEG044",), ("IGNORED",)
+    assert epochs.drop_log == ((), bad, bad, (), bad, ())
+    want = {
+        "stim": ((), bad, bad + ign, (), bad, ign),
+        "blank": (ign, bad + ign, bad, ign, bad + ign, ()),
+    }
+    for key, drop_log in want.items():
+        assert epochs[key].drop_log == drop_log
+    # selecting by index (not by event name) does not use the event codes
+    assert epochs[:1].drop_log == ((), bad, bad, ign, bad, ign)
+    # original events survive a FIF round trip
+    fname = tmp_path / "test-epo.fif"
+    epochs.save(fname)
+    epochs_read = read_epochs(fname)
+    assert_array_equal(epochs_read._orig_events, epochs._orig_events)
+    assert epochs_read["stim"].drop_log == want["stim"]
+    # ... and concatenation
+    assert concatenate_epochs([epochs] * 2)["stim"].drop_log == want["stim"] * 2
+    # combine_event_ids remaps the original events, too
+    combined = combine_event_ids(epochs, ["stim/left", "stim/right"], {"stim": 4})
+    assert combined["stim"].drop_log == want["stim"]
+    # with hand-modified event codes or without original events (e.g., old
+    # files), the old behavior is kept
+    recoded = epochs.copy()
+    recoded.events[:, 2] += 10
+    recoded.event_id = {key: val + 10 for key, val in event_id.items()}
+    epochs._orig_events = None
+    for inst in (recoded, epochs):
+        assert inst["stim"].drop_log == ((), bad, bad, (), bad, ign)
 
 
 def test_reject():
@@ -814,11 +871,14 @@ def test_own_data():
     events = events[:n_epochs]
     epochs = mne.Epochs(raw, events, preload=True)
     assert epochs._data.flags["C_CONTIGUOUS"]
-    assert epochs._data.flags["OWNDATA"]
+    # inplace resize no longer supported in NumPy 2.5
+    assert not epochs._data.flags["OWNDATA"]
     epochs.crop(tmin=-0.1, tmax=0.4)
     assert len(epochs) == epochs._data.shape[0] == len(epochs.events)
     assert len(epochs) == n_epochs
     assert not epochs._data.flags["OWNDATA"]
+    # in-place selection must own its data too, so it stays resizable (gh-14260)
+    assert epochs.copy()._getitem(slice(2), copy=False)._data.flags["OWNDATA"]
 
     # data ownership value error
     epochs.drop_bad(flat=dict(eeg=8e-6))
@@ -1113,12 +1173,24 @@ def test_rescale():
     s = np.std(x[:3])
     assert_allclose(tester(mode="zlogratio"), x / s)
 
+    # Test rescale with picks subset
+    data_multi = np.array([[2, 3, 4, 5], [10, 10, 10, 10]], float)
+    res_picks = rescale(data_multi, times, baseline, mode="mean", picks=[0], copy=True)
+    assert_allclose(res_picks[0], [-1, 0, 1, 2])
+    assert_allclose(res_picks[1], [10, 10, 10, 10])  # Non-picked channel unchanged
+
+    res_zscore = rescale(
+        data_multi, times, baseline, mode="zscore", picks=[0], copy=True
+    )
+    assert_allclose(res_zscore[0], [-1, 0, 1, 2] / np.std([2, 3, 4]))
+    assert_allclose(res_zscore[1], [10, 10, 10, 10])
+
 
 @pytest.mark.parametrize("preload", (True, False))
 def test_epochs_baseline_basic(preload, tmp_path):
     """Test baseline and rescaling modes with and without preloading."""
-    data = np.array([[2, 3], [2, 3]], float)
-    info = create_info(2, 1000.0, ("eeg", "misc"))
+    data = np.array([[2, 3], [2, 3], [2, 3], [2, 3]], float)
+    info = create_info(4, 1000.0, ("eeg", "misc", "pupil", "eyegaze"))
     raw = RawArray(data, info)
     events = np.array([[0, 0, 1]])
 
@@ -1126,12 +1198,12 @@ def test_epochs_baseline_basic(preload, tmp_path):
     epochs.drop_bad()
     epochs_nobl = epochs.copy()
     epochs_data = epochs.get_data(copy=False)
-    assert epochs_data.shape == (1, 2, 2)
+    assert epochs_data.shape == (1, 4, 2)
     expected = data.copy()
     assert_array_equal(epochs_data[0], expected)
     # the baseline period (1 sample here)
     epochs.apply_baseline((0, 0))
-    expected[0] = [0, 1]
+    expected[[0, 2]] = [0, 1]  # eeg and pupil corrected; misc and eyegaze are not
     if preload:
         assert_allclose(epochs_data[0][0], expected[0])
     else:
@@ -1139,8 +1211,17 @@ def test_epochs_baseline_basic(preload, tmp_path):
     assert_allclose(epochs.get_data()[0], expected, atol=1e-7)
     # entire interval
     epochs.apply_baseline((None, None))
-    expected[0] = [-0.5, 0.5]
+    expected[[0, 2]] = [-0.5, 0.5]
     assert_allclose(epochs.get_data()[0], expected)
+
+    # gh-13898: test that pupil channels (not eyegaze) are
+    # baseline-corrected upon epoching
+    epochs_init_bl = mne.Epochs(
+        raw, events, None, 0, 1e-3, baseline=(0, 0), preload=preload
+    )
+    expected_bl = data.copy()
+    expected_bl[[0, 2]] = [0, 1]
+    assert_allclose(epochs_init_bl.get_data()[0], expected_bl)
 
     # Preloading applies baseline correction.
     if preload:
@@ -1525,6 +1606,10 @@ def test_epochs_io_preload(tmp_path, preload):
         epochs.save(epochs_badname, overwrite=True)
     with pytest.warns(RuntimeWarning, match="-epo.fif"):
         read_epochs(epochs_badname, preload=preload)
+    # BIDS names an epoched recording like a continuous one
+    epochs_bids_name = tmp_path / "sub-01_task-test_meg.fif"
+    epochs.save(epochs_bids_name, overwrite=True)
+    read_epochs(epochs_bids_name, preload=preload)
 
     # test loading epochs with missing events
     epochs = Epochs(
@@ -1637,8 +1722,7 @@ def epochs_to_split(request, epochs_factory):
     return epochs, split_size, n_files
 
 
-@pytest.mark.parametrize("preload", [True, False], ids=["preload", "no_preload"])
-def test_split_saving_and_loading_back(tmp_path, epochs_to_split, preload):
+def test_split_saving_and_loading_back(tmp_path, epochs_to_split):
     """Test saving split epochs and loading them back.
 
     In particular, check events after loading splits to test against gh-5102.
@@ -1650,12 +1734,15 @@ def test_split_saving_and_loading_back(tmp_path, epochs_to_split, preload):
     got_size = _get_split_size(split_size)
 
     epochs.save(fname, split_size=split_size, overwrite=True)
-    epochs2 = mne.read_epochs(fname, preload=preload)
 
     _assert_splits(fname, n_files, got_size)
     assert not fname.with_name(f"{fname.stem}-{n_files + 1}{fname.suffix}").is_file()
-    assert_allclose(epochs2.get_data(), epochs_data)
-    assert_array_equal(epochs.events, epochs2.events)
+    # both read paths are checked against the same set of splits rather than
+    # parametrizing, which would write every split file twice
+    for preload in (True, False):
+        epochs2 = mne.read_epochs(fname, preload=preload)
+        assert_allclose(epochs2.get_data(), epochs_data)
+        assert_array_equal(epochs.events, epochs2.events)
 
 
 @pytest.mark.parametrize(
@@ -1669,8 +1756,10 @@ def test_split_saving_and_loading_back(tmp_path, epochs_to_split, preload):
         ),
         (
             "bids",
-            Path("sub-01") / "meg" / "sub-01_epo.fif",
-            lambda i: Path("sub-01") / "meg" / f"sub-01_split-{i + 1:02d}_epo.fif",
+            Path("sub-01") / "meg" / "sub-01_desc-x_epo.fif",
+            lambda i: (
+                Path("sub-01") / "meg" / f"sub-01_split-{i + 1:02d}_desc-x_epo.fif"
+            ),
             True,
         ),
         (
@@ -1682,6 +1771,11 @@ def test_split_saving_and_loading_back(tmp_path, epochs_to_split, preload):
         ),
     ],
     ids=["neuromag", "bids", "mix"],
+)
+# file naming is orthogonal to the split-boundary cases, so one multi-split
+# case is enough here (the boundaries are covered by the test above)
+@pytest.mark.parametrize(
+    "epochs_to_split", [("3MB", 18, False, False, 3)], indirect=True
 )
 def test_split_naming(
     tmp_path, epochs_to_split, split_naming, dst_fname, split_fname_fn, check_bids
@@ -1716,6 +1810,7 @@ def test_split_naming(
         subject="01",
         datatype="meg",
         split="01",
+        description="x",
         suffix="epo",
         extension=".fif",
         check=False,
@@ -1733,6 +1828,10 @@ def test_split_naming(
     split_fnames = epochs.save(bids_path, verbose=True, **save_kwargs)
     for split_fname in split_fnames:
         assert split_fname.is_file()
+    # Ensure round-trip reading works when passed a BIDSPath with split=None
+    # (Issue #11900)
+    epochs_read = read_epochs(bids_path)
+    assert len(epochs_read) == len(epochs)
 
 
 @pytest.mark.parametrize(
@@ -1854,8 +1953,9 @@ def test_split_many_reset(tmp_path):
     # reset, then it should work
     fname = tmp_path / "temp-reset-epo.fif"
     epochs.reset_drop_log_selection()
-    epochs.save(fname, split_size=split_size, verbose="debug")
-    _assert_splits(fname, 4, mb)
+    saved_fnames = epochs.save(fname, split_size="2MiB", verbose="debug")
+    assert len(saved_fnames) == 5  # original events are written to each part
+    assert all(0 < f.stat().st_size <= 2**21 for f in saved_fnames)
     epochs_read = read_epochs(fname)
     assert_allclose(epochs.get_data(), epochs_read.get_data())
 
@@ -2350,7 +2450,7 @@ def test_preload_epochs():
     assert_array_almost_equal(epochs_preload.average().data, epochs.average().data, 18)
 
 
-def test_indexing_slicing():
+def test_indexing_slicing(monkeypatch):
     """Test of indexing and slicing operations."""
     raw, events, picks = _get_data()
     epochs = Epochs(
@@ -2388,6 +2488,14 @@ def test_indexing_slicing():
 
         data_epochs2_sliced = epochs2_sliced.get_data()
         assert_array_equal(data_epochs2_sliced, data_normal[start_index:end_index])
+
+        if preload:  # gh-14260
+            assert not np.shares_memory(epochs2_sliced._data, epochs2._data)
+            with monkeypatch.context() as m:
+                m.setattr(BaseEpochs, "copy", None)  # make copy() fail mid-getitem
+                with pytest.raises(TypeError, match="not callable"):
+                    epochs2[0]
+            assert_array_equal(epochs2._data, data_normal)  # placeholder not left
 
         # using indexing
         pos = 0
@@ -2723,11 +2831,13 @@ def test_bootstrap():
         reject=reject,
         flat=flat,
     )
-    random_states = [0, np.random.default_rng(0)]
-    for random_state in random_states:
-        epochs2 = bootstrap(epochs, random_state=random_state)
+    rngs = [0, np.random.default_rng(0)]
+    for rng in rngs:
+        epochs2 = bootstrap(epochs, rng=rng)
         assert len(epochs2.events) == len(epochs.events)
         assert epochs._data.shape == epochs2._data.shape
+
+    bootstrap(epochs, random_state=0)
 
 
 def test_epochs_copy():
@@ -2746,6 +2856,10 @@ def test_epochs_copy():
     )
     copied = epochs.copy()
     assert_array_equal(epochs._data, copied._data)
+    # a self-referencing attribute must terminate and remap to the copy (gh-14260)
+    epochs.circular = epochs
+    copied = epochs.copy()
+    assert copied.circular is copied
 
     epochs = Epochs(
         raw,
@@ -3144,6 +3258,9 @@ def test_to_data_frame():
     data = np.hstack(epochs.get_data())
     assert_array_equal(df.values[:, 0], data[0] * 1e13)
     assert_array_equal(df.values[:, 2], data[2] * 1e15)
+    # picked channels must be scaled by their own type
+    df = epochs.to_data_frame(picks=[2], index=["condition", "epoch", "time"])
+    assert_array_equal(df.values[:, 0], data[2] * 1e15)
 
 
 @pytest.mark.parametrize(
@@ -3700,7 +3817,7 @@ def test_add_channels_epochs():
     assert_allclose(new_proj[n_meg:, n_meg:], np.eye(n_eeg), atol=1e-12)
 
 
-def test_array_epochs(tmp_path, browser_backend):
+def test_array_epochs(tmp_path, monkeypatch, browser_backend):
     """Test creating epochs from array."""
     # creating
     data = rng.random((10, 20, 300))
@@ -3716,6 +3833,8 @@ def test_array_epochs(tmp_path, browser_backend):
     with pytest.raises(ValueError, match="number of events must match"):
         EpochsArray(data[:-1], info, events, tmin)
     pytest.raises(ValueError, EpochsArray, data, info, events, tmin, dict(a=1))
+    with pytest.raises(ValueError, match=r"same event code \(1: \['a', 'b'\]\)"):
+        EpochsArray(data, info, events, tmin, dict(a=1, b=1, c=2))
     pytest.raises(ValueError, EpochsArray, data, info, events, tmin, selection=[1])
     # should be fine
     EpochsArray(data, info, events, tmin, selection=np.arange(len(events)) + 5)
@@ -3729,6 +3848,16 @@ def test_array_epochs(tmp_path, browser_backend):
     assert_allclose(epochs.times, epochs2.times)
     assert_equal(epochs.event_id, epochs2.event_id)
     assert_array_equal(epochs.events, epochs2.events)
+    # files written before duplicate event codes were rejected stay readable
+    epochs_dup = epochs.copy()
+    epochs_dup.event_id = dict(a=1, b=1, c=2)
+    with monkeypatch.context() as m:
+        m.setattr(EpochsArray, "_sanity_check_event_id", lambda self: None)
+        epochs_dup.save(temp_fname, overwrite=True)
+    with pytest.warns(RuntimeWarning, match="one-to-one mapping"):
+        epochs_dup = read_epochs(temp_fname, preload=False)
+    with pytest.raises(ValueError, match="same event code"):
+        epochs_dup["a"]
 
     # plotting
     epochs[0].plot(events=False)
@@ -3846,7 +3975,7 @@ def test_concatenate_epochs():
     with pytest.raises(ValueError, match="has values that do not match any"):
         epochs2["a"]
     epochs2.event_id = dict(a=1, b=1)
-    with pytest.raises(ValueError, match="has duplicate values"):
+    with pytest.raises(ValueError, match="same event code"):
         epochs2["a"]
     # mismatch check
     epochs2.event_id = dict(b=1)
@@ -3865,6 +3994,17 @@ def test_concatenate_epochs():
     with pytest.warns(RuntimeWarning, match="not chronologically ordered"):
         concatenate_epochs([epochs, epochs2], add_offset=False)
     concatenate_epochs([epochs, epochs2], add_offset=True)
+
+
+def test_concatenate_epochs_cropped_baseline():
+    """Test concatenating epochs cropped after baseline correction."""
+    data = np.arange(21.0)[np.newaxis, np.newaxis]
+    epochs = EpochsArray(data, create_info(["x"], 10, "eeg"), tmin=-1)
+    epochs.apply_baseline((-1, 0)).crop(0, 1)
+    expected = epochs.get_data()
+    epochs_conc = concatenate_epochs([epochs])
+    assert epochs_conc.baseline == (-1.0, 0.0)
+    assert_allclose(epochs_conc.get_data(), expected)
 
 
 @pytest.mark.slowtest
@@ -4134,7 +4274,7 @@ def test_metadata(tmp_path, monkeypatch):
     epochs.metadata["new_key"] = 1
     assert_array_equal(epochs["new_key == 1"].get_data(), epochs.get_data())
     # ensure bad user changes break things
-    epochs.metadata.drop(epochs.metadata.index[2], inplace=True)
+    epochs._metadata = epochs.metadata.drop(epochs.metadata.index[2])
     assert len(epochs.metadata) == len(epochs) - 1
     with pytest.raises(
         ValueError, match="metadata must have the same number of rows .*"
@@ -4272,12 +4412,12 @@ def test_make_metadata(all_event_id, row_events, tmin, tmax, keep_first, keep_la
         assert event_name in metadata.columns
 
     # Check the time-locked event's metadata
-    for _, row in metadata.iterrows():
+    for row in metadata.to_dict("records"):
         event_name = row["event_name"]
         assert np.isclose(row[event_name], 0)
 
     # Check non-time-locked events' metadata
-    for row_idx, row in metadata.iterrows():
+    for row_idx, row in zip(metadata.index, metadata.to_dict("records")):
         event_names = sorted(
             set(event_id.keys())
             | set(keep_first)
@@ -4660,6 +4800,11 @@ def test_file_like(kind, preload, tmp_path):
         assert not file_fid.closed
         with pytest.raises(ValueError, match="preload must be used with file"):
             read_epochs(fid, preload=False)
+        assert not fid.closed
+        assert not file_fid.closed
+        epochs_read = read_epochs(fid, preload=True)
+        assert_allclose(epochs.get_data(), epochs_read.get_data())
+        assert epochs_read.filename == (fname if kind == "file" else None)
         assert not fid.closed
         assert not file_fid.closed
     assert file_fid.closed
@@ -5296,6 +5441,53 @@ def test_empty_error(method, epochs_empty):
         getattr(epochs_empty.copy(), method[0])(**method[1])
 
 
+def test_mark_bad_channels_per_epoch():
+    """Test channel-specific epoch rejection."""
+    raw, ev, _ = _get_data(preload=False)
+    ep = Epochs(raw, ev, tmin=0, tmax=0.1, baseline=(0, 0), preload=False)
+    n_epochs, n_ch = len(ep.events), len(ep.ch_names)
+    # create empty mask
+    mask = np.zeros((n_epochs, n_ch), dtype=bool)
+
+    # test data needs to be loaded to disk
+    with pytest.raises(RuntimeError, match="data to be loaded"):
+        ep.mark_bad_channels_per_epoch(mask)
+    ep.load_data()
+
+    # nothing marked
+    assert ep.mark_bad_channels_per_epoch(mask) is ep
+    assert_array_equal(ep.nave_per_channel, n_epochs)
+
+    # test wrong shape
+    with pytest.raises(ValueError, match="reject_mask must have shape"):
+        ep.mark_bad_channels_per_epoch(mask[:, :-1])
+
+    # Test NaNs and nave_per_channel
+    mask[:2, 0] = mask[2, 1] = True
+    ep.mark_bad_channels_per_epoch(mask)
+    data = ep.get_data()
+    assert np.isnan(data[:2, 0]).all() and np.isnan(data[2, 1]).all()
+    expected = n_epochs - mask.sum(axis=0)
+    assert_array_equal(ep.nave_per_channel, expected)
+
+    # Indexing updates nave_per_channel
+    assert_array_equal(ep[:2].nave_per_channel, 2 - mask[:2].sum(axis=0))
+    assert_array_equal(ep[[2, 3]].nave_per_channel, 2 - mask[[2, 3]].sum(axis=0))
+    assert_array_equal(
+        ep.copy().drop([0]).nave_per_channel, n_epochs - 1 - mask[1:].sum(axis=0)
+    )
+    assert_array_equal(ep.copy().pick(ep.ch_names[1:3]).nave_per_channel, expected[1:3])
+    assert_array_equal(
+        ep.copy().drop_channels(ep.ch_names[0]).nave_per_channel, expected[1:]
+    )
+
+    # averaging only warns for channel picks containing NaNs
+    assert ep.average(picks=ep.ch_names[2]).nave == n_epochs
+    with pytest.warns(RuntimeWarning, match="gives NaN for the picked channels"):
+        evoked = ep.average(picks=ep.ch_names[:3])
+    assert np.isnan(evoked.data[:2]).all() and not np.isnan(evoked.data[2]).any()
+
+
 def test_epochs_warn_out_of_bounds_events():
     """Warn when event sample numbers fall outside the recorded data (gh-12989)."""
     sfreq = 100.0
@@ -5312,3 +5504,41 @@ def test_epochs_warn_out_of_bounds_events():
     mne.Epochs(raw, oob, tmin=-0.2, tmax=0.5, baseline=None, on_outside="ignore")
     # an in-range event whose epoch window merely clips the edge must NOT warn
     mne.Epochs(raw, np.array([[990, 0, 1]]), tmin=0, tmax=0.5, baseline=None)
+
+
+def test_drop_all_epochs():
+    """Test on_drop_all parameter in Epochs.drop."""
+    data = np.random.default_rng(0).standard_normal((2, 1, 10))
+    info = create_info(["ch1"], 1000.0, "eeg")
+    epochs = EpochsArray(data, info)
+
+    # 1. Dropping a subset should not warn even with default on_drop_all="warn"
+    epochs.copy().drop([0])
+
+    # 2. Dropping all epochs with default on_drop_all ("warn")
+    with pytest.warns(RuntimeWarning, match="All epochs dropped"):
+        epochs.copy().drop([0, 1])
+
+    # 3. Test 'warn' explicitly
+    with pytest.warns(RuntimeWarning, match="All epochs dropped"):
+        epochs.copy().drop([0, 1], on_drop_all="warn")
+
+    # 4. Test 'raise'
+    with pytest.raises(ValueError, match="All epochs dropped"):
+        epochs.copy().drop([0, 1], on_drop_all="raise")
+
+    # 5. Test 'ignore' explicitly
+    epochs.copy().drop([0, 1], on_drop_all="ignore")
+
+    # 6. Test invalid option raises ValueError
+    with pytest.raises(
+        ValueError, match="Invalid value for the 'on_drop_all' parameter"
+    ):
+        epochs.copy().drop([0], on_drop_all="invalid")
+
+    # 7. Test dropping with boolean mask
+    with pytest.warns(RuntimeWarning, match="All epochs dropped"):
+        epochs.copy().drop([True, True])
+
+    # 8. Test internal equalization does not warn when all epochs dropped
+    epochs.copy().drop([0, 1], reason="EQUALIZED_COUNT")

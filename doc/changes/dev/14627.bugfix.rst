@@ -1,0 +1,1 @@
+Fix :func:`mne.filter.create_filter` and :meth:`mne.io.Raw.filter` raising a ``ValueError`` for high-pass and band-stop filters with ``phase="minimum"`` and ``fir_design="firwin2"`` when the filter length is even, by :newcontrib:`Sohail Shaikh`.

@@ -1,0 +1,1 @@
+Add the 14 missing electrodes ``AF1`` to ``AF6``, ``PO1`` to ``PO6``, ``TP9``, and ``TP10`` to the ``spherical_1010`` and ``fsaverage_1010`` montages in :func:`mne.channels.make_standard_montage`, by `Stefan Appelhoff`_.

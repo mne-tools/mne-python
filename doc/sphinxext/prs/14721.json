@@ -1,0 +1,36 @@
+{
+  "merge_commit_sha": "0a248250322ac0c056877682d4676a660bc0b804",
+  "authors": [
+    {
+      "n": "Payam",
+      "e": "payam.sadeghi74@gmail.com",
+      "l": "payamsash"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14721.apichange.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/label.py": {
+      "a": 16,
+      "d": 11
+    },
+    "mne/source_estimate.py": {
+      "a": 54,
+      "d": 68
+    },
+    "mne/tests/test_source_estimate.py": {
+      "a": 37,
+      "d": 18
+    },
+    "mne/utils/docs.py": {
+      "a": 6,
+      "d": 10
+    },
+    "tutorials/inverse/60_visualize_stc.py": {
+      "a": 7,
+      "d": 6
+    }
+  }
+}

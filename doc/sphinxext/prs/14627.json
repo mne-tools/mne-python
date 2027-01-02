@@ -1,0 +1,28 @@
+{
+  "merge_commit_sha": "8a14a2c83dbeb7e336fa3bb34db05310278fd5f4",
+  "authors": [
+    {
+      "n": " Sohail Shaikh",
+      "e": "122166523+sohailshk@users.noreply.github.com",
+      "l": "sohailshk"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14627.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/names.inc": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/filter.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/tests/test_filter.py": {
+      "a": 4,
+      "d": 0
+    }
+  }
+}

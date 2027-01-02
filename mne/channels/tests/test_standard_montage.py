@@ -37,17 +37,8 @@ def test_standard_montage_errors():
     _msg = "Invalid value for the 'kind' parameter..*but got.*not-here"
     with pytest.raises(ValueError, match=_msg):
         _ = make_standard_montage("not-here")
-
-
-def test_standard_montage_deprecated():
-    """Test that standard_* montage names emit a FutureWarning and redirect."""
-    from mne.channels.montage import _DEPRECATED_STANDARD_MONTAGES
-
-    for old_name, new_name in _DEPRECATED_STANDARD_MONTAGES.items():
-        with pytest.warns(FutureWarning, match=f"'{old_name}' is deprecated"):
-            m_old = make_standard_montage(old_name)
-        m_new = make_standard_montage(new_name)
-        assert m_old.ch_names == m_new.ch_names
+    with pytest.raises(ValueError, match="but got.*standard_1005"):
+        _ = make_standard_montage("standard_1005")
 
 
 @pytest.mark.parametrize("head_size", (HEAD_SIZE_DEFAULT, 0.05))
@@ -107,6 +98,9 @@ def test_spherical_montages_superset():
     # strict superset chain (1005 ⊃ 1010 ⊃ 1020)
     assert set(m_1010.ch_names) < set(m_1005.ch_names)
     assert set(m_1020.ch_names) < set(m_1010.ch_names)
+    # common 10-10 caps are covered
+    m_biosemi = make_standard_montage("biosemi64")
+    assert set(m_biosemi.ch_names) < set(m_1010.ch_names)
 
     # shared channel positions are consistent across the chain
     p_1005 = m_1005._get_ch_pos()

@@ -7,13 +7,12 @@ import re
 import warnings
 from collections import Counter, OrderedDict, UserDict, UserList
 from collections.abc import Iterable
-from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from copy import copy, deepcopy
+from datetime import UTC, datetime
 from itertools import takewhile
 from textwrap import shorten
 
 import numpy as np
-from scipy.io import loadmat
 
 from ._fiff.constants import FIFF
 from ._fiff.meas_info import Info
@@ -21,7 +20,8 @@ from ._fiff.open import fiff_open
 from ._fiff.tag import read_tag
 from ._fiff.tree import dir_tree_find
 from ._fiff.write import (
-    _safe_name_list,
+    _safe_read_name_list,
+    _safe_write_name_list,
     end_block,
     start_and_end_file,
     start_block,
@@ -48,10 +48,10 @@ from .utils import (
     _stamp_to_dt,
     _validate_type,
     check_fname,
-    fill_doc,
+    fill_doc_static,
     int_like,
     logger,
-    verbose,
+    verbose_static,
     warn,
 )
 from .utils.check import _soft_import
@@ -68,18 +68,16 @@ class _AnnotationsExtrasDict(UserDict):
     strings, integers, floats, or None.
     """
 
-    def __setitem__(  # ty: ignore[invalid-method-override]  # intentional narrowing
-        self, key: str, value: str | int | float | None
-    ) -> None:
+    def __setitem__(self, key: str, item: str | int | float | None) -> None:
         _validate_type(key, str, "key")
         if key in ("onset", "duration", "description", "ch_names", "hed_string"):
             raise ValueError(f"Key '{key}' is reserved and cannot be used in extras.")
         _validate_type(
-            value,
+            item,
             (str, int, float, None),
             "value",
         )
-        super().__setitem__(key, value)
+        super().__setitem__(key, item)
 
 
 class _AnnotationsExtrasList(UserList):
@@ -110,12 +108,19 @@ class _AnnotationsExtrasList(UserList):
             else _AnnotationsExtrasDict(value or {})
         )
 
+    @classmethod
+    def _from_validated(cls, extras):
+        """Wrap already-validated extras dicts without re-validating them."""
+        inst = cls()
+        inst.data = list(extras)
+        return inst
+
     def __init__(self, initlist=None):
         if not (isinstance(initlist, _AnnotationsExtrasList) or initlist is None):
             initlist = [self._validate_value(v) for v in initlist]
         super().__init__(initlist)
 
-    def __setitem__(  # ty: ignore[invalid-method-override]  # intentional narrowing
+    def __setitem__(  # ty: ignore[incompatible-method-override]  # intentional narrowing
         self,
         key: int | slice,
         value,
@@ -198,11 +203,15 @@ def _check_duration(duration, n):
 
 def _check_description(description, n):
     """Convert and validate description to a 1D str array of length n."""
-    description = _ensure_1d(description, dtype=str, name="description")
+    description = _ensure_1d(
+        description, dtype=np.dtypes.StringDType, name="description"
+    )
     if description.shape == (1,):
         description = np.repeat(description, n)
     _check_length(description, n, name="description")
-    _safe_name_list(description, "write", "description")
+    # ↓ just ensures no "{COLON}" present in any descriptions;
+    # ↓ `.tolist()` is done for typing purposes
+    _safe_write_name_list(description.tolist(), "description")
     return description
 
 
@@ -242,7 +251,7 @@ def _ndarray_ch_names(ch_names):
     return out
 
 
-@fill_doc
+@fill_doc_static("ch_names_annot")
 class Annotations:
     """Annotation object for annotating segments of raw data.
 
@@ -270,10 +279,20 @@ class Annotations:
         In general, ``raw.info['meas_date']`` (or None) can be used for syncing
         the annotations with raw data if their acquisition is started at the
         same time. If it is a string, it should conform to the ISO8601 format.
-        More precisely to this '%%Y-%%m-%%d %%H:%%M:%%S.%%f' particular case of
+        More precisely to this '%Y-%m-%d %H:%M:%S.%f' particular case of
         the ISO8601 format where the delimiter between date and time is ' ' and at most
         microsecond precision (nanoseconds are not supported).
-    %(ch_names_annot)s
+    ch_names : list | None
+        List of lists of channel names associated with the annotations.
+        Empty entries are assumed to be associated with no specific channel,
+        i.e., with all channels or with the time slice itself. None (default) is
+        the same as passing all empty lists. For example, this creates three
+        annotations, associating the first with the time interval itself, the
+        second with two channels, and the third with a single channel::
+
+            Annotations(onset=[0, 3, 10], duration=[1, 0.25, 0.5],
+                        description=['Start', 'BAD_flux', 'BAD_noise'],
+                        ch_names=[[], ['MEG0111', 'MEG2563'], ['MEG1443']])
 
         .. versionadded:: 0.23
     extras : list[dict[str, int | float | str | None] | None] | None
@@ -396,19 +415,33 @@ class Annotations:
          orig_time                 onset[0]'
 
     .. warning::
-       This means that when ``raw.info['meas_date'] is None``, doing
-       ``raw.set_annotations(raw.annotations)`` will not alter ``raw`` if and
-       only if ``raw.first_samp == 0``. When it's non-zero,
-       ``raw.set_annotations`` will assume that the "new" annotations refer to
-       the original data (with ``first_samp==0``), and will be re-referenced to
-       the new time offset!
+       When ``raw.info['meas_date'] is None`` and ``raw.first_samp != 0`` (e.g.,
+       after :meth:`raw.crop() <mne.io.Raw.crop>`), ``raw.annotations.onset``
+       already includes ``raw.first_time``. However,
+       :meth:`raw.set_annotations() <mne.io.Raw.set_annotations>` assumes that
+       any :class:`~mne.Annotations` with ``orig_time=None`` start relative to
+       ``raw.first_samp`` and adds ``raw.first_time`` again. As a result,
+       re-setting ``raw.annotations``, or saving them separately with
+       :meth:`raw.annotations.save() <mne.Annotations.save>`, reloading them,
+       and calling ``raw.set_annotations()`` will shift ``onset`` by
+       ``raw.first_time`` unless you subtract it first when creating a new
+       :class:`~mne.Annotations` object::
+
+           annots = mne.Annotations(
+               annots.onset - raw.first_time,
+               annots.duration,
+               annots.description,
+               ch_names=annots.ch_names,
+               extras=annots.extras,
+           )
+           raw.set_annotations(annots)
 
     **Specific annotation**
 
     ``BAD_ACQ_SKIP`` annotation leads to specific reading/writing file
     behaviours. See :meth:`mne.io.read_raw_fif` and
     :meth:`Raw.save() <mne.io.Raw.save>` notes for details.
-    """  # noqa: E501
+    """
 
     def __init__(
         self,
@@ -425,7 +458,7 @@ class Annotations:
             try:  # only warn if `orig_time` is not the default '1970-01-01 00:00:00'
                 if _handle_meas_date(0) == datetime.strptime(
                     orig_time, "%Y-%m-%d %H:%M:%S"
-                ).replace(tzinfo=timezone.utc):
+                ).replace(tzinfo=UTC):
                     pass
             except ValueError:  # error if incorrect datetime format AND not the default
                 warn(
@@ -497,7 +530,9 @@ class Annotations:
         -------
         description : array of shape (n_annotations,)
             A string description for each annotation (e.g., event
-            label or condition name).
+            label or condition name). The array uses NumPy's variable-width
+            :obj:`~numpy.dtypes.StringDType`, so assigning a longer string into an
+            existing entry does not truncate it.
 
         See Also
         --------
@@ -589,13 +624,24 @@ class Annotations:
         return len(self.duration)
 
     def __add__(self, other):
-        """Add (concatencate) two Annotation objects."""
+        """Add (concatenate) two Annotations objects.
+
+        Parameters
+        ----------
+        other : instance of Annotations
+            The annotations to append. Must have the same ``orig_time``.
+
+        Returns
+        -------
+        annotations : instance of Annotations
+            A new instance containing the annotations of both objects.
+        """
         out = self.copy()
         out += other
         return out
 
     def __iadd__(self, other):
-        """Add (concatencate) two Annotation objects in-place.
+        """Add (concatenate) two Annotation objects in-place.
 
         Both annotations must have the same orig_time
         """
@@ -618,7 +664,14 @@ class Annotations:
         )
 
     def __iter__(self):
-        """Iterate over the annotations."""
+        """Iterate over the annotations.
+
+        Yields
+        ------
+        annotation : OrderedDict
+            The keys are ``onset``, ``duration``, ``description``,
+            ``orig_time``, and (if any are set) ``ch_names`` and ``extras``.
+        """
         # Figure this out once ahead of time for consistency and speed (for
         # thousands of annotations)
         with_ch_names = self._any_ch_names()
@@ -626,7 +679,27 @@ class Annotations:
             yield self.__getitem__(idx, with_ch_names=with_ch_names)
 
     def __getitem__(self, key, *, with_ch_names=None, with_extras=True):
-        """Propagate indexing and slicing to the underlying numpy structure."""
+        """Propagate indexing and slicing to the underlying numpy structure.
+
+        Parameters
+        ----------
+        key : int | slice | array-like
+            The annotation(s) to select.
+        with_ch_names : bool | None
+            Whether to include the ``ch_names`` key when returning a single
+            annotation. If ``None``, include it only if any annotation has
+            channel names.
+        with_extras : bool
+            Whether to include the ``extras`` key when returning a single
+            annotation.
+
+        Returns
+        -------
+        annotation : OrderedDict | instance of Annotations
+            A single annotation (as a dict) if ``key`` is an integer, otherwise
+            a new :class:`~mne.Annotations` instance with the selected
+            annotations.
+        """
         if isinstance(key, int_like):  # ty: ignore[invalid-argument-type]  # __instancecheck__
             out_keys = ("onset", "duration", "description", "orig_time")
             out_vals = (
@@ -650,10 +723,10 @@ class Annotations:
                 description=self.description[key],
                 orig_time=self.orig_time,
                 ch_names=self.ch_names[key],
-                extras=[self.extras[i] for i in np.arange(len(self.extras))[key]],  # ty: ignore[invalid-argument-type]
+                extras=[self.extras[i] for i in np.arange(len(self.extras))[key]],
             )
 
-    @fill_doc
+    @fill_doc_static("ch_names_annot")
     def append(self, onset, duration, description, ch_names=None, *, extras=None):
         """Add an annotated segment. Operates inplace.
 
@@ -667,7 +740,17 @@ class Annotations:
         description : str | array-like
             Description for the annotation. To reject epochs, use description
             starting with keyword 'bad'.
-        %(ch_names_annot)s
+        ch_names : list | None
+            List of lists of channel names associated with the annotations.
+            Empty entries are assumed to be associated with no specific channel,
+            i.e., with all channels or with the time slice itself. None (default) is
+            the same as passing all empty lists. For example, this creates three
+            annotations, associating the first with the time interval itself, the
+            second with two channels, and the third with a single channel::
+
+                Annotations(onset=[0, 3, 10], duration=[1, 0.25, 0.5],
+                            description=['Start', 'BAD_flux', 'BAD_noise'],
+                            ch_names=[[], ['MEG0111', 'MEG2563'], ['MEG1443']])
 
             .. versionadded:: 0.23
         extras : list[dict[str, int | float | str | None] | None] | None
@@ -710,7 +793,30 @@ class Annotations:
         inst : instance of Annotations
             A copy of the object.
         """
-        return deepcopy(self)
+        # Much faster than deepcopy, which recurses into every annotation
+        inst = object.__new__(type(self))
+        inst.__dict__.update(self.__dict__)
+        for key in ("_onset", "_duration", "_description", "_ch_names"):
+            setattr(inst, key, getattr(self, key).copy())  # ch_names are tuples
+        # Extras values are immutable (str, int, float, or None), so a shallow copy
+        # (UserDict.__copy__) of each dict suffices and skips re-validation
+        inst._extras = _AnnotationsExtrasList._from_validated(
+            copy(extra) for extra in self._extras
+        )
+        return inst
+
+    def __getstate__(self):
+        """Get the state for pickling and copying."""
+        state = self.__dict__.copy()
+        # Store the descriptions as a list: copy.deepcopy of a StringDType array
+        # TODO VERSION: segfaults on NumPy < 2.2.5 (numpy/numpy#28609)
+        state["_description"] = self._description.tolist()
+        return state
+
+    def __setstate__(self, state):
+        """Set the state from pickling and copying."""
+        self.__dict__.update(state)
+        self._description = np.array(self._description, dtype=np.dtypes.StringDType)
 
     def delete(self, idx):
         """Remove an annotation. Operates inplace.
@@ -732,13 +838,21 @@ class Annotations:
             for i in np.sort(np.arange(len(self.extras))[idx])[::-1]:
                 del self.extras[i]
 
-    @fill_doc
+    @fill_doc_static("time_format_df_raw")
     def to_data_frame(self, time_format="datetime"):
         """Export annotations in tabular structure as a pandas DataFrame.
 
         Parameters
         ----------
-        %(time_format_df_raw)s
+        time_format : str | None
+            Desired time format. If ``None``, no conversion is applied, and time values
+            remain as float values in seconds. If ``'ms'``, time values will be rounded
+            to the nearest millisecond and converted to integers. If ``'timedelta'``,
+            time values will be converted to
+            :class:`pandas.Timedelta` values. If ``'datetime'``, time values will be
+            converted to :class:`pandas.Timestamp` values, relative to
+            ``raw.info['meas_date']`` and offset by ``raw.first_samp``.
+            Default is ``None`` unless specified otherwise.
             Default is ``datetime``.
 
             .. versionadded:: 1.7
@@ -808,7 +922,7 @@ class Annotations:
             self.delete(drop_idx)
         return self
 
-    @verbose
+    @verbose_static("overwrite")
     def save(self, fname, *, overwrite=False, verbose=None):
         """Save annotations to FIF, CSV or TXT.
 
@@ -821,10 +935,16 @@ class Annotations:
         ----------
         fname : path-like
             The filename to use.
-        %(overwrite)s
+        overwrite : bool
+            If True (default False), overwrite the destination file if it
+            exists.
 
             .. versionadded:: 0.23
-        %(verbose)s
+        verbose : bool | str | int | None
+            Control verbosity of the logging output. If ``None``, use the default
+            verbosity level. See the :ref:`logging documentation <tut-logging>` and
+            :func:`mne.verbose` for details. Should only be passed as a keyword
+            argument.
 
         Notes
         -----
@@ -865,33 +985,50 @@ class Annotations:
         self._duration = self._duration[order]
         self._description = self._description[order]
         self._ch_names = self._ch_names[order]
-        self._extras = [self._extras[i] for i in order]
+        self._extras = _AnnotationsExtrasList._from_validated(
+            self._extras[i] for i in order
+        )
         return order
 
     def _get_crop_lims(self, tmin, tmax, use_orig_time):
-        """Compute absolute crop limits and offset."""
-        if not use_orig_time or self.orig_time is None:
-            offset = _handle_meas_date(0)
-        else:
-            offset = self.orig_time
-        if tmin is None:
-            tmin = timedelta(seconds=self.onset.min()) + offset
-        if tmax is None:
-            tmax = timedelta(seconds=(self.onset + self.duration).max()) + offset
-        for key, val in [("tmin", tmin), ("tmax", tmax)]:
-            _validate_type(
-                val, ("numeric", _datetime), key, "numeric, datetime, or None"
-            )
-        absolute_tmin = _handle_meas_date(tmin)
-        absolute_tmax = _handle_meas_date(tmax)
-        if absolute_tmin > absolute_tmax:
-            raise ValueError(
-                f"tmax should be greater than or equal to tmin ({absolute_tmin} < "
-                f"{absolute_tmax})."
-            )
-        return offset, absolute_tmin, absolute_tmax
+        """Compute crop limits in relative seconds."""
+        epoch = _handle_meas_date(0)
+        offset = self.orig_time if use_orig_time else None
+        offset = epoch if offset is None else offset
+        origin = (offset - epoch).total_seconds()
 
-    @verbose
+        duration = np.nan_to_num(self.duration, nan=0.0)
+        defaults = (
+            self.onset.min(),
+            (self.onset + duration).max(),
+        )
+        limits = []
+        for key, val, default in zip(("tmin", "tmax"), (tmin, tmax), defaults):
+            if val is None:
+                val = default
+            else:
+                _validate_type(
+                    val,
+                    ("numeric", _datetime),
+                    key,
+                    "numeric, datetime, or None",
+                )
+                if isinstance(val, _datetime):
+                    val = (_handle_meas_date(val) - offset).total_seconds()
+                else:
+                    val = float(val) - origin
+            if not np.isfinite(val):
+                raise ValueError(f"{key} must be finite.")
+            limits.append(val)
+
+        lower, upper = limits
+        if lower > upper:
+            raise ValueError(
+                f"tmax should be greater than or equal to tmin ({lower} < {upper})."
+            )
+        return lower, upper
+
+    @verbose_static()
     def crop(
         self, tmin=None, tmax=None, emit_warning=False, use_orig_time=True, verbose=None
     ):
@@ -911,7 +1048,11 @@ class Annotations:
         use_orig_time : bool
             Whether to use orig_time as an offset.
             Defaults to True.
-        %(verbose)s
+        verbose : bool | str | int | None
+            Control verbosity of the logging output. If ``None``, use the default
+            verbosity level. See the :ref:`logging documentation <tut-logging>` and
+            :func:`mne.verbose` for details. Should only be passed as a keyword
+            argument.
 
         Returns
         -------
@@ -920,67 +1061,43 @@ class Annotations:
         """
         if len(self) == 0:
             return self  # no annotations, nothing to do
-        offset, absolute_tmin, absolute_tmax = self._get_crop_lims(
-            tmin, tmax, use_orig_time
-        )
-        del tmin, tmax
-        logger.debug(f"Cropping annotations {absolute_tmin} - {absolute_tmax}")
+        lower, upper = self._get_crop_lims(tmin, tmax, use_orig_time)
+        logger.debug(f"Cropping annotations {lower} - {upper}")
+        duration = np.nan_to_num(self.duration, nan=0.0)
 
-        onsets, durations, descriptions, ch_names, extras = [], [], [], [], []
-        out_of_bounds, clip_left_elem, clip_right_elem = [], [], []
-        for idx, (onset, duration, description, ch, extra) in enumerate(
-            zip(self.onset, self.duration, self.description, self.ch_names, self.extras)
-        ):
-            # if duration is NaN behave like a zero
-            if np.isnan(duration):
-                duration = 0.0
-            # convert to absolute times
-            absolute_onset = timedelta(seconds=onset) + offset
-            absolute_offset = absolute_onset + timedelta(seconds=duration)
-            out_of_bounds.append(
-                absolute_onset > absolute_tmax or absolute_offset < absolute_tmin
-            )
-            if out_of_bounds[-1]:
-                clip_left_elem.append(False)
-                clip_right_elem.append(False)
-                logger.debug(
-                    f"  [{idx}] Dropping "
-                    f"({absolute_onset} - {absolute_offset}: {description})"
-                )
-            else:
-                # clip the left side
-                clip_left_elem.append(absolute_onset < absolute_tmin)
-                if clip_left_elem[-1]:
-                    absolute_onset = absolute_tmin
-                clip_right_elem.append(absolute_offset > absolute_tmax)
-                if clip_right_elem[-1]:
-                    absolute_offset = absolute_tmax
-                if clip_left_elem[-1] or clip_right_elem[-1]:
-                    durations.append((absolute_offset - absolute_onset).total_seconds())
-                else:
-                    durations.append(duration)
-                onsets.append((absolute_onset - offset).total_seconds())
-                logger.debug(
-                    f"  [{idx}] Keeping  "
-                    f"({absolute_onset} - {absolute_offset} -> "
-                    f"{onset} - {onset + duration})"
-                )
-                descriptions.append(description)
-                ch_names.append(ch)
-                extras.append(extra)
-        logger.debug(f"Cropping complete (kept {len(onsets)})")
-        self._onset = np.array(onsets, float)
-        self._duration = np.array(durations, float)
+        onset = self.onset
+        ends = onset + duration
+        out_of_bounds = (onset > upper) | (ends < lower)
+        keep = np.flatnonzero(~out_of_bounds)
+
+        onset, ends, duration = onset[keep], ends[keep], duration[keep]
+        clip_left = onset < lower
+        clip_right = ends > np.nextafter(upper, np.inf)
+        clipped = clip_left | clip_right
+
+        onset[clip_left] = lower
+        ends[clip_right] = upper
+        duration[clipped] = ends[clipped] - onset[clipped]
+        logger.debug(
+            f"Cropping complete (kept {len(keep)}, dropped {out_of_bounds.sum()}, "
+            f"clipped {clipped.sum()})"
+        )
+        self._onset = onset
+        self._duration = duration
         assert (self._duration >= 0).all()
-        self._description = np.array(descriptions, dtype=str)
-        self._ch_names = _ndarray_ch_names(ch_names)
-        self._extras = extras
+        self._description = self._description[keep]
+        self._ch_names = self._ch_names[keep]
+        self._extras = _AnnotationsExtrasList._from_validated(
+            self._extras[i] for i in keep
+        )
+
+        self._crop_extra_fields(keep)
 
         if emit_warning:
-            omitted = np.array(out_of_bounds).sum()
+            omitted = out_of_bounds.sum()
             if omitted > 0:
                 warn(f"Omitted {omitted} annotation(s) that were outside data range.")
-            limited = (np.array(clip_left_elem) | np.array(clip_right_elem)).sum()
+            limited = clipped.sum()
             if limited > 0:
                 warn(
                     f"Limited {limited} annotation(s) that were expanding outside the"
@@ -989,7 +1106,10 @@ class Annotations:
 
         return self
 
-    @verbose
+    def _crop_extra_fields(self, keep):
+        """Crop additional fields in subclasses."""
+
+    @verbose_static()
     def set_durations(self, mapping, verbose=None):
         """Set annotation duration(s). Operates inplace.
 
@@ -1000,7 +1120,11 @@ class Annotations:
             seconds e.g. ``{'ShortStimulus' : 3, 'LongStimulus' : 12}``.
             Alternatively, if a number is provided, then all annotations
             durations are set to the single provided value.
-        %(verbose)s
+        verbose : bool | str | int | None
+            Control verbosity of the logging output. If ``None``, use the default
+            verbosity level. See the :ref:`logging documentation <tut-logging>` and
+            :func:`mne.verbose` for details. Should only be passed as a keyword
+            argument.
 
         Returns
         -------
@@ -1036,7 +1160,7 @@ class Annotations:
 
         return self
 
-    @verbose
+    @verbose_static()
     def rename(self, mapping, verbose=None):
         """Rename annotation description(s). Operates inplace.
 
@@ -1045,7 +1169,11 @@ class Annotations:
         mapping : dict
             A dictionary mapping the old description to a new description,
             e.g. {'1.0' : 'Control', '2.0' : 'Stimulus'}.
-        %(verbose)s
+        verbose : bool | str | int | None
+            Control verbosity of the logging output. If ``None``, use the default
+            verbosity level. See the :ref:`logging documentation <tut-logging>` and
+            :func:`mne.verbose` for details. Should only be passed as a keyword
+            argument.
 
         Returns
         -------
@@ -1063,7 +1191,10 @@ class Annotations:
             valid_key_source="data",
             key_description="Annotation description(s)",
         )
-        self.description = np.array([str(mapping.get(d, d)) for d in self.description])
+        self.description = np.array(
+            [str(mapping.get(d, d)) for d in self.description],
+            dtype=np.dtypes.StringDType,
+        )
         return self
 
 
@@ -1111,7 +1242,7 @@ def _hed_extras_from_hed_annotations(annot):
     return [{**d, "HED": str(hs)} for d, hs in zip(annot.extras, annot.hed_string)]
 
 
-@fill_doc
+@fill_doc_static("ch_names_annot")
 class HEDAnnotations(Annotations):
     """Annotations object for annotating segments of raw data with HED tags.
 
@@ -1140,9 +1271,19 @@ class HEDAnnotations(Annotations):
         In general, ``raw.info['meas_date']`` (or None) can be used for syncing
         the annotations with raw data if their acquisition is started at the
         same time. If it is a string, it should conform to the ISO8601 format.
-        More precisely to this '%%Y-%%m-%%d %%H:%%M:%%S.%%f' particular case of
+        More precisely to this '%Y-%m-%d %H:%M:%S.%f' particular case of
         the ISO8601 format where the delimiter between date and time is ' '.
-    %(ch_names_annot)s
+    ch_names : list | None
+        List of lists of channel names associated with the annotations.
+        Empty entries are assumed to be associated with no specific channel,
+        i.e., with all channels or with the time slice itself. None (default) is
+        the same as passing all empty lists. For example, this creates three
+        annotations, associating the first with the time interval itself, the
+        second with two channels, and the third with a single channel::
+
+            Annotations(onset=[0, 3, 10], duration=[1, 0.25, 0.5],
+                        description=['Start', 'BAD_flux', 'BAD_noise'],
+                        ch_names=[[], ['MEG0111', 'MEG2563'], ['MEG1443']])
     extras : list[dict[str, int | float | str | None] | None] | None
         Optional list of dicts containing extra fields for each annotation.
         The number of items must match the number of annotations.
@@ -1252,7 +1393,27 @@ class HEDAnnotations(Annotations):
         return f"<{s}>"
 
     def __getitem__(self, key, *, with_ch_names=None, with_extras=True):
-        """Propagate indexing and slicing to the underlying structure."""
+        """Propagate indexing and slicing to the underlying structure.
+
+        Parameters
+        ----------
+        key : int | slice | array-like
+            The annotation(s) to select.
+        with_ch_names : bool | None
+            Whether to include the ``ch_names`` key when returning a single
+            annotation. If ``None``, include it only if any annotation has
+            channel names.
+        with_extras : bool
+            Whether to include the ``extras`` key when returning a single
+            annotation.
+
+        Returns
+        -------
+        annotation : OrderedDict | instance of HEDAnnotations
+            A single annotation (as a dict, including ``hed_string``) if
+            ``key`` is an integer, otherwise a new
+            :class:`~mne.HEDAnnotations` instance with the selected annotations.
+        """
         result = super().__getitem__(
             key, with_ch_names=with_ch_names, with_extras=with_extras
         )
@@ -1273,13 +1434,23 @@ class HEDAnnotations(Annotations):
             extras=result.extras if with_extras else None,
         )
 
+    def copy(self):
+        """Return a copy of the HEDAnnotations.
+
+        Returns
+        -------
+        inst : instance of HEDAnnotations
+            A copy of the object.
+        """
+        return deepcopy(self)  # uses __getstate__ to drop the HED module reference
+
     def __getstate__(self):
         """Make serialization work, by removing module reference."""
         return dict(
             _orig_time=self._orig_time,
             onset=self.onset,
             duration=self.duration,
-            description=self.description,
+            description=self.description.tolist(),  # see Annotations.__getstate__
             ch_names=self.ch_names,
             _extras=self.extras,
             hed_string=list(self.hed_string),
@@ -1303,7 +1474,7 @@ class HEDAnnotations(Annotations):
             state["hed_string"], hed_version=self._hed_version
         )
 
-    @fill_doc
+    @fill_doc_static("ch_names_annot")
     def append(
         self, *, onset, duration, description, hed_string, ch_names=None, extras=None
     ):
@@ -1323,7 +1494,17 @@ class HEDAnnotations(Annotations):
             Sequence of strings containing a HED tag (or comma-separated list of HED
             tags) for each annotation. If a single string is provided, all annotations
             are assigned the same HED string.
-        %(ch_names_annot)s
+        ch_names : list | None
+            List of lists of channel names associated with the annotations.
+            Empty entries are assumed to be associated with no specific channel,
+            i.e., with all channels or with the time slice itself. None (default) is
+            the same as passing all empty lists. For example, this creates three
+            annotations, associating the first with the time interval itself, the
+            second with two channels, and the third with a single channel::
+
+                Annotations(onset=[0, 3, 10], duration=[1, 0.25, 0.5],
+                            description=['Start', 'BAD_flux', 'BAD_noise'],
+                            ch_names=[[], ['MEG0111', 'MEG2563'], ['MEG1443']])
         extras : list[dict[str, int | float | str | None] | None] | None
             Optional list of dicts containing extras fields for each annotation.
 
@@ -1409,71 +1590,29 @@ class HEDAnnotations(Annotations):
                 i, self.hed_string._objs[i].get_original_hed_string()
             )
 
-    @verbose
-    def crop(
-        self, tmin=None, tmax=None, emit_warning=False, use_orig_time=True, verbose=None
-    ):
-        """Remove all annotations that are outside of [tmin, tmax].
-
-        The method operates inplace.
-
-        Parameters
-        ----------
-        tmin : float | datetime | None
-            Start time of selection in seconds.
-        tmax : float | datetime | None
-            End time of selection in seconds.
-        emit_warning : bool
-            Whether to emit warnings when limiting or omitting annotations.
-            Defaults to False.
-        use_orig_time : bool
-            Whether to use orig_time as an offset.
-            Defaults to True.
-        %(verbose)s
-
-        Returns
-        -------
-        self : instance of HEDAnnotations
-            The cropped HEDAnnotations object.
-        """
-        if len(self) == 0:
-            return self
-        offset, absolute_tmin, absolute_tmax = self._get_crop_lims(
-            tmin, tmax, use_orig_time
-        )
-
-        keep = []
+    def _crop_extra_fields(self, keep):
+        """Keep HED strings aligned with cropped annotations."""
         hed_strings = list(self.hed_string)
-        for idx, (onset, duration) in enumerate(zip(self.onset, self.duration)):
-            if np.isnan(duration):
-                duration = 0.0
-            absolute_onset = timedelta(seconds=onset) + offset
-            absolute_offset = absolute_onset + timedelta(seconds=duration)
-            out_of_bounds = (
-                absolute_onset > absolute_tmax or absolute_offset < absolute_tmin
-            )
-            if not out_of_bounds:
-                keep.append(idx)
-
-        super().crop(
-            tmin=absolute_tmin,
-            tmax=absolute_tmax,
-            emit_warning=emit_warning,
-            use_orig_time=use_orig_time,
-            verbose=verbose,
-        )
         self.hed_string = _HEDStrings(
-            [hed_strings[idx] for idx in keep], hed_version=self._hed_version
+            [hed_strings[idx] for idx in keep],
+            hed_version=self._hed_version,
         )
-        return self
 
-    @fill_doc
+    @fill_doc_static("time_format_df_raw")
     def to_data_frame(self, time_format="datetime"):
         """Export annotations in tabular structure as a pandas DataFrame.
 
         Parameters
         ----------
-        %(time_format_df_raw)s
+        time_format : str | None
+            Desired time format. If ``None``, no conversion is applied, and time values
+            remain as float values in seconds. If ``'ms'``, time values will be rounded
+            to the nearest millisecond and converted to integers. If ``'timedelta'``,
+            time values will be converted to
+            :class:`pandas.Timedelta` values. If ``'datetime'``, time values will be
+            converted to :class:`pandas.Timestamp` values, relative to
+            ``raw.info['meas_date']`` and offset by ``raw.first_samp``.
+            Default is ``None`` unless specified otherwise.
 
         Returns
         -------
@@ -1502,7 +1641,7 @@ class EpochAnnotationsMixin:
     def annotations(self):  # noqa: D102
         return self._annotations
 
-    @verbose
+    @verbose_static("on_missing_ch_names")
     def set_annotations(self, annotations, on_missing="raise", *, verbose=None):
         """Setter for Epoch annotations from Raw.
 
@@ -1514,8 +1653,17 @@ class EpochAnnotationsMixin:
         ----------
         annotations : instance of mne.Annotations | None
             Annotations to set.
-        %(on_missing_ch_names)s
-        %(verbose)s
+        on_missing : 'raise' | 'warn' | 'ignore'
+            Can be ``'raise'`` (default) to raise an error, ``'warn'`` to emit a
+            warning, or ``'ignore'`` to ignore
+            when entries in ch_names are not present in the raw instance.
+
+            .. versionadded:: 0.23.0
+        verbose : bool | str | int | None
+            Control verbosity of the logging output. If ``None``, use the default
+            verbosity level. See the :ref:`logging documentation <tut-logging>` and
+            :func:`mne.verbose` for details. Should only be passed as a keyword
+            argument.
 
         Returns
         -------
@@ -1688,8 +1836,8 @@ class EpochAnnotationsMixin:
             return self
 
         # get existing metadata DataFrame or instantiate an empty one
-        if self._metadata is not None:  # ty: ignore[unresolved-attribute]  # host pandas attr
-            metadata = self._metadata  # ty: ignore[unresolved-attribute]  # host pandas attr
+        if self._metadata is not None:  # ty: ignore[missing-attribute]  # host pandas attr
+            metadata = self._metadata  # ty: ignore[missing-attribute]  # host pandas attr
         else:
             data = np.empty((len(self.events), 0))
             metadata = pd.DataFrame(data=data)
@@ -1768,25 +1916,35 @@ def _handle_meas_date(meas_date):
     if isinstance(meas_date, str):
         ACCEPTED_ISO8601 = "%Y-%m-%d %H:%M:%S.%f"
         try:
-            meas_date = datetime.strptime(meas_date, ACCEPTED_ISO8601)
+            dt = datetime.strptime(meas_date, ACCEPTED_ISO8601)
+            meas_date = dt.replace(tzinfo=UTC)
         except ValueError:
-            meas_date = None
-        else:
-            meas_date = meas_date.replace(tzinfo=timezone.utc)
+            try:
+                dt = datetime.strptime(meas_date, "%Y-%m-%d %H:%M:%S.%f%z")
+                meas_date = dt.astimezone(UTC)
+            except ValueError:
+                meas_date = None
     elif isinstance(meas_date, tuple):
         # old way
         meas_date = _stamp_to_dt(meas_date)
+    elif isinstance(meas_date, datetime):
+        # Non-UTC timezone-aware datetimes are converted to UTC for internal storage
+        if meas_date.tzinfo is None:
+            raise ValueError(
+                f"Date must be a timezone-aware datetime object: {repr(meas_date)}"
+            )
+        meas_date = meas_date.astimezone(UTC)
+    elif np.isscalar(meas_date):
+        # It would be nice just to do:
+        #
+        #     meas_date = datetime.fromtimestamp(meas_date, timezone.utc)
+        #
+        # But Windows does not like timestamps < 0. So we'll use
+        # our specialized wrapper instead:
+        meas_date = np.array(np.modf(meas_date)[::-1])
+        meas_date *= [1, 1e6]
+        meas_date = _stamp_to_dt(np.round(meas_date))
     if meas_date is not None:
-        if np.isscalar(meas_date):
-            # It would be nice just to do:
-            #
-            #     meas_date = datetime.fromtimestamp(meas_date, timezone.utc)
-            #
-            # But Windows does not like timestamps < 0. So we'll use
-            # our specialized wrapper instead:
-            meas_date = np.array(np.modf(meas_date)[::-1])
-            meas_date *= [1, 1e6]
-            meas_date = _stamp_to_dt(np.round(meas_date))
         _check_dt(meas_date)  # run checks
     return meas_date
 
@@ -1875,7 +2033,7 @@ def _write_annotations_csv(fname, annot):
     annot = annot.to_data_frame()
     if "ch_names" in annot:
         annot["ch_names"] = [
-            _safe_name_list(ch, "write", name=f'annot["ch_names"][{ci}')
+            _safe_write_name_list(ch, name=f'annot["ch_names"][{ci}')
             for ci, ch in enumerate(annot["ch_names"])
         ]
     extras_columns = set(annot.columns) - {
@@ -1906,7 +2064,7 @@ def _write_annotations_txt(fname, annot):
         content += ", ch_names"
         data.append(
             [
-                _safe_name_list(ch, "write", f"annot.ch_names[{ci}]")
+                _safe_write_name_list(ch, name=f"annot.ch_names[{ci}]")
                 for ci, ch in enumerate(annot.ch_names)
             ]
         )
@@ -1922,16 +2080,16 @@ def _write_annotations_txt(fname, annot):
                 )
             data.append([val if val is not None else "" for val in values])
     content += "\n"
-    data = np.array(data, dtype=str).T
+    data = np.array(data, dtype=np.dtypes.StringDType).T
     assert data.ndim == 2
     assert data.shape[0] == len(annot.onset)
     assert data.shape[1] == n_cols
     with open(fname, "wb") as fid:
         fid.write(content.encode())
-        np.savetxt(fid, data, delimiter=",", fmt="%s")
+        np.savetxt(fid, data, delimiter=",", fmt="%s", encoding="utf-8")
 
 
-@fill_doc
+@fill_doc_static("encoding_edf")
 def read_annotations(
     fname,
     sfreq="auto",
@@ -1967,7 +2125,9 @@ def read_annotations(
         too small". ``uint16_codec`` allows to specify what codec (for example:
         ``'latin1'`` or ``'utf-8'``) should be used when reading character
         arrays and can therefore help you solve this problem.
-    %(encoding_edf)s
+    encoding : str
+        Encoding of annotations channel(s). Default is "utf8" (the only correct
+        encoding according to the EDF+ standard).
         Only used when reading EDF annotations.
     ignore_marker_types : bool
         If ``True``, ignore marker types in BrainVision files (and only use their
@@ -2076,23 +2236,21 @@ def _read_annotations_csv(fname):
             "onsets in seconds."
         )
     except ValueError:
-        # remove nanoseconds for ISO8601 (microsecond) compliance
-        timestamp = pd.Timestamp(orig_time)
-        timespec = "microseconds"
-        if timestamp == pd.Timestamp(_handle_meas_date(0)).astimezone(None):
-            timespec = "auto"  # use default timespec for `orig_time=None`
-        orig_time = timestamp.isoformat(sep=" ", timespec=timespec)
+        # remove nanoseconds for ISO8601 (microsecond) compliance; orig_time is None
+        # when CSV onsets are relative to the 1970-01-01 epoch (gh-8573)
+        ts = pd.Timestamp(orig_time)
+        orig_time = (
+            None if ts.year == 1970 else ts.isoformat(sep=" ", timespec="microseconds")
+        )
 
     onset_dt = pd.to_datetime(df["onset"])
-    onset = (onset_dt - onset_dt[0]).dt.total_seconds()
+    ref = pd.Timestamp(0, tz=onset_dt.dt.tz) if orig_time is None else onset_dt[0]
+    onset = (onset_dt - ref).dt.total_seconds()
     duration = df["duration"].values.astype(float)
     description = df["description"].values
     ch_names = None
     if "ch_names" in df.columns:
-        ch_names = [
-            _safe_name_list(val, "read", "annotation channel name")
-            for val in df["ch_names"].values
-        ]
+        ch_names = [_safe_read_name_list(val) for val in df["ch_names"].values]
     extra_columns = list(
         df.columns.difference(["onset", "duration", "description", "ch_names"])
     )
@@ -2123,6 +2281,7 @@ def _read_brainstorm_annotations(fname, orig_time=None):
     annot : instance of Annotations | None
         The annotations.
     """
+    from scipy.io import loadmat
 
     def get_duration_from_times(t):
         return t[1] - t[0] if t.shape[0] == 2 else np.zeros(len(t[0]))
@@ -2155,7 +2314,7 @@ def _read_annotations_txt_parse_header(fname):
     def is_columns(x):
         return x.startswith("# onset, duration, description")
 
-    with open(fname) as fid:
+    with open(fname, encoding="utf-8") as fid:
         header = list(takewhile(lambda x: x.startswith("#"), fid))
 
     orig_values = [h[13:].strip() for h in header if is_orig_time(h)]
@@ -2173,7 +2332,8 @@ def _read_annotations_txt_parse_header(fname):
 def _read_annotations_txt(fname):
     with warnings.catch_warnings(record=True):
         warnings.simplefilter("ignore")
-        out = np.loadtxt(fname, delimiter=",", dtype=np.bytes_, unpack=True)
+        out = np.loadtxt(fname, delimiter=",", dtype=str, encoding="utf-8", unpack=True)
+    out = np.char.encode(out, "utf-8")  # downstream code expects bytes
     orig_time, columns, n_rows_header = _read_annotations_txt_parse_header(fname)
     ch_names = extras = None
     if len(out) == 0:
@@ -2241,7 +2401,7 @@ def _read_annotations_txt(fname):
     desc = [str(d.decode()).strip() for d in np.atleast_1d(desc)]
     if ch_names is not None:
         ch_names = [
-            _safe_name_list(ch.decode().strip(), "read", f"ch_names[{ci}]")
+            _safe_read_name_list(ch.decode().strip())
             for ci, ch in enumerate(np.atleast_1d(ch_names))
         ]
 
@@ -2277,7 +2437,7 @@ def _read_annotations_fif(fid, tree):
                 duration = tag.data
                 duration = list() if duration is None else duration - onset
             elif kind == FIFF.FIFF_COMMENT:
-                description = _safe_name_list(tag.data, "read", "description")
+                description = _safe_read_name_list(tag.data)
             elif kind == FIFF.FIFF_MEAS_DATE:
                 orig_time = tag.data
                 try:
@@ -2403,7 +2563,7 @@ def _check_event_description(event_desc, events):
     return event_desc
 
 
-@verbose
+@verbose_static("events")
 def events_from_annotations(
     raw,
     event_id="auto",
@@ -2437,6 +2597,11 @@ def events_from_annotations(
           - Other raw formats: Behaves like None.
 
           .. versionadded:: 0.18
+
+        Several descriptions may map to the same event code (e.g., to merge
+        conditions), but the returned ``event_id`` then cannot be passed to
+        :class:`~mne.Epochs` as-is, because it requires each event code to map to
+        exactly one name.
     regexp : str | None
         Regular expression used to filter the annotations whose
         descriptions is a match. The default ignores descriptions beginning
@@ -2459,11 +2624,17 @@ def events_from_annotations(
         ``chunk_duration`` is not ``None``. If the duration from a computed
         chunk onset to the end of the annotation is smaller than
         ``chunk_duration`` minus ``tol``, the onset will be discarded.
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------
-    %(events)s
+    events : ndarray of int, shape (n_events, 3)
+        The identity and timing of experimental events, around which the epochs were
+        created. See :term:`events` for more information.
     event_id : dict
         The event_id variable that can be passed to :class:`~mne.Epochs`.
 
@@ -2510,7 +2681,8 @@ def events_from_annotations(
                 _inds = raw.time_as_index(
                     _onsets, use_rounding=use_rounding, origin=annotations.orig_time
                 )
-                _inds += raw.first_samp
+                if annotations.orig_time is not None:
+                    _inds += raw.first_samp
                 inds = np.append(inds, _inds)
                 _values = np.full(
                     shape=len(_inds),
@@ -2526,7 +2698,7 @@ def events_from_annotations(
     return events, event_id_
 
 
-@verbose
+@verbose_static()
 def annotations_from_events(
     events, sfreq, event_desc=None, first_samp=0, orig_time=None, verbose=None
 ):
@@ -2556,7 +2728,11 @@ def annotations_from_events(
         Determines the starting time of annotation acquisition. If None
         (default), starting time is determined from beginning of raw data
         acquisition. For details, see :meth:`mne.Annotations` docstring.
-    %(verbose)s
+    verbose : bool | str | int | None
+        Control verbosity of the logging output. If ``None``, use the default
+        verbosity level. See the :ref:`logging documentation <tut-logging>` and
+        :func:`mne.verbose` for details. Should only be passed as a keyword
+        argument.
 
     Returns
     -------

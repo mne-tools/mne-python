@@ -246,13 +246,17 @@ def test_nirx_missing_warn():
 
 @requires_testing_data
 def test_nirx_missing_evt(tmp_path):
-    """Test reading NIRX files when missing data."""
+    """Test reading NIRX files when event file has a blank line or is missing."""
     copytree_rw(fname_nirx_15_2_short, str(tmp_path) + "/data/")
+    fname = tmp_path / "data" / "NIRS-2019-08-23_001.hdr"
+    with open(fname.with_suffix(".evt"), "a") as fid:
+        fid.write("\n")
+    raw = read_raw_nirx(fname)
+    assert_array_equal(raw.annotations.description, ["3.0", "2.0", "1.0"])
     os.rename(
         tmp_path / "data" / "NIRS-2019-08-23_001.evt",
         tmp_path / "data" / "NIRS-2019-08-23_001.xxx",
     )
-    fname = tmp_path / "data" / "NIRS-2019-08-23_001.hdr"
     raw = read_raw_nirx(fname, preload=True)
     assert raw.annotations.onset.shape == (0,)
 
@@ -279,7 +283,7 @@ def test_nirx_15_2_short():
     assert raw._data.shape == (26, 145)
     assert raw.info["sfreq"] == 12.5
     assert raw.info["meas_date"] == dt.datetime(
-        2019, 8, 23, 7, 37, 4, 540000, tzinfo=dt.timezone.utc
+        2019, 8, 23, 7, 37, 4, 540000, tzinfo=dt.UTC
     )
 
     # Test channel naming
@@ -486,7 +490,7 @@ def test_locale_encoding(tmp_path):
         for line in hdr:
             fid.write(line)
     raw = read_raw_nirx(fname, verbose="debug")
-    want_dt = dt.datetime(2020, 1, 24, 10, 57, 41, 454000, tzinfo=dt.timezone.utc)
+    want_dt = dt.datetime(2020, 1, 24, 10, 57, 41, 454000, tzinfo=dt.UTC)
     assert raw.info["meas_date"] == want_dt
 
 
@@ -499,7 +503,7 @@ def test_nirx_15_2():
     assert raw._data.shape == (64, 67)
     assert raw.info["sfreq"] == 3.90625
     assert raw.info["meas_date"] == dt.datetime(
-        2019, 10, 2, 9, 8, 47, 511000, tzinfo=dt.timezone.utc
+        2019, 10, 2, 9, 8, 47, 511000, tzinfo=dt.UTC
     )
 
     # Test channel naming
@@ -596,7 +600,7 @@ def test_nirx_15_0():
     assert raw._data.shape == (20, 92)
     assert raw.info["sfreq"] == 6.25
     assert raw.info["meas_date"] == dt.datetime(
-        2019, 10, 27, 13, 53, 34, 209000, tzinfo=dt.timezone.utc
+        2019, 10, 27, 13, 53, 34, 209000, tzinfo=dt.UTC
     )
 
     # Test channel naming
@@ -659,7 +663,6 @@ def test_nirx_15_0():
     "fname, boundary_decimal",
     (
         [fname_nirx_15_2_short, 1],
-        [fname_nirx_15_2, 0],
         [fname_nirx_15_2, 0],
         [nirsport2_2021_9, 0],
     ),

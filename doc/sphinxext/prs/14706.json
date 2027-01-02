@@ -1,0 +1,32 @@
+{
+  "merge_commit_sha": "9e0dbf8951de8d4219a5341fe703b4071240dfcd",
+  "authors": [
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com",
+      "l": "larsoner"
+    }
+  ],
+  "changes": {
+    ".github/workflows/autofix.yml": {
+      "a": 3,
+      "d": 0
+    },
+    ".github/workflows/release.yml": {
+      "a": 14,
+      "d": 10
+    },
+    ".github/workflows/release_prep.yml": {
+      "a": 4,
+      "d": 4
+    },
+    ".github/zizmor-release.yml": {
+      "a": 9,
+      "d": 0
+    },
+    ".pre-commit-config.yaml": {
+      "a": 7,
+      "d": 1
+    }
+  }
+}

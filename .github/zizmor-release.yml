@@ -1,0 +1,9 @@
+# Like zizmor.yml, but the release workflows pin every action to a commit SHA
+# (SPEC 8), see the zizmor-release hook in .pre-commit-config.yaml
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "*": hash-pin
+  secrets-outside-env:
+    disable: true  # TODO: Someday we should use envs for these

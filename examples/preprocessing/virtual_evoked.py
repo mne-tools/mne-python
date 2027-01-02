@@ -33,7 +33,7 @@ fname = meg_path / "sample_audvis-ave.fif"
 evoked = mne.read_evokeds(fname, condition="Left Auditory", baseline=(None, 0))
 
 # %%
-# First, let's call remap gradiometers to magnometers, and plot
+# First, let's call remap gradiometers to magnetometers, and plot
 # the original and remapped topomaps of the magnetometers.
 
 # go from grad + mag to mag and plot original mag
@@ -47,7 +47,7 @@ fig = virt_evoked.plot_topomap(ch_type="mag")
 fig.suptitle("mag (interpolated from mag + grad)")
 
 # %%
-# Now, we remap magnometers to gradiometers, and plot
+# Now, we remap magnetometers to gradiometers, and plot
 # the original and remapped topomaps of the gradiometers
 
 # go from grad + mag to grad and plot original grad

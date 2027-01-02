@@ -575,6 +575,14 @@ def test_arithmetic_cov():
     assert_array_almost_equal(cov_sum.data, cov.data)
     assert cov_sum.ch_names == cov.ch_names
 
+    # Test error handling when channels or projections do not match
+    cov_diff_proj = cov.copy()
+    cov_diff_proj["projs"] = []
+    with pytest.raises(ValueError, match="same list of SSP projections"):
+        _ = cov + cov_diff_proj
+    with pytest.raises(ValueError, match="same list of channels"):
+        _ = cov + cov.copy().pick_channels(cov.ch_names[:2])
+
 
 def test_regularize_cov():
     """Test cov regularization."""
@@ -675,7 +683,7 @@ def test_auto_low_rank():
 
 @pytest.mark.slowtest
 @pytest.mark.parametrize("rank", ("full", None, "info"))
-def test_compute_covariance_auto_reg(rank):
+def test_compute_covariance_auto_reg(rank, monkeypatch):
     """Test automated regularization."""
     pytest.importorskip("sklearn")
     raw = read_raw_fif(raw_fname, preload=True)
@@ -774,14 +782,18 @@ def test_compute_covariance_auto_reg(rank):
 
     assert_equal({c["method"] for c in cov3}, set(methods))
 
-    cov4 = compute_covariance(
-        epochs,
-        method=methods,
-        method_params=method_params,
-        projs=None,
-        return_estimators=False,
-        rank=rank,
-    )
+    # spurious floating-point flags from LAPACK slogdet are ignored (gh-14789)
+    orig = np.linalg.slogdet
+    monkeypatch.setattr(np.linalg, "slogdet", lambda a: (np.divide(1, 0), orig(a))[1])
+    with np.errstate(all="raise"):
+        cov4 = compute_covariance(
+            epochs,
+            method=methods,
+            method_params=method_params,
+            projs=None,
+            return_estimators=False,
+            rank=rank,
+        )
     assert cov3[0]["method"] == cov4["method"]  # ordering
 
     # invalid prespecified method

@@ -1,0 +1,32 @@
+{
+  "merge_commit_sha": "3a446e8f2353435d37f7606b35959623344fe8b2",
+  "authors": [
+    {
+      "n": "mne[bot]",
+      "e": "50266005+mne-bot@users.noreply.github.com",
+      "l": "mne-bot"
+    },
+    {
+      "n": "autofix-ci[bot]",
+      "e": "114827586+autofix-ci[bot]@users.noreply.github.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14650.dependency.rst": {
+      "a": 5,
+      "d": 0
+    },
+    "environment.yml": {
+      "a": 1,
+      "d": 1
+    },
+    "pyproject.toml": {
+      "a": 1,
+      "d": 1
+    },
+    "tools/ci/macos-intel/pixi.toml": {
+      "a": 1,
+      "d": 1
+    }
+  }
+}

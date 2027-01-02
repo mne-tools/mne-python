@@ -42,7 +42,6 @@ from mne.beamformer import (
 )
 from mne.beamformer._compute_beamformer import _prepare_beamformer_input
 from mne.datasets import testing
-from mne.fixes import _reshape_view
 from mne.minimum_norm import apply_inverse, make_inverse_operator
 from mne.minimum_norm.tests.test_inverse import _assert_free_ori_match
 from mne.simulation import simulate_evoked
@@ -625,6 +624,8 @@ def test_make_lcmv_sphere(pick_ori, weight_norm, evoked_fwd_noise_data):
         reduce_rank=True,
     )
     stc_sphere = apply_lcmv(evoked, filters)
+    assert stc_sphere.method == "LCMV"
+    assert stc_sphere.is_magnitude is (pick_ori is None)
     if isinstance(stc_sphere, VolVectorSourceEstimate):
         stc_sphere = stc_sphere.magnitude()
     else:
@@ -676,10 +677,14 @@ def test_lcmv_cov(weight_norm, pick_ori):
         this_cov["projs"] = this_evoked.info["projs"]
         assert this_evoked.ch_names == this_cov["names"]
         stc = apply_lcmv_cov(this_cov, filters)
+        assert stc.method == "LCMV"
+        assert stc.is_magnitude is True
         assert stc.data.min() > 0
         assert stc.shape == (498, 1)
         ev = EvokedArray(this_cov.data, this_evoked.info)
         stc_1 = apply_lcmv(ev, filters)
+        assert stc_1.method == "LCMV"
+        assert stc_1.is_magnitude is False
         assert stc_1.data.min() < 0
         ev = EvokedArray(stc_1.data.T, this_evoked.info)
         stc_2 = apply_lcmv(ev, filters)
@@ -1029,6 +1034,7 @@ def test_orientation_max_power(
     loc = apply_lcmv(evoked, filters).data
     ori = filters["max_power_ori"]
     assert ori.shape == (246, 3)
+    assert loc.dtype == ori.dtype == np.float64
     loc = np.abs(loc)
     # Compute the percentage of sources for which there is no loc bias:
     max_idx = np.argmax(loc, axis=0)
@@ -1192,7 +1198,7 @@ def test_unit_noise_gain_formula(pick_ori, weight_norm, reg, inversion):
     )
     n_channels, n_sources = G.shape
     n_sources //= 3
-    G = _reshape_view(G, (n_channels, n_sources, 3))
+    G = G.reshape((n_channels, n_sources, 3), copy=False)
     G = G.transpose(1, 2, 0)  # verts, orient, ch
     _assert_weight_norm(filters, G)
 

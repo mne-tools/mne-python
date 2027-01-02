@@ -12,12 +12,14 @@ from numpy.testing import (
     assert_array_equal,
     assert_array_less,
 )
-from scipy.signal import butter, freqz, sosfreqz
+from scipy.signal import butter, freqz, hilbert, sosfreqz
 from scipy.signal import resample as sp_resample
 
 from mne import Epochs, create_info
 from mne._fiff.pick import _DATA_CH_TYPES_SPLIT
+from mne.cuda import _fft_hilbert
 from mne.filter import (
+    _get_zoom,
     _length_factors,
     _overlap_add_filter,
     _resample_stim_channels,
@@ -100,11 +102,14 @@ def test_estimate_ringing():
 @pytest.mark.parametrize("n_signal", (1, 2, 3, 5, 10, 20, 40))
 @pytest.mark.parametrize("n_filter", (1, 2, 3, 5, 10, 11, 20, 21, 40, 41, 100, 101))
 @pytest.mark.parametrize("filter_type", ("identity", "random"))
-def test_1d_filter(n_signal, n_filter, filter_type):
+@pytest.mark.parametrize("with_nan", (False, True))
+def test_1d_filter(n_signal, n_filter, filter_type, with_nan):
     """Test our private overlap-add filtering function."""
     # make some random signals and filters
     rng = np.random.default_rng(0)
     x = rng.standard_normal(n_signal)
+    if with_nan:  # NaN only spreads over the filter support (gh-12375)
+        x[n_signal // 2] = np.nan
     if filter_type == "random":
         h = rng.standard_normal(n_filter)
     else:  # filter_type == 'identity'
@@ -143,7 +148,7 @@ def test_1d_filter(n_signal, n_filter, filter_type):
             x_expected = x_expected[n_pad : len(x_expected) - n_pad]
         assert len(x_expected) == len(x)
         # make sure we actually set things up reasonably
-        if filter_type == "identity":
+        if filter_type == "identity" and not with_nan:
             out = x_pad.copy()
             out = out[shift + n_pad :]
             out = out[: len(x)]
@@ -328,17 +333,20 @@ line_freqs = tuple(range(60, 241, 60))
 
 
 @pytest.mark.parametrize(
-    "method, filter_length, line_freq, tol",
+    "method, filter_length, line_freq, tol, offset",
     [
-        ("spectrum_fit", "auto", None, 2),  # 'auto' same as None on 0.21
-        ("spectrum_fit", None, None, 2),
-        ("spectrum_fit", "10s", None, 2),
-        ("spectrum_fit", "auto", line_freqs, 1),
-        ("fft", "auto", line_freqs, 1),
-        ("fft", 8192, line_freqs, 1),
+        ("spectrum_fit", "auto", None, 2, 0),  # 'auto' same as None on 0.21
+        ("spectrum_fit", None, None, 2, 0),
+        ("spectrum_fit", "10s", None, 2, 0),
+        ("spectrum_fit", "auto", line_freqs, 1, 0),
+        ("spectrum_fit", "auto", None, 2, 0.04),  # lines between FFT bins
+        ("spectrum_fit", "auto", None, 2, 0.37),
+        ("spectrum_fit", "auto", line_freqs, 1, 0.04),
+        ("fft", "auto", line_freqs, 1, 0),
+        ("fft", 8192, line_freqs, 1, 0),
     ],
 )
-def test_notch_filters(method, filter_length, line_freq, tol):
+def test_notch_filters(method, filter_length, line_freq, tol, offset):
     """Test notch filters."""
     # let's use an ugly, prime sfreq for fun
     rng = np.random.default_rng(0)
@@ -349,28 +357,66 @@ def test_notch_filters(method, filter_length, line_freq, tol):
     # make a "signal"
     a = rng.standard_normal(int(sig_len_secs * sfreq))
     orig_power = np.sqrt(np.mean(a**2))
+    noise = a.copy()
     # make line noise
-    a += np.sum([np.sin(2 * np.pi * f * t) for f in line_freqs], axis=0)
+    true_freqs = np.array(line_freqs) + offset
+    a += np.sum([np.sin(2 * np.pi * f * t) for f in true_freqs], axis=0)
 
     # only allow None line_freqs with 'spectrum_fit' mode
     for kind in ("fir", "iir"):
         with pytest.raises(ValueError, match="freqs=None can only be used wi"):
             notch_filter(a, sfreq, None, kind)
     with catch_logging() as log_file:
+        # TODO VERSION: Remove in v1.15 when notch_widths=None no longer warns
+        notch_widths = np.atleast_1d(line_freq) / 200 if line_freq is not None else None
         b = notch_filter(
-            a, sfreq, line_freq, filter_length, method=method, verbose=True
+            a,
+            sfreq,
+            line_freq,
+            filter_length,
+            notch_widths=notch_widths,
+            method=method,
+            verbose=True,
         )
     if line_freq is None:
-        out = [
-            line.strip().split(":")[0]
-            for line in log_file.getvalue().split("\n")
-            if line.startswith(" ")
-        ]
-        assert len(out) == 4, "Detected frequencies not logged properly"
-        out = np.array(out, float)
-        assert_array_almost_equal(out, line_freqs)
+        # each line should be detected in all windows (a rare spurious
+        # detection in a single window is allowed)
+        n_windows = 1 if filter_length is None else 3
+        out = dict()
+        for line in log_file.getvalue().split("\n"):
+            if line.startswith(" "):
+                freq, count = line.split(":")
+                out[float(freq)] = int(count.split()[0])
+        assert all(out.get(freq) == n_windows for freq in line_freqs), out
+        assert all(freq in line_freqs or count <= 1 for freq, count in out.items()), out
     new_power = np.sqrt(sum_squared(b) / b.size)
     assert_almost_equal(new_power, orig_power, tol)
+    # the line noise should be gone (residual amplitude relative to 1)
+    resid = [
+        2 * np.abs(np.mean((b - noise) * np.exp(-2j * np.pi * f * t)))
+        for f in true_freqs
+    ]
+    assert_array_less(resid, 0.1)
+    # and other frequencies should be mostly untouched (FIR removes a band)
+    err = np.sqrt(np.mean((b - noise) ** 2))
+    assert err < (0.1 if method == "spectrum_fit" else 0.2), err
+
+
+def test_spectrum_fit_zoom():
+    """Test that the series used to refine line frequencies is accurate."""
+    n_times, n_fft = 1000, 4000
+    powers, coefs = _get_zoom(n_times, n_fft, 201)
+    phases = np.outer(np.arange(n_times), np.linspace(-1, 1, 201)) / n_fft
+    assert_allclose(powers @ coefs, np.exp(-2j * np.pi * phases), atol=1e-11)
+
+
+# TODO VERSION: Remove in v1.15 when notch_widths=None no longer warns
+def test_notch_filter_width_warning():
+    """Test that notch_widths=None warns about change to freqs/100."""
+    rng = np.random.default_rng(0)
+    x = rng.normal(0, 1, (1, 200))
+    with pytest.warns(FutureWarning, match="`notch_widths=None` will change"):
+        notch_filter(x, 10, 2, notch_widths=None)
 
 
 @resample_method_parametrize
@@ -398,6 +444,18 @@ def test_resample(method):
 
     # make sure we cast to array if necessary
     assert_array_equal(resample([0.0, 0.0], 2, 1), [0.0, 0.0, 0.0, 0.0])
+
+    # NaN gaps stay local with FFT resampling, and are never lost (gh-14421)
+    if method == "fft":
+        x = np.sin(2 * np.pi * 5 * np.arange(2000) / 200.0)[np.newaxis].repeat(4, 0)
+        x[0, :20] = x[1, 500] = x[2, -30:] = x[3] = np.nan
+        y = resample(x, 1, 2, method=method)
+        assert np.isnan(x).sum() == 2051  # input not modified
+        want = np.zeros(y.shape, bool)
+        want[0, :11] = want[1, 250] = want[2, -15:] = want[3] = True
+        assert_array_equal(np.isnan(y), want)
+        sine = np.sin(2 * np.pi * 5 * np.arange(1000) / 100.0)
+        assert_allclose(y[1, 300:700], sine[300:700], atol=1e-3)
 
 
 def test_resample_scipy():
@@ -846,6 +904,39 @@ def test_cuda_fir():
         pytest.skip("CUDA not enabled")
 
 
+@pytest.mark.parametrize("n_times, n_fft", ((99, 99), (100, 128)))
+@pytest.mark.parametrize("envelope", (False, True))
+def test_cuda_hilbert(n_times, n_fft, envelope):
+    """Test CUDA-based Hilbert transforms and CPU fallback."""
+    rng = np.random.default_rng(0)
+    data = rng.standard_normal((3, n_times))
+    raw = RawArray(data, create_info(3, 100.0, "eeg"))
+    expected = raw.copy().apply_hilbert(envelope=envelope, n_jobs=1, n_fft=n_fft)
+    with catch_logging() as log_file:
+        got = raw.copy().apply_hilbert(
+            envelope=envelope, n_jobs="cuda", n_fft=n_fft, verbose="info"
+        )
+    assert_allclose(got.get_data(), expected.get_data(), rtol=1e-7, atol=1e-12)
+
+    from mne.cuda import _cuda_capable
+
+    used_cuda = "Using CUDA for Hilbert transform" in log_file.getvalue()
+    assert used_cuda == _cuda_capable
+
+
+@pytest.mark.parametrize("n_times, n_fft", ((99, 99), (100, 128)))
+@pytest.mark.parametrize("envelope", (False, True))
+def test_fft_hilbert(n_times, n_fft, envelope):
+    """Test the FFT implementation used by the CUDA path."""
+    rng = np.random.default_rng(0)
+    data = rng.standard_normal((2, 3, n_times))
+    got = _fft_hilbert(data, n_fft, envelope, np)
+    expected = hilbert(data, N=n_fft, axis=-1)[..., :n_times]
+    if envelope:
+        expected = np.abs(expected)
+    assert_allclose(got, expected, rtol=1e-12, atol=1e-12)
+
+
 def test_cuda_resampling():
     """Test CUDA resampling."""
     rng = np.random.default_rng(0)
@@ -1085,6 +1176,10 @@ def test_filter_minimum_phase_bug():
     h_min = create_filter(phase="minimum", **kwargs)
     h_min_half = create_filter(phase="minimum-half", **kwargs)
     assert h_min.size == h.size
+    # even length with firwin2 and unit gain at Nyquist must be made odd (gh-14627)
+    kwargs["filter_length"] = n_taps - 1
+    h_even = create_filter(phase="minimum", fir_design="firwin2", **kwargs)
+    assert h_even.size == n_taps
     kwargs = dict(worN=10000, fs=sfreq)
     w, H = freqz(h, **kwargs)
     assert w[0] == 0
