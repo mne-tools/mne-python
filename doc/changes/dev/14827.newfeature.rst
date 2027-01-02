@@ -1,0 +1,1 @@
+Add ``reject_by_annotation="all_channels"`` to :class:`mne.Epochs` and :func:`mne.make_fixed_length_epochs` to keep epochs where only some of the picked channels are marked as bad, by `Malhaar Phadtare`_.
