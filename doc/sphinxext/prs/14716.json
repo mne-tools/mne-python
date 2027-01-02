@@ -1,0 +1,16 @@
+{
+  "merge_commit_sha": "61baeb1767f28bb597c08be1028c20bbf658b0fa",
+  "authors": [
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com",
+      "l": "larsoner"
+    }
+  ],
+  "changes": {
+    "mne/viz/backends/_qt.py": {
+      "a": 21,
+      "d": 10
+    }
+  }
+}

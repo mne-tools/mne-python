@@ -1,0 +1,36 @@
+{
+  "merge_commit_sha": "ad198fb5cd326750d104df1cfa6caeb0adb20005",
+  "authors": [
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com",
+      "l": "larsoner"
+    }
+  ],
+  "changes": {
+    "doc/Makefile": {
+      "a": 1,
+      "d": 1
+    },
+    "doc/api/file_io.rst": {
+      "a": 27,
+      "d": 22
+    },
+    "doc/api/statistics.rst": {
+      "a": 4,
+      "d": 1
+    },
+    "doc/changes/names.inc": {
+      "a": 1,
+      "d": 1
+    },
+    "doc/conf.py": {
+      "a": 9,
+      "d": 8
+    },
+    "doc/credits/sponsors.rst": {
+      "a": 4,
+      "d": 4
+    }
+  }
+}

@@ -46,6 +46,18 @@ class _TimeViewer:
         self.help_canvas = None
         self.status_msg = None
         self.status_progress = None
+        self.default_label_extract_modes = {
+            "stc": ["mean", "max"],
+            "src": ["mean_flip", "pca_flip", "auto"],
+        }
+        self.annot = None
+        self.label_extract_mode = None
+        self._picked_patches = {key: list() for key in ("lh", "rh", "vol")}
+        self._label_trace_meta = {}
+        self._picked_points = dict()
+        self._peak_vertices = {}
+        self._auto_peak_points = set()
+        self._mouse_no_mvt = -1
 
     def _configure_hover(self):
         brain = self._brain
@@ -213,6 +225,523 @@ class _TimeViewer:
         """Display the help window."""
         self.help_canvas.show()
 
+    def _configure_dock_trace_widget(self, name):
+        brain = self._brain
+        if not brain.show_traces:
+            return
+        # do not show trace mode for volumes
+        if brain._data.src is not None and brain._data.src.kind == "volume":
+            self._configure_vertex_time_course()
+            return
+
+        layout = brain._renderer._dock_add_group_box(name, collapse=True)
+
+        # setup candidate annots
+        @safe_event
+        @_auto_weakref
+        def _set_annot(annot):
+            self._brain.clear_glyphs()
+            self._brain.remove_labels()
+            self._brain.remove_annotations()
+            self.annot = annot
+
+            if annot == "None":
+                self._brain.traces_mode = "vertex"
+                self._configure_vertex_time_course()
+            else:
+                self._brain.traces_mode = "label"
+                self._configure_label_time_course()
+            self._brain._renderer._update()
+
+        # setup label extraction parameters
+        @safe_event
+        @_auto_weakref
+        def _set_label_mode(mode):
+            if self._brain.traces_mode != "label":
+                return
+            glyphs = copy.deepcopy(self._picked_patches)
+            self.label_extract_mode = mode
+            self._brain.clear_glyphs()
+            for hemi in self._brain._hemis:
+                for label_id in glyphs[hemi]:
+                    label = self._brain._annotation_labels[hemi][label_id]
+                    vertex_id = label.vertices[0]
+                    self._add_label_glyph(hemi, None, vertex_id)
+            self._brain.mpl_canvas.axes.relim()
+            self._brain.mpl_canvas.axes.autoscale_view()
+            self._brain.mpl_canvas.update_plot()
+            self._brain._renderer._update()
+
+        from ...label import _read_annot_cands
+        from ...source_estimate import _get_allowed_label_modes
+
+        dir_name = op.join(brain._subjects_dir, brain._subject, "label")
+        cands = _read_annot_cands(dir_name, raise_error=False)
+        cands = cands + ["None"]
+        self.annot = cands[0]
+        stc = brain._data.stc
+        # None (no extraction) is allowed by _get_allowed_label_modes but is
+        # not a valid choice here; with src=None it would otherwise end up
+        # last and become the default, breaking label extraction
+        modes = [m for m in _get_allowed_label_modes(stc) if m is not None]
+        if brain._data.src is None:
+            modes = [
+                m for m in modes if m not in self.default_label_extract_modes["src"]
+            ]
+        if stc.is_magnitude:  # flip modes are invalid for magnitudes
+            modes = [m for m in modes if m not in ("mean_flip", "pca_flip")]
+        self.label_extract_mode = modes[-1]
+        if brain.traces_mode == "vertex":
+            _set_annot("None")
+        else:
+            _set_annot(self.annot)
+        brain.widgets["annotation"] = brain._renderer._dock_add_combo_box(
+            name="Annotation",
+            value=self.annot,
+            rng=cands,
+            callback=_set_annot,
+            layout=layout,
+        )
+        brain.widgets["extract_mode"] = brain._renderer._dock_add_combo_box(
+            name="Extract mode",
+            value=self.label_extract_mode,
+            rng=modes,
+            callback=_set_label_mode,
+            layout=layout,
+        )
+
+    def _add_label_glyph(self, hemi, mesh, vertex_id):
+        brain = self._brain
+        if hemi == "vol":
+            return
+        label_id = brain._vertex_to_label_id[hemi][vertex_id]
+        label = brain._annotation_labels[hemi][label_id]
+
+        # remove the patch if already picked
+        if label_id in self._picked_patches[hemi]:
+            self._remove_label_glyph(hemi, label_id)
+            return
+
+        if hemi == label.hemi:
+            stc = brain._data.stc
+            src = brain._data.src
+            tc = stc.extract_label_time_course(
+                label, src=src, mode=self.label_extract_mode
+            )
+            tc = tc[0]
+            if tc.ndim == 2:  # vector data: show the norm across orientations
+                tc = np.linalg.norm(tc, axis=0)
+            color = next(brain.color_cycle)
+            line = brain.mpl_canvas.plot(
+                brain._data.time, tc, label=label.name, color=color, update=False
+            )
+            # count the source vertices the extraction uses, not surface ones
+            stc_vertices = stc.vertices[0 if hemi == "lh" else 1]
+            self._label_trace_meta[line] = (
+                hemi,
+                label.name,
+                self.label_extract_mode,
+                np.intersect1d(label.vertices, stc_vertices).size,
+            )
+            brain.mpl_canvas.axes.relim()
+            brain.mpl_canvas.axes.autoscale_view()
+            brain.mpl_canvas.update_plot()
+            # the label on the brain gets the same color as its trace
+            brain.add_label(label, borders=True, color=color)
+            label._color = color
+            label._line = line
+            self._picked_patches[hemi].append(label_id)
+
+    def _remove_label_glyph(self, hemi, label_id):
+        brain = self._brain
+        label = brain._annotation_labels[hemi][label_id]
+        # do the bookkeeping first so that a failure partway cannot leave a
+        # picked label whose line is already detached, which would make every
+        # subsequent removal (and clear_glyphs at annotation changes) fail too
+        self._picked_patches[hemi].remove(label_id)
+        line, label._line = label._line, None
+        self._label_trace_meta.pop(line, None)
+        if line is not None:
+            try:
+                line.remove()
+            except ValueError:  # already detached from the axes
+                pass
+        brain.color_cycle.restore(label._color)
+        brain.mpl_canvas.update_plot()
+        brain.layered_meshes[hemi].remove_overlay(label.name)
+        brain._renderer._update()  # mirrors add_label; see _add_vertex_glyph
+
+    def _configure_label_time_course(self):
+        brain = self._brain
+        from ...label import read_labels_from_annot
+
+        if not brain.show_traces:
+            return
+        if brain.mpl_canvas is None:
+            brain._configure_mplcanvas()
+        else:
+            brain.clear_glyphs()
+        brain.traces_mode = "label"
+        brain.add_annotation(self.annot, color="w", alpha=0.75)
+
+        # now plot the time line
+        brain.plot_time_line(update=False)
+        brain.mpl_canvas.update_plot()
+
+        for hemi in brain._hemis:
+            labels = read_labels_from_annot(
+                subject=brain._subject,
+                parc=self.annot,
+                hemi=hemi,
+                subjects_dir=brain._subjects_dir,
+            )
+            brain._vertex_to_label_id[hemi] = np.full(
+                brain.geo[hemi].coords.shape[0], -1
+            )
+            brain._annotation_labels[hemi] = labels
+            for idx, label in enumerate(labels):
+                brain._vertex_to_label_id[hemi][label.vertices] = idx
+
+    def _configure_vertex_time_course(self):
+        brain = self._brain
+        if not brain.show_traces:
+            return
+        if brain.mpl_canvas is None:
+            brain._configure_mplcanvas()
+        else:
+            brain.clear_glyphs()
+
+        # Plot one RMS curve per overlay so the viewer shows all overlays.
+        brain.rms = []
+        self._peak_vertices = {}
+        multi = len(brain._all_data) > 1
+        for overlay_key, overlay_data in brain._all_data.items():
+            y_parts = []
+            for hemi_key in ["lh", "rh", "vol"]:
+                hemi_data = overlay_data.hemis.get(hemi_key)
+                if hemi_data is None:
+                    continue
+                arr = hemi_data.array
+                if arr.ndim == 1:
+                    continue  # static data — no time axis
+                if arr.ndim == 3:
+                    arr = np.linalg.norm(arr, axis=1)
+                y_parts.append(arr)
+            if not y_parts:
+                continue
+            y = np.concatenate(y_parts)
+            rms = np.linalg.norm(y, axis=0) / np.sqrt(len(y))
+            del y
+            label = f"RMS ({overlay_key})" if multi else "RMS"
+            (line,) = brain.mpl_canvas.axes.plot(
+                overlay_data.time,
+                rms,
+                lw=3.5,
+                label=label,
+                zorder=3,
+                color=next(brain.color_cycle),
+                alpha=0.5,
+            )
+            brain.rms.append(line)
+
+        # now plot the time line
+        brain.plot_time_line(update=False)
+
+        # then the picked points
+        self._update_peak_vertices()
+
+    def _update_peak_vertices(self):
+        """(Re)compute the peak vertex per hemi for the active overlay."""
+        brain = self._brain
+        if brain.traces_mode != "vertex":
+            # in label mode a VertexSelect would toggle the label containing
+            # the peak (and label extraction may not even be possible, e.g.,
+            # data added without an src)
+            return
+        old_peak_vertices = self._peak_vertices
+        self._peak_vertices = {}
+        for idx, hemi in enumerate(["lh", "rh", "vol"]):
+            act_data = brain.act_data_smooth.get(hemi, [None])[0]
+            if act_data is None:
+                continue
+            hemi_data = brain._data.hemis[hemi]
+            vertices = hemi_data.vertices
+            if hemi_data.subcortical_vertno is not None:
+                vertices = hemi_data.subcortical_vertno
+
+            # simulate a picked renderer
+            if brain._hemi in ("both", "rh") or hemi == "vol":
+                idx = 0
+            self._picked_renderer = brain._renderer._all_renderers[idx]
+
+            # initialize the default point
+            if brain._data.initial_time is not None:
+                # pick at that time
+                use_data = act_data[:, [np.round(brain._data.time_idx).astype(int)]]
+            else:
+                use_data = act_data
+            ind = np.unravel_index(
+                np.argmax(np.abs(use_data), axis=None), use_data.shape
+            )
+            vertex_id = vertices[ind[0]]
+            self._peak_vertices[hemi] = vertex_id
+
+            old_vertex_id = old_peak_vertices.get(hemi)
+            if old_vertex_id == vertex_id:
+                # same peak vertex but possibly different data: refresh the
+                # auto-picked trace in place (manually picked traces keep
+                # showing the overlay they were picked from)
+                spheres = self._picked_points.get((hemi, vertex_id))
+                if (hemi, vertex_id) in self._auto_peak_points and spheres is not None:
+                    spheres[0]["line"].set_ydata(
+                        brain._vertex_trace_data(hemi, vertex_id)
+                    )
+                continue
+            was_auto_picked = (hemi, old_vertex_id) in self._auto_peak_points
+            if old_vertex_id is not None and was_auto_picked:
+                self._remove_vertex_glyph(hemi=hemi, vertex_id=old_vertex_id)
+            # a vertex the user already picked stays a manual pick (and must
+            # not be auto-removed on the next overlay switch)
+            if (hemi, vertex_id) not in self._picked_points:
+                self._auto_peak_points.add((hemi, vertex_id))
+            publish(
+                brain,
+                VertexSelect(hemi=hemi, vertex_id=vertex_id, source_id=ind[0]),
+            )
+        if brain.mpl_canvas is not None:
+            brain.mpl_canvas.sync_traces()
+
+    def _configure_picking(self):
+        brain = self._brain
+        brain._update_act_data_smooth()
+
+        brain._renderer._update_picking_callback(
+            self._on_mouse_move,
+            self._on_button_press,
+            self._on_button_release,
+            self._on_pick,
+        )
+        subscribe(brain, "vertex_select", brain._on_vertex_select)
+
+    def _on_mouse_move(self, vtk_picker, event):
+        if self._mouse_no_mvt:
+            self._mouse_no_mvt -= 1
+
+    def _on_button_press(self, vtk_picker, event):
+        self._mouse_no_mvt = 2
+
+    def _on_button_release(self, vtk_picker, event):
+        brain = self._brain
+        if self._mouse_no_mvt > 0:
+            x, y = vtk_picker.GetEventPosition()
+            # programmatically detect the picked renderer
+            self._picked_renderer = brain.plotter.iren.interactor.FindPokedRenderer(
+                x, y
+            )
+            # trigger the pick
+            brain._renderer._picker.Pick(x, y, 0, self._picked_renderer)
+        self._mouse_no_mvt = 0
+
+    def _on_pick(self, vtk_picker, event):
+        brain = self._brain
+        if not brain.show_traces:
+            return
+
+        # vtk_picker is a vtkCellPicker
+        cell_id = vtk_picker.GetCellId()
+        mesh = vtk_picker.GetDataSet()
+
+        if mesh is None or cell_id == -1 or not self._mouse_no_mvt:
+            return  # don't pick
+
+        # 1) Check to see if there are any spheres along the ray and remove if so
+        if len(self._picked_points):
+            collection = vtk_picker.GetProp3Ds()
+            for ii in range(collection.GetNumberOfItems()):
+                actor = collection.GetItemAsObject(ii)
+                for (hemi, vertex_id), spheres in self._picked_points.items():
+                    if any(sphere["actor"] is actor for sphere in spheres):
+                        self._remove_vertex_glyph(hemi=hemi, vertex_id=vertex_id)
+                        return
+
+        # 2) Otherwise, pick the objects in the scene
+        # PyVista can give the actor's mapper an internal copy of our polydata
+        # (e.g., when RGBA scalars are used), in which case the picked dataset
+        # is not _polydata itself, so compare against the mapper's dataset too
+        mapper_dataset = getattr(vtk_picker.GetMapper(), "dataset", None)
+        for hemi, this_mesh in brain.layered_meshes.items():
+            assert hemi in ("lh", "rh"), f"Unexpected {hemi=}"
+            if this_mesh._polydata is mesh or this_mesh._polydata is mapper_dataset:
+                mesh = this_mesh._polydata
+                break
+        else:
+            hemi = "vol"
+        if brain.act_data_smooth[hemi][0] is None:  # no data to add for hemi
+            return
+        grid = brain._data.hemis[hemi].grid if hemi == "vol" else None
+        if hemi == "vol" and grid is None:  # subcortical meshes: pick like a hemi
+            sub_mesh = brain._data.hemis[hemi].subcortical_mesh
+            if sub_mesh is None or not (
+                sub_mesh._polydata is mesh or sub_mesh._polydata is mapper_dataset
+            ):
+                return  # something else was clicked
+            mesh = sub_mesh._polydata
+        pos = np.array(vtk_picker.GetPickPosition())
+        if grid is not None:
+            # VTK will give us the point closest to the viewer in the vol.
+            # We want to pick the point with the maximum value along the
+            # camera-to-click array, which fortunately we can get "just"
+            # by inspecting the points that are sufficiently close to the
+            # ray.
+            vertices = brain._data.hemis[hemi].vertices
+            coords = brain._data.hemis[hemi].grid_coords[vertices]
+            scalars = grid.point_data["values"][vertices]
+            spacing = np.array(grid.GetSpacing())
+            max_dist = np.max(spacing) / 2.0
+            origin = vtk_picker.GetRenderer().GetActiveCamera().GetPosition()
+            ori = pos - origin
+            ori /= np.linalg.norm(ori)
+            # the magic formula: distance from a ray to a given point
+            dists = np.linalg.norm(np.cross(ori, coords - pos), axis=1)
+            assert dists.shape == (len(coords),)
+            mask = dists <= max_dist
+            idx = np.where(mask)[0]
+            if len(idx) == 0:
+                return  # weird point on edge of volume?
+            # useful for debugging the ray by mapping it into the volume, should
+            # create a blob near the click point:
+            # dists = dists - dists.min()
+            # dists = (1. - dists / dists.max()) * brain._cmap_range[1]
+            # grid.point_data['values'][vertices] = dists * mask
+            source_id = idx[np.argmax(np.abs(scalars[idx]))]
+            vertex_id = vertices[source_id]
+            # Naive way: convert pos directly to idx; i.e., apply mri_src_t
+            # shape = brain._data.hemis[hemi].grid_shape
+            # taking into account the cell vs point difference (spacing/2)
+            # shift = np.array(grid.GetOrigin()) + spacing / 2.
+            # ijk = np.round((pos - shift) / spacing).astype(int)
+            # vertex_id = np.ravel_multi_index(ijk, shape, order='F')
+        else:
+            vtk_cell = mesh.GetCell(cell_id)
+            cell = [
+                vtk_cell.GetPointId(point_id)
+                for point_id in range(vtk_cell.GetNumberOfPoints())
+            ]
+            vert_pos = mesh.points[cell]
+            vertex_id = cell[np.argmin(np.linalg.norm(vert_pos - pos, axis=1))]
+
+            # retrieve the nearest source_id from the smooth_mat
+            smooth_mat = brain.act_data_smooth[hemi][1]
+            if smooth_mat is None:  # full-resolution data, no smoothing matrix
+                source_id = vertex_id
+            else:
+                row = smooth_mat[vertex_id]
+                source_id = row.argmax() if row.nnz else None
+
+        publish(
+            brain, VertexSelect(hemi=hemi, vertex_id=vertex_id, source_id=source_id)
+        )
+
+    def _add_vertex_glyph(self, hemi, mesh, vertex_id, update=True):
+        brain = self._brain
+        _ensure_int(vertex_id)
+        if (hemi, vertex_id) in self._picked_points:
+            return
+
+        # skip if the wrong hemi is selected
+        if brain.act_data_smooth[hemi][0] is None:
+            return
+        color = next(brain.color_cycle)
+        line = brain.plot_time_course(hemi, vertex_id, color, update=update)
+        if hemi == "vol" and brain._data.hemis[hemi].grid is not None:
+            ijk = np.unravel_index(vertex_id, mesh.dimensions, order="F")
+            voxel = mesh.GetCell(*ijk)
+            center = np.empty(3)
+            voxel.GetCentroid(center)
+            center -= np.array(mesh.spacing, float) / 2.0
+            # In case we ever need to debug problems with this, the following code
+            # can be uncommented (it should match!)
+            # want = apply_trans(brain._data.hemis[hemi].grid_src_mri_t, ijk)
+            # assert np.allclose(center, want, atol=1e-6), f"{center=} vs {want=}"
+            #
+            # And to make the value at vert 21334 for fsaverage-5 visible:
+            # brain._renderer._sphere(
+            #     center=[0, -5, 5],
+            #     color="w",
+            #     radius=3.0,
+            # )
+        else:
+            center = mesh.GetPoints().GetPoint(vertex_id)
+        del mesh
+
+        # from the picked renderer to the subplot coords
+        try:
+            lst = brain._renderer._all_renderers._renderers
+        except AttributeError:
+            lst = brain._renderer._all_renderers
+        rindex = lst.index(self._picked_renderer)
+        row, col = brain._renderer._index_to_loc(rindex)
+
+        is_peak = self._peak_vertices.get(hemi) == vertex_id
+        spheres = list()
+        for _ in brain._iter_views(hemi):
+            # Using _sphere() instead of renderer.sphere() for 2 reasons:
+            # 1) renderer.sphere() fails on Windows in a scenario where a lot
+            #    of picking requests are done in a short span of time (could be
+            #    mitigated with synchronization/delay?)
+            # 2) the glyph filter is used in renderer.sphere() but only one
+            #    sphere is required in this function.
+            actor, mesh = brain._renderer._sphere(
+                center=np.array(center),
+                color=color,
+                radius=4.5 if is_peak else 3.0,
+                resolution=24 if is_peak else 8,
+            )
+            if is_peak:
+                prop = actor.GetProperty()
+                prop.SetSpecular(0.6)
+                prop.SetSpecularPower(40)
+                prop.SetSpecularColor(1, 1, 1)
+            spheres.append(dict(mesh=mesh, actor=actor))
+
+        # add metadata for picking
+        for sphere in spheres:
+            sphere.update(hemi=hemi, line=line, color=color, vertex_id=vertex_id)
+
+        _ensure_int(vertex_id)
+        self._picked_points[(hemi, vertex_id)] = spheres
+        if update:
+            brain._renderer._update()
+        return sphere
+
+    def _remove_vertex_glyph(self, *, hemi, vertex_id, render=True):
+        brain = self._brain
+        _ensure_int(vertex_id)
+        assert isinstance(hemi, str), f"got {type(hemi)} for {hemi=}"
+        # When linked via _LinkViewer, removing a vertex on one brain cascades
+        # to all linked brains, so by the time a given brain's own loop (e.g.
+        # in clear_glyphs) reaches this (hemi, vertex_id) it may already be
+        # gone; just no-op in that case.
+        self._auto_peak_points.discard((hemi, vertex_id))
+        spheres = self._picked_points.pop((hemi, vertex_id), None)
+        if spheres is None:
+            return
+        color, line = spheres[0]["color"], spheres[0]["line"]
+        line.remove()
+        brain._trace_meta.pop(line, None)
+        brain.mpl_canvas.update_plot()
+
+        with warnings.catch_warnings(record=True):
+            # We intentionally ignore these in case we have traversed the
+            # entire color cycle
+            warnings.simplefilter("ignore")
+            brain.color_cycle.restore(color)
+        for sphere in spheres:
+            # remove all actors
+            brain.plotter.remove_actor(sphere.pop("actor"), render=False)
+        if render:
+            brain._renderer._update()
+
 
 class _TimeViewerMixin:
     """Mixin providing the interactive time viewer (GUI) of Brain."""
@@ -263,12 +792,6 @@ class _TimeViewerMixin:
         self.visibility = False
         self.default_playback_speed_range = [0.01, 1]
         self.default_playback_speed_value = 0.01
-        self.default_label_extract_modes = {
-            "stc": ["mean", "max"],
-            "src": ["mean_flip", "pca_flip", "auto"],
-        }
-        self.annot = None
-        self.label_extract_mode = None
         all_keys = ("lh", "rh", "vol")
         self.act_data_smooth = {key: (None, None) for key in all_keys}
         # remove grey for better contrast on the brain
@@ -276,13 +799,7 @@ class _TimeViewerMixin:
         self.color_cycle = _ReuseCycle(self.color_list)
         self.mpl_canvas = None
         self.rms = None
-        self._picked_patches = {key: list() for key in all_keys}
-        self._picked_points = dict()
-        self._peak_vertices = {}
-        self._auto_peak_points = set()
         self._trace_meta = {}
-        self._label_trace_meta = {}
-        self._mouse_no_mvt = -1
         self._time_viewer_ui = _TimeViewer(self)
 
         # Derived parameters:
@@ -326,7 +843,7 @@ class _TimeViewerMixin:
         # which a page drawn by the notebook_js backend has neither of
         if self._renderer._kind != "notebook_js":
             self._time_viewer_ui._configure_shortcuts()
-            self._configure_picking()
+            self._time_viewer_ui._configure_picking()
             self._time_viewer_ui._configure_hover()
         self._configure_dock()
         self._configure_tool_bar()
@@ -581,7 +1098,7 @@ class _TimeViewerMixin:
             self._refresh_colormap_widgets()
             self._update_act_data_smooth()
             if self.show_traces:
-                self._update_peak_vertices()
+                self._time_viewer_ui._update_peak_vertices()
             if self.mpl_canvas is not None:
                 self.mpl_canvas.axes.relim()
                 self.mpl_canvas.axes.autoscale_view()
@@ -701,97 +1218,13 @@ class _TimeViewerMixin:
         )
         self._renderer._update()
 
-    def _configure_dock_trace_widget(self, name):
-        if not self.show_traces:
-            return
-        # do not show trace mode for volumes
-        if self._data.src is not None and self._data.src.kind == "volume":
-            self._configure_vertex_time_course()
-            return
-
-        layout = self._renderer._dock_add_group_box(name, collapse=True)
-
-        # setup candidate annots
-        @safe_event
-        @_auto_weakref
-        def _set_annot(annot):
-            self.clear_glyphs()
-            self.remove_labels()
-            self.remove_annotations()
-            self.annot = annot
-
-            if annot == "None":
-                self.traces_mode = "vertex"
-                self._configure_vertex_time_course()
-            else:
-                self.traces_mode = "label"
-                self._configure_label_time_course()
-            self._renderer._update()
-
-        # setup label extraction parameters
-        @safe_event
-        @_auto_weakref
-        def _set_label_mode(mode):
-            if self.traces_mode != "label":
-                return
-            glyphs = copy.deepcopy(self._picked_patches)
-            self.label_extract_mode = mode
-            self.clear_glyphs()
-            for hemi in self._hemis:
-                for label_id in glyphs[hemi]:
-                    label = self._annotation_labels[hemi][label_id]
-                    vertex_id = label.vertices[0]
-                    self._add_label_glyph(hemi, None, vertex_id)
-            self.mpl_canvas.axes.relim()
-            self.mpl_canvas.axes.autoscale_view()
-            self.mpl_canvas.update_plot()
-            self._renderer._update()
-
-        from ...label import _read_annot_cands
-        from ...source_estimate import _get_allowed_label_modes
-
-        dir_name = op.join(self._subjects_dir, self._subject, "label")
-        cands = _read_annot_cands(dir_name, raise_error=False)
-        cands = cands + ["None"]
-        self.annot = cands[0]
-        stc = self._data.stc
-        # None (no extraction) is allowed by _get_allowed_label_modes but is
-        # not a valid choice here; with src=None it would otherwise end up
-        # last and become the default, breaking label extraction
-        modes = [m for m in _get_allowed_label_modes(stc) if m is not None]
-        if self._data.src is None:
-            modes = [
-                m for m in modes if m not in self.default_label_extract_modes["src"]
-            ]
-        if stc.is_magnitude:  # flip modes are invalid for magnitudes
-            modes = [m for m in modes if m not in ("mean_flip", "pca_flip")]
-        self.label_extract_mode = modes[-1]
-        if self.traces_mode == "vertex":
-            _set_annot("None")
-        else:
-            _set_annot(self.annot)
-        self.widgets["annotation"] = self._renderer._dock_add_combo_box(
-            name="Annotation",
-            value=self.annot,
-            rng=cands,
-            callback=_set_annot,
-            layout=layout,
-        )
-        self.widgets["extract_mode"] = self._renderer._dock_add_combo_box(
-            name="Extract mode",
-            value=self.label_extract_mode,
-            rng=modes,
-            callback=_set_label_mode,
-            layout=layout,
-        )
-
     def _configure_dock(self):
         self._renderer._dock_initialize()
         self._configure_dock_playback_widget(name="Playback")
         self._configure_dock_colormap_widget(name="Color Limits")
         self._configure_dock_orientation_widget(name="Orientation")
         self._configure_dock_surface_widget(name="Surface")
-        self._configure_dock_trace_widget(name="Atlas")
+        self._time_viewer_ui._configure_dock_trace_widget(name="Atlas")
         self._configure_dock_trace_list_widget(name="Trace List")
         self._renderer._dock_finalize()
 
@@ -823,113 +1256,6 @@ class _TimeViewerMixin:
             fg_color=self._fg_color,
         )
 
-    def _configure_vertex_time_course(self):
-        if not self.show_traces:
-            return
-        if self.mpl_canvas is None:
-            self._configure_mplcanvas()
-        else:
-            self.clear_glyphs()
-
-        # Plot one RMS curve per overlay so the viewer shows all overlays.
-        self.rms = []
-        self._peak_vertices = {}
-        multi = len(self._all_data) > 1
-        for overlay_key, overlay_data in self._all_data.items():
-            y_parts = []
-            for hemi_key in ["lh", "rh", "vol"]:
-                hemi_data = overlay_data.hemis.get(hemi_key)
-                if hemi_data is None:
-                    continue
-                arr = hemi_data.array
-                if arr.ndim == 1:
-                    continue  # static data — no time axis
-                if arr.ndim == 3:
-                    arr = np.linalg.norm(arr, axis=1)
-                y_parts.append(arr)
-            if not y_parts:
-                continue
-            y = np.concatenate(y_parts)
-            rms = np.linalg.norm(y, axis=0) / np.sqrt(len(y))
-            del y
-            label = f"RMS ({overlay_key})" if multi else "RMS"
-            (line,) = self.mpl_canvas.axes.plot(
-                overlay_data.time,
-                rms,
-                lw=3.5,
-                label=label,
-                zorder=3,
-                color=next(self.color_cycle),
-                alpha=0.5,
-            )
-            self.rms.append(line)
-
-        # now plot the time line
-        self.plot_time_line(update=False)
-
-        # then the picked points
-        self._update_peak_vertices()
-
-    def _update_peak_vertices(self):
-        """(Re)compute the peak vertex per hemi for the active overlay."""
-        if self.traces_mode != "vertex":
-            # in label mode a VertexSelect would toggle the label containing
-            # the peak (and label extraction may not even be possible, e.g.,
-            # data added without an src)
-            return
-        old_peak_vertices = self._peak_vertices
-        self._peak_vertices = {}
-        for idx, hemi in enumerate(["lh", "rh", "vol"]):
-            act_data = self.act_data_smooth.get(hemi, [None])[0]
-            if act_data is None:
-                continue
-            hemi_data = self._data.hemis[hemi]
-            vertices = hemi_data.vertices
-            if hemi_data.subcortical_vertno is not None:
-                vertices = hemi_data.subcortical_vertno
-
-            # simulate a picked renderer
-            if self._hemi in ("both", "rh") or hemi == "vol":
-                idx = 0
-            self._picked_renderer = self._renderer._all_renderers[idx]
-
-            # initialize the default point
-            if self._data.initial_time is not None:
-                # pick at that time
-                use_data = act_data[:, [np.round(self._data.time_idx).astype(int)]]
-            else:
-                use_data = act_data
-            ind = np.unravel_index(
-                np.argmax(np.abs(use_data), axis=None), use_data.shape
-            )
-            vertex_id = vertices[ind[0]]
-            self._peak_vertices[hemi] = vertex_id
-
-            old_vertex_id = old_peak_vertices.get(hemi)
-            if old_vertex_id == vertex_id:
-                # same peak vertex but possibly different data: refresh the
-                # auto-picked trace in place (manually picked traces keep
-                # showing the overlay they were picked from)
-                spheres = self._picked_points.get((hemi, vertex_id))
-                if (hemi, vertex_id) in self._auto_peak_points and spheres is not None:
-                    spheres[0]["line"].set_ydata(
-                        self._vertex_trace_data(hemi, vertex_id)
-                    )
-                continue
-            was_auto_picked = (hemi, old_vertex_id) in self._auto_peak_points
-            if old_vertex_id is not None and was_auto_picked:
-                self._remove_vertex_glyph(hemi=hemi, vertex_id=old_vertex_id)
-            # a vertex the user already picked stays a manual pick (and must
-            # not be auto-removed on the next overlay switch)
-            if (hemi, vertex_id) not in self._picked_points:
-                self._auto_peak_points.add((hemi, vertex_id))
-            publish(
-                self,
-                VertexSelect(hemi=hemi, vertex_id=vertex_id, source_id=ind[0]),
-            )
-        if self.mpl_canvas is not None:
-            self.mpl_canvas.sync_traces()
-
     def _vertex_trace_data(self, hemi, vertex_id):
         """Get the active overlay's time course at a mesh vertex."""
         act_data, smooth = self.act_data_smooth[hemi]
@@ -956,17 +1282,6 @@ class _TimeViewerMixin:
                         (np.ones(len(vertices)), (vertices, np.arange(len(vertices))))
                     )
                 self.act_data_smooth[hemi] = (act_data, smooth_mat)
-
-    def _configure_picking(self):
-        self._update_act_data_smooth()
-
-        self._renderer._update_picking_callback(
-            self._on_mouse_move,
-            self._on_button_press,
-            self._on_button_release,
-            self._on_pick,
-        )
-        subscribe(self, "vertex_select", self._on_vertex_select)
 
     def _configure_tool_bar(self):
         if not hasattr(self._renderer, "_tool_bar") or self._renderer._tool_bar is None:
@@ -1079,7 +1394,7 @@ class _TimeViewerMixin:
 
     def _on_surface_updated(self, event):
         # move the picked-vertex spheres onto the new geometry
-        for (hemi, vertex_id), spheres in self._picked_points.items():
+        for (hemi, vertex_id), spheres in self._time_viewer_ui._picked_points.items():
             if hemi not in self._hemis:
                 continue
             center = np.array(self.geo[hemi].coords[vertex_id])
@@ -1102,119 +1417,6 @@ class _TimeViewerMixin:
                 self.widgets[key].set_value(val)
                 self.widgets[f"entry_{key}"].set_value(val)
 
-    def _on_mouse_move(self, vtk_picker, event):
-        if self._mouse_no_mvt:
-            self._mouse_no_mvt -= 1
-
-    def _on_button_press(self, vtk_picker, event):
-        self._mouse_no_mvt = 2
-
-    def _on_button_release(self, vtk_picker, event):
-        if self._mouse_no_mvt > 0:
-            x, y = vtk_picker.GetEventPosition()
-            # programmatically detect the picked renderer
-            self._picked_renderer = self.plotter.iren.interactor.FindPokedRenderer(x, y)
-            # trigger the pick
-            self._renderer._picker.Pick(x, y, 0, self._picked_renderer)
-        self._mouse_no_mvt = 0
-
-    def _on_pick(self, vtk_picker, event):
-        if not self.show_traces:
-            return
-
-        # vtk_picker is a vtkCellPicker
-        cell_id = vtk_picker.GetCellId()
-        mesh = vtk_picker.GetDataSet()
-
-        if mesh is None or cell_id == -1 or not self._mouse_no_mvt:
-            return  # don't pick
-
-        # 1) Check to see if there are any spheres along the ray and remove if so
-        if len(self._picked_points):
-            collection = vtk_picker.GetProp3Ds()
-            for ii in range(collection.GetNumberOfItems()):
-                actor = collection.GetItemAsObject(ii)
-                for (hemi, vertex_id), spheres in self._picked_points.items():
-                    if any(sphere["actor"] is actor for sphere in spheres):
-                        self._remove_vertex_glyph(hemi=hemi, vertex_id=vertex_id)
-                        return
-
-        # 2) Otherwise, pick the objects in the scene
-        # PyVista can give the actor's mapper an internal copy of our polydata
-        # (e.g., when RGBA scalars are used), in which case the picked dataset
-        # is not _polydata itself, so compare against the mapper's dataset too
-        mapper_dataset = getattr(vtk_picker.GetMapper(), "dataset", None)
-        for hemi, this_mesh in self.layered_meshes.items():
-            assert hemi in ("lh", "rh"), f"Unexpected {hemi=}"
-            if this_mesh._polydata is mesh or this_mesh._polydata is mapper_dataset:
-                mesh = this_mesh._polydata
-                break
-        else:
-            hemi = "vol"
-        if self.act_data_smooth[hemi][0] is None:  # no data to add for hemi
-            return
-        grid = self._data.hemis[hemi].grid if hemi == "vol" else None
-        if hemi == "vol" and grid is None:  # subcortical meshes: pick like a hemi
-            sub_mesh = self._data.hemis[hemi].subcortical_mesh
-            if sub_mesh is None or not (
-                sub_mesh._polydata is mesh or sub_mesh._polydata is mapper_dataset
-            ):
-                return  # something else was clicked
-            mesh = sub_mesh._polydata
-        pos = np.array(vtk_picker.GetPickPosition())
-        if grid is not None:
-            # VTK will give us the point closest to the viewer in the vol.
-            # We want to pick the point with the maximum value along the
-            # camera-to-click array, which fortunately we can get "just"
-            # by inspecting the points that are sufficiently close to the
-            # ray.
-            vertices = self._data.hemis[hemi].vertices
-            coords = self._data.hemis[hemi].grid_coords[vertices]
-            scalars = grid.point_data["values"][vertices]
-            spacing = np.array(grid.GetSpacing())
-            max_dist = np.max(spacing) / 2.0
-            origin = vtk_picker.GetRenderer().GetActiveCamera().GetPosition()
-            ori = pos - origin
-            ori /= np.linalg.norm(ori)
-            # the magic formula: distance from a ray to a given point
-            dists = np.linalg.norm(np.cross(ori, coords - pos), axis=1)
-            assert dists.shape == (len(coords),)
-            mask = dists <= max_dist
-            idx = np.where(mask)[0]
-            if len(idx) == 0:
-                return  # weird point on edge of volume?
-            # useful for debugging the ray by mapping it into the volume, should
-            # create a blob near the click point:
-            # dists = dists - dists.min()
-            # dists = (1. - dists / dists.max()) * self._cmap_range[1]
-            # grid.point_data['values'][vertices] = dists * mask
-            source_id = idx[np.argmax(np.abs(scalars[idx]))]
-            vertex_id = vertices[source_id]
-            # Naive way: convert pos directly to idx; i.e., apply mri_src_t
-            # shape = self._data.hemis[hemi].grid_shape
-            # taking into account the cell vs point difference (spacing/2)
-            # shift = np.array(grid.GetOrigin()) + spacing / 2.
-            # ijk = np.round((pos - shift) / spacing).astype(int)
-            # vertex_id = np.ravel_multi_index(ijk, shape, order='F')
-        else:
-            vtk_cell = mesh.GetCell(cell_id)
-            cell = [
-                vtk_cell.GetPointId(point_id)
-                for point_id in range(vtk_cell.GetNumberOfPoints())
-            ]
-            vert_pos = mesh.points[cell]
-            vertex_id = cell[np.argmin(np.linalg.norm(vert_pos - pos, axis=1))]
-
-            # retrieve the nearest source_id from the smooth_mat
-            smooth_mat = self.act_data_smooth[hemi][1]
-            if smooth_mat is None:  # full-resolution data, no smoothing matrix
-                source_id = vertex_id
-            else:
-                row = smooth_mat[vertex_id]
-                source_id = row.argmax() if row.nnz else None
-
-        publish(self, VertexSelect(hemi=hemi, vertex_id=vertex_id, source_id=source_id))
-
     def _on_vertex_select(self, event):
         """Respond to vertex_select UI event."""
         if self._data is None:
@@ -1232,170 +1434,13 @@ class _TimeViewerMixin:
             except KeyError:
                 return
         if self.traces_mode == "label":
-            self._add_label_glyph(event.hemi, mesh, event.vertex_id)
+            self._time_viewer_ui._add_label_glyph(event.hemi, mesh, event.vertex_id)
         else:
-            self._add_vertex_glyph(event.hemi, mesh, event.vertex_id)
-
-    def _add_label_glyph(self, hemi, mesh, vertex_id):
-        if hemi == "vol":
-            return
-        label_id = self._vertex_to_label_id[hemi][vertex_id]
-        label = self._annotation_labels[hemi][label_id]
-
-        # remove the patch if already picked
-        if label_id in self._picked_patches[hemi]:
-            self._remove_label_glyph(hemi, label_id)
-            return
-
-        if hemi == label.hemi:
-            stc = self._data.stc
-            src = self._data.src
-            tc = stc.extract_label_time_course(
-                label, src=src, mode=self.label_extract_mode
-            )
-            tc = tc[0]
-            if tc.ndim == 2:  # vector data: show the norm across orientations
-                tc = np.linalg.norm(tc, axis=0)
-            color = next(self.color_cycle)
-            line = self.mpl_canvas.plot(
-                self._data.time, tc, label=label.name, color=color, update=False
-            )
-            # count the source vertices the extraction uses, not surface ones
-            stc_vertices = stc.vertices[0 if hemi == "lh" else 1]
-            self._label_trace_meta[line] = (
-                hemi,
-                label.name,
-                self.label_extract_mode,
-                np.intersect1d(label.vertices, stc_vertices).size,
-            )
-            self.mpl_canvas.axes.relim()
-            self.mpl_canvas.axes.autoscale_view()
-            self.mpl_canvas.update_plot()
-            # the label on the brain gets the same color as its trace
-            self.add_label(label, borders=True, color=color)
-            label._color = color
-            label._line = line
-            self._picked_patches[hemi].append(label_id)
-
-    def _remove_label_glyph(self, hemi, label_id):
-        label = self._annotation_labels[hemi][label_id]
-        # do the bookkeeping first so that a failure partway cannot leave a
-        # picked label whose line is already detached, which would make every
-        # subsequent removal (and clear_glyphs at annotation changes) fail too
-        self._picked_patches[hemi].remove(label_id)
-        line, label._line = label._line, None
-        self._label_trace_meta.pop(line, None)
-        if line is not None:
-            try:
-                line.remove()
-            except ValueError:  # already detached from the axes
-                pass
-        self.color_cycle.restore(label._color)
-        self.mpl_canvas.update_plot()
-        self.layered_meshes[hemi].remove_overlay(label.name)
-        self._renderer._update()  # mirrors add_label; see _add_vertex_glyph
-
-    def _add_vertex_glyph(self, hemi, mesh, vertex_id, update=True):
-        _ensure_int(vertex_id)
-        if (hemi, vertex_id) in self._picked_points:
-            return
-
-        # skip if the wrong hemi is selected
-        if self.act_data_smooth[hemi][0] is None:
-            return
-        color = next(self.color_cycle)
-        line = self.plot_time_course(hemi, vertex_id, color, update=update)
-        if hemi == "vol" and self._data.hemis[hemi].grid is not None:
-            ijk = np.unravel_index(vertex_id, mesh.dimensions, order="F")
-            voxel = mesh.GetCell(*ijk)
-            center = np.empty(3)
-            voxel.GetCentroid(center)
-            center -= np.array(mesh.spacing, float) / 2.0
-            # In case we ever need to debug problems with this, the following code
-            # can be uncommented (it should match!)
-            # want = apply_trans(self._data.hemis[hemi].grid_src_mri_t, ijk)
-            # assert np.allclose(center, want, atol=1e-6), f"{center=} vs {want=}"
-            #
-            # And to make the value at vert 21334 for fsaverage-5 visible:
-            # self._renderer._sphere(
-            #     center=[0, -5, 5],
-            #     color="w",
-            #     radius=3.0,
-            # )
-        else:
-            center = mesh.GetPoints().GetPoint(vertex_id)
-        del mesh
-
-        # from the picked renderer to the subplot coords
-        try:
-            lst = self._renderer._all_renderers._renderers
-        except AttributeError:
-            lst = self._renderer._all_renderers
-        rindex = lst.index(self._picked_renderer)
-        row, col = self._renderer._index_to_loc(rindex)
-
-        is_peak = self._peak_vertices.get(hemi) == vertex_id
-        spheres = list()
-        for _ in self._iter_views(hemi):
-            # Using _sphere() instead of renderer.sphere() for 2 reasons:
-            # 1) renderer.sphere() fails on Windows in a scenario where a lot
-            #    of picking requests are done in a short span of time (could be
-            #    mitigated with synchronization/delay?)
-            # 2) the glyph filter is used in renderer.sphere() but only one
-            #    sphere is required in this function.
-            actor, mesh = self._renderer._sphere(
-                center=np.array(center),
-                color=color,
-                radius=4.5 if is_peak else 3.0,
-                resolution=24 if is_peak else 8,
-            )
-            if is_peak:
-                prop = actor.GetProperty()
-                prop.SetSpecular(0.6)
-                prop.SetSpecularPower(40)
-                prop.SetSpecularColor(1, 1, 1)
-            spheres.append(dict(mesh=mesh, actor=actor))
-
-        # add metadata for picking
-        for sphere in spheres:
-            sphere.update(hemi=hemi, line=line, color=color, vertex_id=vertex_id)
-
-        _ensure_int(vertex_id)
-        self._picked_points[(hemi, vertex_id)] = spheres
-        if update:
-            self._renderer._update()
-        return sphere
-
-    def _remove_vertex_glyph(self, *, hemi, vertex_id, render=True):
-        _ensure_int(vertex_id)
-        assert isinstance(hemi, str), f"got {type(hemi)} for {hemi=}"
-        # When linked via _LinkViewer, removing a vertex on one brain cascades
-        # to all linked brains, so by the time a given brain's own loop (e.g.
-        # in clear_glyphs) reaches this (hemi, vertex_id) it may already be
-        # gone; just no-op in that case.
-        self._auto_peak_points.discard((hemi, vertex_id))
-        spheres = self._picked_points.pop((hemi, vertex_id), None)
-        if spheres is None:
-            return
-        color, line = spheres[0]["color"], spheres[0]["line"]
-        line.remove()
-        self._trace_meta.pop(line, None)
-        self.mpl_canvas.update_plot()
-
-        with warnings.catch_warnings(record=True):
-            # We intentionally ignore these in case we have traversed the
-            # entire color cycle
-            warnings.simplefilter("ignore")
-            self.color_cycle.restore(color)
-        for sphere in spheres:
-            # remove all actors
-            self.plotter.remove_actor(sphere.pop("actor"), render=False)
-        if render:
-            self._renderer._update()
+            self._time_viewer_ui._add_vertex_glyph(event.hemi, mesh, event.vertex_id)
 
     def _set_trace_visible(self, line, visible):
         """Toggle a trace's 3D glyph visibility to match its plot visibility."""
-        for spheres in self._picked_points.values():
+        for spheres in self._time_viewer_ui._picked_points.values():
             if spheres[0]["line"] is line:
                 for sphere in spheres:
                     sphere["actor"].SetVisibility(visible)
@@ -1404,9 +1449,9 @@ class _TimeViewerMixin:
 
     def _set_trace_highlight(self, line):
         """Dim the 3D glyphs of every picked trace except the highlighted one."""
-        if not self._picked_points:
+        if not self._time_viewer_ui._picked_points:
             return
-        for spheres in self._picked_points.values():
+        for spheres in self._time_viewer_ui._picked_points.values():
             opacity = 1.0 if line in (None, spheres[0]["line"]) else 0.3
             for sphere in spheres:
                 sphere["actor"].GetProperty().SetOpacity(opacity)
@@ -1426,10 +1471,10 @@ class _TimeViewerMixin:
         if meta is not None:
             hemi, vertex_id, _ = meta
             hemi_names = {"lh": "LH", "rh": "RH", "vol": "Vol"}
-            if self._peak_vertices.get(hemi) == vertex_id:
+            if self._time_viewer_ui._peak_vertices.get(hemi) == vertex_id:
                 return f"Peak ({hemi_names[hemi]}) {vertex_id}"
             return f"{hemi_names[hemi]} {vertex_id}"
-        label_meta = self._label_trace_meta.get(line)
+        label_meta = self._time_viewer_ui._label_trace_meta.get(line)
         if label_meta is not None:
             hemi, label_name, _, _ = label_meta
             return f"{label_name.removesuffix(f'-{hemi}')} ({hemi.upper()})"
@@ -1441,7 +1486,7 @@ class _TimeViewerMixin:
         if meta is not None:
             mni_str = meta[2]
             return f"MNI: {mni_str}" if mni_str else None
-        label_meta = self._label_trace_meta.get(line)
+        label_meta = self._time_viewer_ui._label_trace_meta.get(line)
         if label_meta is not None:
             _, _, mode, n_vertices = label_meta
             return f"{n_vertices} vertices, mode: {mode}"
@@ -1451,13 +1496,15 @@ class _TimeViewerMixin:
         """Clear the picking glyphs."""
         if not self.time_viewer:
             return
-        for hemi, vertex_id in list(self._picked_points):
-            self._remove_vertex_glyph(hemi=hemi, vertex_id=vertex_id, render=False)
-        assert len(self._picked_points) == 0
+        for hemi, vertex_id in list(self._time_viewer_ui._picked_points):
+            self._time_viewer_ui._remove_vertex_glyph(
+                hemi=hemi, vertex_id=vertex_id, render=False
+            )
+        assert len(self._time_viewer_ui._picked_points) == 0
         for hemi in self._hemis:
-            for label_id in list(self._picked_patches[hemi]):
-                self._remove_label_glyph(hemi, label_id)
-        assert sum(len(v) for v in self._picked_patches.values()) == 0
+            for label_id in list(self._time_viewer_ui._picked_patches[hemi]):
+                self._time_viewer_ui._remove_label_glyph(hemi, label_id)
+        assert sum(len(v) for v in self._time_viewer_ui._picked_patches.values()) == 0
         if self.rms is not None:
             for line in self.rms:
                 line.remove()
@@ -1571,34 +1618,6 @@ class _TimeViewerMixin:
         """Display the help window."""
         self._time_viewer_ui.help()
 
-    def _configure_label_time_course(self):
-        from ...label import read_labels_from_annot
-
-        if not self.show_traces:
-            return
-        if self.mpl_canvas is None:
-            self._configure_mplcanvas()
-        else:
-            self.clear_glyphs()
-        self.traces_mode = "label"
-        self.add_annotation(self.annot, color="w", alpha=0.75)
-
-        # now plot the time line
-        self.plot_time_line(update=False)
-        self.mpl_canvas.update_plot()
-
-        for hemi in self._hemis:
-            labels = read_labels_from_annot(
-                subject=self._subject,
-                parc=self.annot,
-                hemi=hemi,
-                subjects_dir=self._subjects_dir,
-            )
-            self._vertex_to_label_id[hemi] = np.full(self.geo[hemi].coords.shape[0], -1)
-            self._annotation_labels[hemi] = labels
-            for idx, label in enumerate(labels):
-                self._vertex_to_label_id[hemi][label.vertices] = idx
-
     def _update_fscale(self, fscale):
         """Scale the colorbar points."""
         fmin = self._data.fmin * fscale
@@ -1616,7 +1635,7 @@ class _TimeViewerMixin:
             a list of vertex indices.
         """
         out = dict(lh=[], rh=[], vol=[])
-        for hemi, vertex_id in self._picked_points:
+        for hemi, vertex_id in self._time_viewer_ui._picked_points:
             out[hemi].append(vertex_id)
         return out
 

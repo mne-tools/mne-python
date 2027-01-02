@@ -1,0 +1,28 @@
+{
+  "merge_commit_sha": "aa95625ef403a4a4c37f22907eeed50c7be20ea4",
+  "authors": [
+    {
+      "n": "Hamza Abdelhedi",
+      "e": "hamza.abdelhedii@gmail.com",
+      "l": "BabaSanfour"
+    },
+    {
+      "n": "Carina",
+      "e": "carinaforster0611@gmail.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14768.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/stats/cluster_level.py": {
+      "a": 4,
+      "d": 2
+    },
+    "mne/stats/tests/test_cluster_level_modern.py": {
+      "a": 1,
+      "d": 0
+    }
+  }
+}

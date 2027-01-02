@@ -515,16 +515,12 @@ class _GUIScraper:
 
         preserve = bool((block_vars.get("file_conf") or {}).get("preserve_gui", False))
         for gui in block_vars["example_globals"].values():
-            if (
-                isinstance(gui, gui_classes)
-                and gallery_conf["builder_name"] == "html"
-                and (
-                    # A preserved GUI is scraped for every code block; any other one
-                    # only the first time we see it.
-                    not _gui_closed(gui)
-                    if preserve
-                    else not getattr(gui, "_scraped", False)
-                )
+            if isinstance(gui, gui_classes) and (
+                # A preserved GUI is scraped for every code block; any other one
+                # only the first time we see it.
+                not _gui_closed(gui)
+                if preserve
+                else not getattr(gui, "_scraped", False)
             ):
                 gui._scraped = True  # monkey-patch but it's easy enough
                 img_fname = next(block_vars["image_path_iterator"])

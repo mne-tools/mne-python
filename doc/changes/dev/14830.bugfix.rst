@@ -1,0 +1,1 @@
+Fix bug where :meth:`mne.io.Raw.to_data_frame`, :meth:`mne.Epochs.to_data_frame`, and :meth:`mne.Evoked.to_data_frame` scaled channels selected with ``picks`` by the factor of another channel type, by :newcontrib:`Rohith Mohandas`.

@@ -1,0 +1,48 @@
+{
+  "merge_commit_sha": "913ca3dbc41f1bd9fff42673dd31435cdf7593d7",
+  "authors": [
+    {
+      "n": "Eric Larson",
+      "e": "larson.eric.d@gmail.com",
+      "l": "larsoner"
+    }
+  ],
+  "changes": {
+    "AGENTS.md": {
+      "a": 15,
+      "d": 0
+    },
+    "doc/changes/dev/14712.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/conftest.py": {
+      "a": 34,
+      "d": 0
+    },
+    "mne/report/report.py": {
+      "a": 3,
+      "d": 0
+    },
+    "mne/report/tests/test_report.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/viz/evoked.py": {
+      "a": 8,
+      "d": 0
+    },
+    "mne/viz/tests/test_ui_events.py": {
+      "a": 11,
+      "d": 0
+    },
+    "mne/viz/ui_events.py": {
+      "a": 18,
+      "d": 3
+    },
+    "tools/vulture_allowlist.py": {
+      "a": 1,
+      "d": 1
+    }
+  }
+}

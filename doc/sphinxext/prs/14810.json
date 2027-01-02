@@ -1,0 +1,20 @@
+{
+  "merge_commit_sha": "31b8186e1e3d2d569b7a5457dd807ad77d135943",
+  "authors": [
+    {
+      "n": "Payam",
+      "e": "payam.sadeghi74@gmail.com",
+      "l": "payamsash"
+    }
+  ],
+  "changes": {
+    "mne/viz/_brain/_time_viewer.py": {
+      "a": 88,
+      "d": 74
+    },
+    "mne/viz/_brain/tests/test_brain.py": {
+      "a": 8,
+      "d": 8
+    }
+  }
+}

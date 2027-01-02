@@ -1,0 +1,16 @@
+{
+  "merge_commit_sha": "d1814cd6a19cff648179555210e8fd78d04666ef",
+  "authors": [
+    {
+      "n": "Hamza Abdelhedi",
+      "e": "hamza.abdelhedii@gmail.com",
+      "l": "BabaSanfour"
+    }
+  ],
+  "changes": {
+    "mne/stats/cluster_level.py": {
+      "a": 2,
+      "d": 2
+    }
+  }
+}

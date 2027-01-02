@@ -1,0 +1,28 @@
+{
+  "merge_commit_sha": "5cd5017efd4786db4a13f4a15cd5cf446b4d964e",
+  "authors": [
+    {
+      "n": "Mohamed Hagras",
+      "e": "147995461+Hag-ras@users.noreply.github.com",
+      "l": "Hag-ras"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14732.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/names.inc": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/_fiff/pick.py": {
+      "a": 4,
+      "d": 2
+    },
+    "mne/_fiff/tests/test_pick.py": {
+      "a": 1,
+      "d": 0
+    }
+  }
+}

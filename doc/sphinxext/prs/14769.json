@@ -1,0 +1,32 @@
+{
+  "merge_commit_sha": "655f22eeb67a8927fcf7a10f65e0ad51bbccc2a3",
+  "authors": [
+    {
+      "n": "Saifullah Fayyaz",
+      "e": "147062493+SaifullahFayyaz12300@users.noreply.github.com",
+      "l": "SaifullahFayyaz12300"
+    },
+    {
+      "n": "autofix-ci[bot]",
+      "e": "114827586+autofix-ci[bot]@users.noreply.github.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/dev/14769.bugfix.rst": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/changes/names.inc": {
+      "a": 1,
+      "d": 0
+    },
+    "mne/utils/numerics.py": {
+      "a": 1,
+      "d": 1
+    },
+    "mne/utils/tests/test_numerics.py": {
+      "a": 6,
+      "d": 0
+    }
+  }
+}

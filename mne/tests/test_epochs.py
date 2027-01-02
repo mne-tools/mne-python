@@ -3258,6 +3258,9 @@ def test_to_data_frame():
     data = np.hstack(epochs.get_data())
     assert_array_equal(df.values[:, 0], data[0] * 1e13)
     assert_array_equal(df.values[:, 2], data[2] * 1e15)
+    # picked channels must be scaled by their own type
+    df = epochs.to_data_frame(picks=[2], index=["condition", "epoch", "time"])
+    assert_array_equal(df.values[:, 0], data[2] * 1e15)
 
 
 @pytest.mark.parametrize(

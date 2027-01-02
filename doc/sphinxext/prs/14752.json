@@ -1,0 +1,16 @@
+{
+  "merge_commit_sha": "65cab0a9e10a346be700a842a70996ded46831bb",
+  "authors": [
+    {
+      "n": "dependabot[bot]",
+      "e": "49699333+dependabot[bot]@users.noreply.github.com",
+      "l": "dependabot[bot]"
+    }
+  ],
+  "changes": {
+    ".github/workflows/codeql-analysis.yml": {
+      "a": 3,
+      "d": 3
+    }
+  }
+}

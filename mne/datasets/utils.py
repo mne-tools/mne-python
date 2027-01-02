@@ -422,7 +422,7 @@ def fetch_aparc_sub_parcellation(subjects_dir=None, verbose=None):
     """Fetch the modified subdivided aparc parcellation.
 
     This will download and install the subdivided aparc parcellation
-    :footcite:'KhanEtAl2018' files for
+    :footcite:`KhanEtAl2018` files for
     FreeSurfer's fsaverage to the specified directory.
 
     Parameters

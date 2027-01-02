@@ -1856,7 +1856,7 @@ def _compute_covariance_auto(
 
 def _shrunk_covariance_scorer(est, X, y=None):
     """Score with sklearn, ignoring spurious LAPACK flags in slogdet (gh-14789)."""
-    with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
+    with np.errstate(all="ignore"):
         return est.score(X, y)
 
 

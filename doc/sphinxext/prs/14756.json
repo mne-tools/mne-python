@@ -1,0 +1,28 @@
+{
+  "merge_commit_sha": "ed8dd59d337f3cfe2dfe6d5599ff19e4a7ea57ed",
+  "authors": [
+    {
+      "n": "Nathan Faivre",
+      "e": "34683012+nfaivre@users.noreply.github.com",
+      "l": "nfaivre"
+    },
+    {
+      "n": "Claude Fable 5.2",
+      "e": "noreply@anthropic.com"
+    }
+  ],
+  "changes": {
+    "doc/changes/names.inc": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/sphinxext/related_software.py": {
+      "a": 1,
+      "d": 0
+    },
+    "doc/sphinxext/related_software.txt": {
+      "a": 1,
+      "d": 0
+    }
+  }
+}

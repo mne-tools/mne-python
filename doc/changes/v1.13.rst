@@ -362,4 +362,9 @@ Authors
 - Zahra M. Aghajan+
 - sametseckın+
 
+References
+----------
+
+.. footbibliography::
+
 .. include:: names.inc

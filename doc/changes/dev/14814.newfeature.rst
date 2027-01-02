@@ -1,0 +1,1 @@
+Add :func:`mne.minimum_norm.make_inverse_kernel` and :func:`mne.make_label_operator` to get inverse solutions and label time course extraction as matrices that can be combined and applied directly to sensor data, by `Eric Larson`_.
