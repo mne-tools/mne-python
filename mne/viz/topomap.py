@@ -3628,6 +3628,8 @@ def _plot_evoked_topomap(
                 if group_label is not None:
                     axes_title = f"{group_label}\n{axes_title}"
                 plot_axes[ax_idx].set_title(axes_title)
+                if this_average is not None:
+                    plot_axes[ax_idx].title.set_fontsize(9)
 
     if interactive:
         # Add a slider to the figure and start publishing and subscribing to time_change

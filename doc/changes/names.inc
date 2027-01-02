@@ -330,6 +330,7 @@
 .. _Mikołaj Magnuski: https://github.com/mmagnuski
 .. _Milan Rybář: https://milanrybar.cz
 .. _Mingjian He: https://github.com/mh105
+.. _Mishty Panchal: https://github.com/mish-3000
 .. _Mohamed Hagras: https://github.com/Hag-ras
 .. _Mohamed Sherif: https://github.com/mohdsherif
 .. _Mohammad Daneshzand: https://github.com/mdaneshzand

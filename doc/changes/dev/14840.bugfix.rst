@@ -1,0 +1,1 @@
+Fix overlapping time span titles in :meth:`mne.Evoked.plot_topomap` when ``average`` is used, by :newcontrib:`Mishty Panchal`.

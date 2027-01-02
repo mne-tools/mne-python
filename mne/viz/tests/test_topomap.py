@@ -332,6 +332,18 @@ def test_plot_evoked_topomap_extrapolation(evoked, extrapolate):
     )
 
 
+def test_plot_evoked_topomap_average_titles():
+    """Test that time range titles do not overlap."""
+    info = create_info(["Fz", "Cz", "Pz"], 1000.0, "eeg")
+    info.set_montage("spherical_1020")
+    evoked = EvokedArray(np.ones((3, 1000)), info, tmin=-0.5)
+    fig = evoked.plot_topomap(times=[-0.2, 0.1, 0.4], average=0.05)
+    fig.canvas.draw()
+    boxes = [ax.title.get_window_extent() for ax in fig.axes[:3]]
+    assert boxes[0].x1 < boxes[1].x0
+    assert boxes[1].x1 < boxes[2].x0
+
+
 def test_plot_evoked_topomap_border():
     """Test topomap extrapolation border values."""
     # make some fake sensor locations: 25 sensors at distances of 0.2 to 1.0
