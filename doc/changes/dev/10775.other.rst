@@ -1,0 +1,1 @@
+Add the missing descriptions for the built-in channel adjacency templates (Easycap averaged caps, KIT systems, EEG 10-10, and Yokogawa systems) returned by :func:`mne.channels.get_builtin_ch_adjacencies`, by `Amir Zamani`_.
