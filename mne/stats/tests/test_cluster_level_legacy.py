@@ -903,6 +903,11 @@ def test_permutation_test_H0(numba_conditional):
     # all sign flips (each used once) are symmetric across the two tails
     assert_allclose(np.sort(h0s[1]), np.sort(-h0s[-1]))
 
+    # flipping the sign of 0 gives a tie, so 2 of 32 sign flips are as extreme
+    data = np.arange(5)[:, np.newaxis] / 10
+    p = permutation_cluster_1samp_test(data, threshold=0.5, tail=1)[2]
+    assert_allclose(p, 2 / 32)
+
 
 def test_tfce_thresholds(numba_conditional):
     """Test TFCE thresholds."""

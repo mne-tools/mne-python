@@ -1,0 +1,1 @@
+Fix p-values that were too small in the cluster permutation tests and :func:`mne.stats.permutation_t_test` when permutations tie with the data, by `Hamza Abdelhedi`_.
