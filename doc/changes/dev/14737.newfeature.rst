@@ -1,0 +1,1 @@
+Add zoom-to-rectangle mode and reset zoom to the Matplotlib browser of :meth:`mne.io.Raw.plot`, by :newcontrib:`John Amodeo`.

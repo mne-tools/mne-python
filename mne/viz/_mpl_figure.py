@@ -650,6 +650,10 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
             hsel_patch=hsel_patch,
             vscroll_drag_offset=None,
             hscroll_drag_offset=None,
+            initial_t_start=self.mne.t_start,
+            initial_duration=self.mne.duration,
+            zoom_mode=False,
+            zoom_selector=None,
             vline=vline,
             vline_hscroll=vline_hscroll,
             vline_text=vline_text,
@@ -861,6 +865,10 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
             self._toggle_proj_fig()
         elif key == "J" and len(self.mne.projs):
             self._toggle_proj_checkbox(event, toggle_all=True)
+        elif key == "o" and not self.mne.is_epochs:  # zoom-to-rectangle mode
+            self._toggle_zoom_mode()
+        elif key == "r" and not self.mne.is_epochs:  # reset zoom
+            self._reset_zoom()
         elif key == "p":  # toggle draggable annotations
             self._toggle_draggable_annotations(event)
             if self.mne.fig_annotation is not None:
@@ -896,7 +904,7 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
             return
         elif event.button == 1:  # left-click (primary)
             # click in main axes
-            if event.inaxes == ax_main and not annotating:
+            if event.inaxes == ax_main and not annotating and not self.mne.zoom_mode:
                 if self.mne.instance_type == "epochs" or not butterfly:
                     for line in (
                         self.mne.traces
@@ -1146,7 +1154,12 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
         # TODO not yet implemented
         # ldrag = ('Show spectrum plot for selected time span;\nor (in '
         #          'annotation mode) add annotation') if inst== 'raw' else None
-        ldrag = "add annotation (in annotation mode)" if is_raw else None
+        if is_raw:
+            ldrag = "Add annotation (annotation mode) or zoom (zoom mode)"
+        elif is_ica and not self.mne.is_epochs:
+            ldrag = "Zoom to selection (zoom mode)"
+        else:
+            ldrag = None
         noise_cov = None if self.mne.noise_cov is None else "Toggle signal whitening"
         scrl = "1 epoch" if self.mne.is_epochs else "¼ window"
         # below, value " " is a hack to make "\n".split(value) have length 1
@@ -1157,6 +1170,11 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
                 ("←", f"Scroll {scrl} left (scroll full window with Shift + ←)"),
                 (dur_keys[0], dur_vals[0]),
                 (dur_keys[1], dur_vals[1]),
+                (
+                    "o",
+                    "Toggle zoom-to-rectangle mode" if not self.mne.is_epochs else None,
+                ),
+                ("r", "Reset zoom" if not self.mne.is_epochs else None),
                 ("↑", f"Scroll up ({ch_cmp}s)"),
                 ("↓", f"Scroll down ({ch_cmp}s)"),
                 (ch_keys[0], ch_vals[0]),
@@ -1416,6 +1434,8 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
     def _toggle_annotation_fig(self):
         """Show/hide the annotation dialog window."""
         if self.mne.fig_annotation is None and not self.mne.is_epochs:
+            if self.mne.zoom_mode:
+                self._toggle_zoom_mode()
             self._create_annotation_fig()
         else:
             plt.close(self.mne.fig_annotation)
@@ -1876,6 +1896,76 @@ class MNEBrowseFigure(BrowserBase, MNEFigure):
             self.mne.ax_main.get_position().ymin
             - self.mne.ax_hscroll.get_position().ymin
         )
+
+    def _toggle_zoom_mode(self):
+        """Toggle zoom-to-rectangle mode on the time axis."""
+        from matplotlib.backend_tools import Cursors
+        from matplotlib.widgets import SpanSelector
+
+        if self.mne.is_epochs:
+            return
+        self.mne.zoom_mode = not self.mne.zoom_mode
+        if self.mne.zoom_mode:
+            if self.mne.fig_annotation is not None:
+                ann_fig = self.mne.fig_annotation
+                plt.close(ann_fig)
+                if self.mne.fig_annotation is not None:
+                    self._close_event(ann_fig)
+            if self.mne.zoom_selector is None:
+                min_dur = 3 * np.diff(self.mne.inst.times[:2])[0]
+                self.mne.zoom_selector = SpanSelector(
+                    self.mne.ax_main,
+                    self._select_zoom_span,
+                    "horizontal",
+                    minspan=min_dur,
+                    button=1,
+                    props=dict(
+                        alpha=0.25,
+                        facecolor=self.mne.fgcolor,
+                        edgecolor=self.mne.fgcolor,
+                    ),
+                    **_BLIT_KWARGS,
+                )
+            else:
+                self.mne.zoom_selector.set_active(True)
+            self.canvas.set_cursor(Cursors.SELECT_REGION)
+        else:
+            if self.mne.zoom_selector is not None:
+                self.mne.zoom_selector.set_active(False)
+            self.canvas.set_cursor(Cursors.POINTER)
+        self.canvas.draw_idle()
+
+    def _select_zoom_span(self, vmin, vmax):
+        """Zoom the time axis to the selected [vmin, vmax] interval."""
+        min_time = self.mne.first_time
+        max_dur = self.mne.inst.times[-1]
+        max_time = min_time + max_dur
+        min_dur = 3 * np.diff(self.mne.inst.times[:2])[0]
+        vmin, vmax = sorted((vmin, vmax))
+        vmin = np.clip(vmin, min_time, max_time)
+        vmax = np.clip(vmax, min_time, max_time)
+        if vmax - vmin < min_dur:
+            return
+        new_dur = np.clip(vmax - vmin, min_dur, max_dur)
+        new_t_start = np.clip(vmin, min_time, max_time - new_dur)
+        if new_t_start != self.mne.t_start or new_dur != self.mne.duration:
+            self.mne.t_start = new_t_start
+            self.mne.duration = new_dur
+            self._update_hscroll()
+            self._redraw(annotations=True, skip_hscroll=True)
+
+    def _reset_zoom(self):
+        """Reset time-axis zoom and start time to initial values."""
+        if self.mne.is_epochs:
+            return
+        if (
+            self.mne.t_start != self.mne.initial_t_start
+            or self.mne.duration != self.mne.initial_duration
+        ):
+            self.mne.t_start = self.mne.initial_t_start
+            self.mne.duration = self.mne.initial_duration
+            self._update_hscroll()
+            self._redraw(annotations=True, skip_hscroll=True)
 
     def _toggle_scrollbars(self):
         """Show or hide scrollbars (A.K.A. zen mode)."""
